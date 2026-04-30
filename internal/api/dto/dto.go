@@ -189,3 +189,14 @@ type TestMenderResponse struct {
 	Addons    []string            `json:"addons"`
 	Errors    []string            `json:"errors"`
 }
+
+type PutMenderPATRequest struct {
+	PAT       string `json:"pat"        validate:"required,min=8"`
+	ServerURL string `json:"server_url" validate:"omitempty,url"`
+}
+
+type PutMenderPATResponse struct {
+	PATState          string    `json:"pat_state"`
+	PATExpiresAt      time.Time `json:"pat_expires_at"`
+	PATLastVerifiedAt time.Time `json:"pat_last_verified_at"`
+}

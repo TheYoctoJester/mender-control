@@ -18,6 +18,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/api"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/crypto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/observability"
@@ -66,9 +67,16 @@ func run(configFile string) error {
 	}
 	defer pool.Close()
 
+	masterKey, err := crypto.LoadKey(cfg.Auth.MasterKeyB64)
+	if err != nil {
+		return fmt.Errorf("loading master key: %w", err)
+	}
+
 	users := postgres.NewUserRepository(pool)
 	sessions := postgres.NewSessionRepository(pool)
 	audits := postgres.NewAuditRepository(pool)
+	sysconfigRepo := postgres.NewSystemConfigRepository(pool, masterKey)
+	patStore := postgres.NewMenderPATSecretRepository(pool, masterKey)
 
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
 	sessionStore := auth.NewSessionStore(sessions, users, auth.SessionStoreConfig{
@@ -81,7 +89,19 @@ func run(configFile string) error {
 
 	go sessionStore.RunCleanup(rootCtx, cfg.Auth.SessionCleanupPeriod)
 
-	srv := api.NewServer(cfg, users, sessionStore, identity, hasher, userSvc, auditSvc, api.LiveProber{}, logger)
+	srv := api.NewServer(api.ServerDeps{
+		Config:         cfg,
+		Users:          users,
+		Sessions:       sessionStore,
+		Identity:       identity,
+		Hasher:         hasher,
+		UserSvc:        userSvc,
+		AuditSvc:       auditSvc,
+		MenderProber:   api.LiveProber{},
+		SysConfig:      sysconfigRepo,
+		MenderPATStore: patStore,
+		Logger:         logger,
+	})
 
 	httpSrv := &http.Server{
 		Addr:         cfg.Listen.Addr,

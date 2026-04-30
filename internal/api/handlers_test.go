@@ -5,6 +5,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
 	"github.com/TheYoctoJester/mender-control/internal/observability"
@@ -52,9 +54,22 @@ func testServer(t *testing.T) (*httptest.Server, *user.Fake, *audit.Fake) {
 }
 
 func testServerWithProber(t *testing.T, prober MenderProber) (*httptest.Server, *user.Fake, *audit.Fake, *Server) {
+	srv, repo, auditFake, _, _, server := testServerFull(t, prober)
+	return srv, repo, auditFake, server
+}
+
+// testServerFull is the most flexible test harness — it returns the audit
+// fake, sysconfig fake, and PAT-secret fake so tests covering the bootstrap
+// flow can assert on persisted state.
+func testServerFull(
+	t *testing.T,
+	prober MenderProber,
+) (*httptest.Server, *user.Fake, *audit.Fake, *sysconfig.Fake, *mender.FakePATSecretStore, *Server) {
 	t.Helper()
 	repo := user.NewFake()
 	auditFake := audit.NewFake()
+	sysconfigFake := sysconfig.NewFake()
+	patFake := mender.NewFakePATSecretStore()
 	hasher := auth.NewBcryptHasher(4)
 	identity := auth.NewBcryptIdentitySource(repo)
 	sessions := auth.NewSessionStore(repo.Sessions(), repo, auth.SessionStoreConfig{
@@ -69,10 +84,22 @@ func testServerWithProber(t *testing.T, prober MenderProber) (*httptest.Server, 
 	logger := observability.InitLogger("test", slog.LevelError)
 	auditSvc := audit.NewService(auditFake).WithLogger(logger)
 
-	srv := NewServer(cfg, repo, sessions, identity, hasher, user.NewService(repo), auditSvc, prober, logger)
+	srv := NewServer(ServerDeps{
+		Config:         cfg,
+		Users:          repo,
+		Sessions:       sessions,
+		Identity:       identity,
+		Hasher:         hasher,
+		UserSvc:        user.NewService(repo),
+		AuditSvc:       auditSvc,
+		MenderProber:   prober,
+		SysConfig:      sysconfigFake,
+		MenderPATStore: patFake,
+		Logger:         logger,
+	})
 	httpSrv := httptest.NewServer(srv.Routes())
 	t.Cleanup(httpSrv.Close)
-	return httpSrv, repo, auditFake, srv
+	return httpSrv, repo, auditFake, sysconfigFake, patFake, srv
 }
 
 // seedUser writes a fully-formed user (with bcrypt password) into the fake.
@@ -756,6 +783,146 @@ func TestSystemMenderTest_BadPATFromMender(t *testing.T) {
 	if len(body.Errors) == 0 {
 		t.Error("expected at least one error message")
 	}
+}
+
+func TestPutMenderPAT_HappyPath(t *testing.T) {
+	prober := &fakeProber{
+		user: mender.UserMe{ID: "ae23", Email: "josef@example.com", TenantID: "tenant-1"},
+	}
+	srv, repo, auditFake, sysconfigFake, patFake, _ := testServerFull(t, prober)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	// PAT with jti=becee and exp=9999999999.
+	patWithJTI := makeTestPAT(t, map[string]any{
+		"jti":           "becee-test-jti",
+		"mender.plan":   "enterprise",
+		"mender.tenant": "tenant-1",
+		"sub":           "ae23",
+		"iss":           "hosted.mender.io",
+		"exp":           9999999999,
+		"iat":           1,
+	})
+
+	body := dto.PutMenderPATRequest{PAT: patWithJTI, ServerURL: "https://hosted.mender.io"}
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf, body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	var out dto.PutMenderPATResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.PATState != string(sysconfig.PATStateValid) {
+		t.Errorf("pat_state = %q, want valid", out.PATState)
+	}
+	if out.PATExpiresAt.IsZero() {
+		t.Error("expires_at zero")
+	}
+	if out.PATLastVerifiedAt.IsZero() {
+		t.Error("last_verified_at zero")
+	}
+
+	// PAT was persisted.
+	got, ok := patFake.Snapshot()
+	if !ok {
+		t.Fatal("PAT not persisted")
+	}
+	if got.PATID != "becee-test-jti" {
+		t.Errorf("pat id mismatch: %q", got.PATID)
+	}
+	if got.Token != patWithJTI {
+		t.Error("PAT token not persisted")
+	}
+
+	// system_config was updated.
+	cfg := sysconfigFake.Snapshot()
+	if cfg.MenderServerURL != "https://hosted.mender.io" {
+		t.Errorf("server url = %q", cfg.MenderServerURL)
+	}
+	if cfg.MenderPATState != sysconfig.PATStateValid {
+		t.Errorf("state = %q", cfg.MenderPATState)
+	}
+
+	// Audit event emitted.
+	if _, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == "pat.configure" }); !ok {
+		t.Error("expected pat.configure audit event")
+	}
+}
+
+func TestPutMenderPAT_ProbeFailure_422(t *testing.T) {
+	prober := &fakeProber{err: &mender.Error{Cat: mender.CategoryAuthInvalid, Status: 401, Method: "GET", Path: "/x"}}
+	srv, repo, _, _, patFake, _ := testServerFull(t, prober)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf,
+		dto.PutMenderPATRequest{PAT: samplePATEnterprise, ServerURL: "https://hosted.mender.io"}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnprocessableEntity)
+
+	// PAT must NOT have been persisted on probe failure.
+	if _, ok := patFake.Snapshot(); ok {
+		t.Error("PAT was persisted despite probe failure")
+	}
+}
+
+func TestPutMenderPAT_RejectsPATWithoutJTI(t *testing.T) {
+	prober := &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}}
+	srv, repo, _, _, _, _ := testServerFull(t, prober)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	patNoJTI := makeTestPAT(t, map[string]any{
+		"mender.plan": "enterprise",
+		"sub":         "ae23",
+		"exp":         9999999999,
+	})
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf,
+		dto.PutMenderPATRequest{PAT: patNoJTI, ServerURL: "https://hosted.mender.io"}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422 for missing jti", resp.StatusCode)
+	}
+}
+
+func TestPutMenderPAT_AdminOnly(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}})
+	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "enduser@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf,
+		dto.PutMenderPATRequest{PAT: samplePATEnterprise, ServerURL: "https://hosted.mender.io"}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+// makeTestPAT assembles a structurally-valid (unsigned) JWT used in PAT tests.
+func makeTestPAT(t *testing.T, body map[string]any) string {
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	bodyJSON, _ := json.Marshal(body)
+	bodyEnc := base64.RawURLEncoding.EncodeToString(bodyJSON)
+	return header + "." + bodyEnc + ".sig"
 }
 
 func TestSystemMenderTest_RequiresBody(t *testing.T) {

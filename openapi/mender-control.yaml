@@ -207,6 +207,30 @@ components:
           type: array
           items: { type: string }
 
+    PutMenderPATRequest:
+      type: object
+      required: [pat]
+      additionalProperties: false
+      properties:
+        pat:
+          type: string
+          minLength: 8
+          description: Plaintext PAT JWT minted in Mender Server.
+        server_url:
+          type: string
+          format: uri
+          description: Optional override; falls back to the persisted value.
+
+    PutMenderPATResponse:
+      type: object
+      required: [pat_state, pat_expires_at, pat_last_verified_at]
+      properties:
+        pat_state:
+          type: string
+          enum: [unconfigured, valid, expiring_soon, expiring_imminent, invalid, unknown]
+        pat_expires_at: { type: string, format: date-time }
+        pat_last_verified_at: { type: string, format: date-time }
+
     ErrorEnvelope:
       type: object
       required: [error]
@@ -352,6 +376,33 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TestMenderResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /system/mender/pat:
+    put:
+      summary: Set or replace the Mender Server PAT (admin only).
+      description: |
+        Validates the supplied PAT (and optional server URL) by probing
+        Mender Server, then persists the PAT encrypted at rest under the
+        configured master key, updates system_config with the verified
+        state and expiry, and emits a pat.configure audit event.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutMenderPATRequest" }
+      responses:
+        "200":
+          description: PAT persisted and verified.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PutMenderPATResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }

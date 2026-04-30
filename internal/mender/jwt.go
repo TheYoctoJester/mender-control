@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // PATClaims is the subset of the Mender PAT JWT body we read for diagnostics
@@ -13,6 +14,7 @@ import (
 // is purely to surface plan/expiry to the operator without an extra API
 // round-trip.
 type PATClaims struct {
+	JTI       string   `json:"jti"` // the PAT id, used by revoke calls
 	Plan      string   `json:"mender.plan"`
 	Tenant    string   `json:"mender.tenant"`
 	Subject   string   `json:"sub"`
@@ -21,6 +23,16 @@ type PATClaims struct {
 	IssuedAt  int64    `json:"iat"`
 	Addons    []string `json:"-"`
 	Scope     string   `json:"scp"`
+}
+
+// ExpiresAtTime returns the ExpiresAt claim as time.Time. Returns the zero
+// time if the claim was unset (which would be unusual — Mender PATs always
+// have an expiry).
+func (c PATClaims) ExpiresAtTime() time.Time {
+	if c.ExpiresAt == 0 {
+		return time.Time{}
+	}
+	return time.Unix(c.ExpiresAt, 0).UTC()
 }
 
 // patAddon is the shape Mender uses inside the JWT addons array; we flatten
@@ -47,6 +59,7 @@ func DecodePATClaims(token string) (PATClaims, error) {
 	}
 
 	var raw struct {
+		JTI     string     `json:"jti"`
 		Plan    string     `json:"mender.plan"`
 		Tenant  string     `json:"mender.tenant"`
 		Subject string     `json:"sub"`
@@ -67,6 +80,7 @@ func DecodePATClaims(token string) (PATClaims, error) {
 		}
 	}
 	return PATClaims{
+		JTI:       raw.JTI,
 		Plan:      raw.Plan,
 		Tenant:    raw.Tenant,
 		Subject:   raw.Subject,

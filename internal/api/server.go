@@ -17,48 +17,60 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+	"github.com/TheYoctoJester/mender-control/internal/mender"
 )
 
 // Server bundles the dependencies needed by the HTTP handlers.
 type Server struct {
-	cfg          *config.Config
-	users        user.Repository
-	sessions     *auth.SessionStore
-	identity     user.IdentitySource
-	hasher       auth.BcryptHasher
-	userSvc      *user.Service
-	auditSvc     *audit.Service
-	menderProber MenderProber
-	validator    *validator.Validate
-	logger       *slog.Logger
+	cfg            *config.Config
+	users          user.Repository
+	sessions       *auth.SessionStore
+	identity       user.IdentitySource
+	hasher         auth.BcryptHasher
+	userSvc        *user.Service
+	auditSvc       *audit.Service
+	menderProber   MenderProber
+	sysconfigRepo  sysconfig.Repository
+	menderPATs     mender.PATSecretStore
+	validator      *validator.Validate
+	logger         *slog.Logger
 }
 
-func NewServer(
-	cfg *config.Config,
-	users user.Repository,
-	sessions *auth.SessionStore,
-	identity user.IdentitySource,
-	hasher auth.BcryptHasher,
-	userSvc *user.Service,
-	auditSvc *audit.Service,
-	menderProber MenderProber,
-	logger *slog.Logger,
-) *Server {
-	if menderProber == nil {
-		menderProber = LiveProber{}
+// ServerDeps groups Server dependencies. Keyword-style construction keeps
+// NewServer calls readable as the dependency count grows past slice 3.
+type ServerDeps struct {
+	Config         *config.Config
+	Users          user.Repository
+	Sessions       *auth.SessionStore
+	Identity       user.IdentitySource
+	Hasher         auth.BcryptHasher
+	UserSvc        *user.Service
+	AuditSvc       *audit.Service
+	MenderProber   MenderProber
+	SysConfig      sysconfig.Repository
+	MenderPATStore mender.PATSecretStore
+	Logger         *slog.Logger
+}
+
+func NewServer(d ServerDeps) *Server {
+	if d.MenderProber == nil {
+		d.MenderProber = LiveProber{}
 	}
 	return &Server{
-		cfg:          cfg,
-		users:        users,
-		sessions:     sessions,
-		identity:     identity,
-		hasher:       hasher,
-		userSvc:      userSvc,
-		auditSvc:     auditSvc,
-		menderProber: menderProber,
-		validator:    validator.New(validator.WithRequiredStructEnabled()),
-		logger:       logger,
+		cfg:           d.Config,
+		users:         d.Users,
+		sessions:      d.Sessions,
+		identity:      d.Identity,
+		hasher:        d.Hasher,
+		userSvc:       d.UserSvc,
+		auditSvc:      d.AuditSvc,
+		menderProber:  d.MenderProber,
+		sysconfigRepo: d.SysConfig,
+		menderPATs:    d.MenderPATStore,
+		validator:     validator.New(validator.WithRequiredStructEnabled()),
+		logger:        d.Logger,
 	}
 }
 
@@ -94,6 +106,7 @@ func (s *Server) Routes() http.Handler {
 			a.Post("/api/v1/users", s.handleCreateUser)
 			a.Get("/api/v1/audit", s.handleListAudit)
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
+			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 		})
 	})
 

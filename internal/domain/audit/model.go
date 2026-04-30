@@ -1,0 +1,76 @@
+// Package audit owns the AuditEvent entity, the Repository interface, and a
+// Service that handlers and workers use to record events. The log is
+// append-only at this layer; only the maintenance compaction job ever
+// removes rows.
+//
+// See docs/planning/04-domain-model.md §7 and 06-database-schema.md §4.10.
+package audit
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Severity string
+
+const (
+	SeverityInfo    Severity = "info"
+	SeverityWarning Severity = "warning"
+	SeverityError   Severity = "error"
+)
+
+func (s Severity) Valid() bool {
+	return s == SeverityInfo || s == SeverityWarning || s == SeverityError
+}
+
+// SubjectType is a string enum covering the entity classes the audit log can
+// describe. Matches the vocabulary in 04-domain-model.md §7.1.
+type SubjectType string
+
+const (
+	SubjectUser         SubjectType = "user"
+	SubjectDevice       SubjectType = "device"
+	SubjectDeployment   SubjectType = "deployment"
+	SubjectCatalogEntry SubjectType = "catalog_entry"
+	SubjectPAT          SubjectType = "pat"
+	SubjectSystem       SubjectType = "system"
+)
+
+type Subject struct {
+	Type SubjectType
+	ID   string
+}
+
+// Action codes follow the <subject_type>.<verb> form. Slice 1 introduces the
+// authentication and user-management actions; later slices extend the
+// vocabulary as more handlers gain audit emission.
+const (
+	ActionUserLogin       = "user.login"
+	ActionUserLoginFailed = "user.login_failed"
+	ActionUserLogout      = "user.logout"
+	ActionUserCreate      = "user.create"
+)
+
+// Event is the audit record persisted in the audit_events table. ActorID is
+// nil for system-originated events; ActorEmail is denormalized so the log
+// survives user-lifecycle changes.
+type Event struct {
+	ID         uuid.UUID
+	OccurredAt time.Time
+	ActorID    *uuid.UUID
+	ActorEmail string
+	Action     string
+	Subject    Subject
+	Severity   Severity
+	Metadata   map[string]any
+}
+
+// MaxActionLength matches the column width on audit_events.action.
+const MaxActionLength = 128
+
+// MaxSubjectIDLength matches audit_events.subject_id.
+const MaxSubjectIDLength = 128
+
+// MaxActorEmailLength matches audit_events.actor_email.
+const MaxActorEmailLength = 320

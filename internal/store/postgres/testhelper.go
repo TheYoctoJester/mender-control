@@ -74,8 +74,18 @@ func startContainer(t *testing.T) *pgxpool.Pool {
 // test that wants a clean slate. It does NOT drop schema_migrations.
 func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	_, err := pool.Exec(t.Context(), `TRUNCATE TABLE sessions, users RESTART IDENTITY CASCADE`)
+	_, err := pool.Exec(t.Context(),
+		`TRUNCATE TABLE audit_events, sessions, users RESTART IDENTITY CASCADE`)
 	if err != nil {
 		t.Fatalf("truncate: %v", err)
+	}
+}
+
+// truncateAuditEvents wipes only the audit_events table. Used by the audit
+// integration tests, which seed events in tighter loops than the user tests.
+func truncateAuditEvents(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), `TRUNCATE TABLE audit_events`); err != nil {
+		t.Fatalf("truncate audit_events: %v", err)
 	}
 }

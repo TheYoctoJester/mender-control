@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuditEvent struct {
+	ID          uuid.UUID
+	OccurredAt  pgtype.Timestamptz
+	ActorID     *uuid.UUID
+	ActorEmail  string
+	Action      string
+	SubjectType string
+	SubjectID   string
+	Severity    string
+	Metadata    []byte
+}
+
 type Session struct {
 	ID        string
 	UserID    uuid.UUID

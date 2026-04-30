@@ -519,6 +519,113 @@ func TestAudit_LogoutEmitsEvent(t *testing.T) {
 	}
 }
 
+// --- Audit read endpoint ---------------------------------------------------
+
+func TestListAudit_AdminOnly(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "enduser-audit@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "enduser-audit@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/audit", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestListAudit_ReturnsEvents(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/audit", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var page dto.ListAuditResponse
+	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// At minimum, the admin's own login event should be present.
+	if len(page.Items) < 1 {
+		t.Fatalf("expected at least 1 audit event, got %d", len(page.Items))
+	}
+	var loginEvent *dto.AuditEventItem
+	for i := range page.Items {
+		if page.Items[i].Action == audit.ActionUserLogin {
+			loginEvent = &page.Items[i]
+			break
+		}
+	}
+	if loginEvent == nil {
+		t.Fatalf("user.login event missing; got %+v", page.Items)
+	}
+	if loginEvent.Actor == nil {
+		t.Errorf("expected resolved actor for user.login")
+	}
+	if loginEvent.Actor != nil && loginEvent.Actor.DisplayName != admin.DisplayName {
+		t.Errorf("actor display_name = %q, want %q", loginEvent.Actor.DisplayName, admin.DisplayName)
+	}
+}
+
+func TestListAudit_FilterByAction(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	// Create an end user to seed user.create + user.login events.
+	createBody := dto.CreateUserRequest{Email: "second@example.com", DisplayName: "S", Role: "end_user", InitialPassword: "secondpass1!"}
+	if resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, createBody)); err != nil {
+		t.Fatalf("create: %v", err)
+	} else {
+		resp.Body.Close()
+	}
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/audit?action=user.create", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	defer resp.Body.Close()
+	var page dto.ListAuditResponse
+	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(page.Items) != 1 {
+		t.Errorf("filter by user.create returned %d, want 1", len(page.Items))
+	}
+	for _, item := range page.Items {
+		if item.Action != audit.ActionUserCreate {
+			t.Errorf("non-matching action present: %q", item.Action)
+		}
+	}
+}
+
+func TestListAudit_RejectsTooWideDateRange(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	from := time.Now().UTC().Add(-200 * 24 * time.Hour).Format(time.RFC3339)
+	to := time.Now().UTC().Format(time.RFC3339)
+	url := srv.URL + "/api/v1/audit?from=" + from + "&to=" + to
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, url, session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400 for >90-day range", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeValidationFailed)
+}
+
 func TestAudit_UserCreateEmitsEvent(t *testing.T) {
 	srv, repo, auditFake := testServer(t)
 	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)

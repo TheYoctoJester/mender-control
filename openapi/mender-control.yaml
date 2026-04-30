@@ -126,6 +126,52 @@ components:
         status: { $ref: "#/components/schemas/Status" }
         created_at: { type: string, format: date-time }
 
+    AuditSeverity:
+      type: string
+      enum: [info, warning, error]
+
+    AuditActor:
+      type: object
+      required: [id, email, display_name]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+
+    AuditEventItem:
+      type: object
+      required: [id, occurred_at, actor, action, subject, severity, metadata]
+      properties:
+        id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        actor:
+          oneOf:
+            - { $ref: "#/components/schemas/AuditActor" }
+            - { type: "null" }
+        action: { type: string }
+        subject:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              enum: [user, device, deployment, catalog_entry, pat, system]
+            id: { type: string }
+        severity: { $ref: "#/components/schemas/AuditSeverity" }
+        metadata:
+          type: object
+          additionalProperties: true
+
+    ListAuditResponse:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEventItem" }
+        next_cursor: { type: string }
+        total: { type: [integer, "null"] }
+
     ErrorEnvelope:
       type: object
       required: [error]
@@ -248,6 +294,60 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CSRFResponse" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /audit:
+    get:
+      summary: List audit events (admin only).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: actor_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: subject_type
+          in: query
+          schema:
+            type: string
+            enum: [user, device, deployment, catalog_entry, pat, system]
+        - name: subject_id
+          in: query
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema: { $ref: "#/components/schemas/AuditSeverity" }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of audit events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListAuditResponse" }
+        "400":
+          description: Invalid filter (e.g., date range exceeds 90 days).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /users:
     get:

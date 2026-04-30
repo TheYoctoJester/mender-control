@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -120,5 +121,50 @@ func CreateUserResponseFromDomain(u user.User) CreateUserResponse {
 		Role:        string(u.Role),
 		Status:      string(u.Status),
 		CreatedAt:   u.CreatedAt,
+	}
+}
+
+// --- Audit (admin) ----------------------------------------------------------
+
+type AuditActor struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+}
+
+type AuditEventItem struct {
+	ID         uuid.UUID      `json:"id"`
+	OccurredAt time.Time      `json:"occurred_at"`
+	Actor      *AuditActor    `json:"actor"`
+	Action     string         `json:"action"`
+	Subject    AuditSubject   `json:"subject"`
+	Severity   string         `json:"severity"`
+	Metadata   map[string]any `json:"metadata"`
+}
+
+type AuditSubject struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+type ListAuditResponse struct {
+	Items      []AuditEventItem `json:"items"`
+	NextCursor string           `json:"next_cursor"`
+	Total      *int             `json:"total"`
+}
+
+// AuditEventItemFromDomain converts a domain Event to the wire shape. Actor
+// resolution happens at the handler level (it's a join), so the actor
+// argument is supplied by the caller; pass nil for system events or
+// unresolvable users.
+func AuditEventItemFromDomain(e audit.Event, actor *AuditActor) AuditEventItem {
+	return AuditEventItem{
+		ID:         e.ID,
+		OccurredAt: e.OccurredAt,
+		Actor:      actor,
+		Action:     e.Action,
+		Subject:    AuditSubject{Type: string(e.Subject.Type), ID: e.Subject.ID},
+		Severity:   string(e.Severity),
+		Metadata:   e.Metadata,
 	}
 }

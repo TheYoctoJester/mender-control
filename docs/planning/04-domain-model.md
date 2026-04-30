@@ -634,6 +634,7 @@ type Subject struct {
 A controlled vocabulary of action names. Format: `<subject_type>.<verb>`. Some examples:
 
 - `user.create`, `user.disable`, `user.enable`, `user.role_change` (forbidden in v1; logs an attempted change), `user.password_reset`
+- `user.login`, `user.login_failed`, `user.logout` *(added 2026-04-30 in slice 2)*
 - `device.sync`, `device.tag_set`, `device.tag_unset`
 - `ownership.assign`, `ownership.unassign`, `ownership.reassign`
 - `catalog.create`, `catalog.update`, `catalog.publish`, `catalog.unpublish`, `catalog.delete`
@@ -642,6 +643,8 @@ A controlled vocabulary of action names. Format: `<subject_type>.<verb>`. Some e
 - `system.bootstrap`, `system.config_change`, `system.webhook_received`
 
 The implementer must use existing actions where they fit, and document any new ones in this file when the document set is revised.
+
+> **Revised on 2026-04-30:** the slice 2 audit wire-up introduced three authentication-related actions — `user.login`, `user.login_failed`, `user.logout` — that the original vocabulary did not enumerate. They use `subject_type=user` (subject_id = the user's UUID) for successful login/logout. `user.login_failed` uses `subject_type=system` with `subject_id` set to the email attempted, so unknown-user attempts have a non-empty subject without claiming to refer to a real user row. ActorID is left nil even when the failing user was found, so the audit log mirrors the API's deliberately-indistinguishable failure surface.
 
 ### 7.3 Repository
 

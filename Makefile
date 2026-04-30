@@ -14,12 +14,15 @@ MIGRATIONS_DIR := migrations
 
 # ---- Build ------------------------------------------------------------------
 
-.PHONY: build
-build: $(addprefix $(BIN)/,$(BINARIES))
+.PHONY: build $(addprefix build-,$(BINARIES))
+build: $(addprefix build-,$(BINARIES))
 
-$(BIN)/%: cmd/%/main.go
+# Always invoke go build; Go's own build cache makes it cheap. File-based
+# dependencies on cmd/%/main.go would miss transitive changes (e.g.
+# migrations embedded into the admin binary).
+build-%:
 	@mkdir -p $(BIN)
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $@ ./cmd/$*
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN)/$* ./cmd/$*
 
 # ---- Test -------------------------------------------------------------------
 

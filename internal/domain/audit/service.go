@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 )
 
 // Service is the recommended write surface for handlers and workers. It
@@ -33,6 +35,13 @@ func (s *Service) WithLogger(l *slog.Logger) *Service {
 	c := *s
 	c.logger = l
 	return &c
+}
+
+// List proxies the repository's filtered list. Exposed on the service so
+// callers (the API handler in particular) only need to depend on Service
+// rather than both Service and Repository.
+func (s *Service) List(ctx context.Context, filter ListFilter) (pagination.Page[Event], error) {
+	return s.repo.List(ctx, filter)
 }
 
 // Record builds an Event from the input and persists it. It never returns an

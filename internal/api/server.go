@@ -86,6 +86,7 @@ func (s *Server) Routes() http.Handler {
 			a.Use(middleware.AdminOnly(s.write403))
 			a.Get("/api/v1/users", s.handleListUsers)
 			a.Post("/api/v1/users", s.handleCreateUser)
+			a.Get("/api/v1/audit", s.handleListAudit)
 		})
 	})
 

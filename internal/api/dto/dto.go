@@ -168,3 +168,24 @@ func AuditEventItemFromDomain(e audit.Event, actor *AuditActor) AuditEventItem {
 		Metadata:   e.Metadata,
 	}
 }
+
+// --- System / Mender bootstrap (admin) -------------------------------------
+
+type TestMenderRequest struct {
+	ServerURL string `json:"server_url" validate:"omitempty,url"`
+	PAT       string `json:"pat"        validate:"omitempty,min=8"`
+}
+
+type TestMenderIdentity struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+}
+
+type TestMenderResponse struct {
+	Reachable bool                `json:"reachable"`
+	Identity  *TestMenderIdentity `json:"identity"`
+	Plan      string              `json:"plan"`
+	TenantID  string              `json:"tenant_id"`
+	Addons    []string            `json:"addons"`
+	Errors    []string            `json:"errors"`
+}

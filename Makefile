@@ -14,15 +14,18 @@ MIGRATIONS_DIR := migrations
 
 # ---- Build ------------------------------------------------------------------
 
-.PHONY: build $(addprefix build-,$(BINARIES))
-build: $(addprefix build-,$(BINARIES))
+# Always invoke go build; Go's own build cache makes it cheap. The FORCE
+# prerequisite ensures transitive changes (e.g. migrations embedded into the
+# admin binary) reliably trigger a rebuild — file-based dependencies on
+# cmd/%/main.go alone would miss them.
+.PHONY: build FORCE
+build: $(addprefix $(BIN)/,$(BINARIES))
 
-# Always invoke go build; Go's own build cache makes it cheap. File-based
-# dependencies on cmd/%/main.go would miss transitive changes (e.g.
-# migrations embedded into the admin binary).
-build-%:
+$(BIN)/%: FORCE
 	@mkdir -p $(BIN)
-	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN)/$* ./cmd/$*
+	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o $@ ./cmd/$*
+
+FORCE:
 
 # ---- Test -------------------------------------------------------------------
 

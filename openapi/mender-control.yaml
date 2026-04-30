@@ -172,6 +172,41 @@ components:
         next_cursor: { type: string }
         total: { type: [integer, "null"] }
 
+    TestMenderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        server_url:
+          type: string
+          format: uri
+          description: Optional override; defaults to the persisted value (slice 3.4b).
+        pat:
+          type: string
+          minLength: 8
+          description: Optional override; defaults to the persisted value (slice 3.4b).
+
+    TestMenderResponse:
+      type: object
+      required: [reachable, identity, plan, tenant_id, addons, errors]
+      properties:
+        reachable: { type: boolean }
+        identity:
+          oneOf:
+            - type: object
+              required: [id, email]
+              properties:
+                id: { type: string }
+                email: { type: string, format: email }
+            - { type: "null" }
+        plan: { type: string }
+        tenant_id: { type: string }
+        addons:
+          type: array
+          items: { type: string }
+        errors:
+          type: array
+          items: { type: string }
+
     ErrorEnvelope:
       type: object
       required: [error]
@@ -294,6 +329,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CSRFResponse" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /system/mender/test:
+    post:
+      summary: Probe Mender Server reachability and PAT validity (admin only).
+      description: |
+        Read-only probe used by the bootstrap UX before the admin commits the
+        PAT. Returns 200 with `reachable: false` and an `errors[]` list when
+        the probe fails, rather than mapping probe failures to HTTP error
+        codes.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestMenderRequest" }
+      responses:
+        "200":
+          description: Probe result (reachable or not).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestMenderResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
 
   /audit:
     get:

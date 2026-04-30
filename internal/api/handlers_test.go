@@ -4,6 +4,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -18,13 +19,39 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+	"github.com/TheYoctoJester/mender-control/internal/mender"
 	"github.com/TheYoctoJester/mender-control/internal/observability"
 )
 
+// errProberNotConfigured is returned by the default test prober. Test cases
+// that exercise the test-mender endpoint should construct a server via
+// testServerWithProber with an explicit fake.
+var errProberNotConfigured = stringError("test prober not configured")
+
+type stringError string
+
+func (e stringError) Error() string { return string(e) }
+
+type fakeProber struct {
+	user mender.UserMe
+	err  error
+}
+
+func (p *fakeProber) Probe(_ context.Context, _, _ string) (mender.UserMe, error) {
+	return p.user, p.err
+}
+
 // testServer wires up a real *Server backed by an in-memory user.Fake. It
 // returns the server, the underlying repo (for seed/inspect), and the audit
-// fake (so tests can assert on emitted events).
+// fake (so tests can assert on emitted events). The mender probe defaults
+// to a fake that returns ErrNotConfigured; tests that exercise it should
+// use testServerWithProber.
 func testServer(t *testing.T) (*httptest.Server, *user.Fake, *audit.Fake) {
+	srv, repo, auditFake, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
+	return srv, repo, auditFake
+}
+
+func testServerWithProber(t *testing.T, prober MenderProber) (*httptest.Server, *user.Fake, *audit.Fake, *Server) {
 	t.Helper()
 	repo := user.NewFake()
 	auditFake := audit.NewFake()
@@ -42,10 +69,10 @@ func testServer(t *testing.T) (*httptest.Server, *user.Fake, *audit.Fake) {
 	logger := observability.InitLogger("test", slog.LevelError)
 	auditSvc := audit.NewService(auditFake).WithLogger(logger)
 
-	srv := NewServer(cfg, repo, sessions, identity, hasher, user.NewService(repo), auditSvc, logger)
+	srv := NewServer(cfg, repo, sessions, identity, hasher, user.NewService(repo), auditSvc, prober, logger)
 	httpSrv := httptest.NewServer(srv.Routes())
 	t.Cleanup(httpSrv.Close)
-	return httpSrv, repo, auditFake
+	return httpSrv, repo, auditFake, srv
 }
 
 // seedUser writes a fully-formed user (with bcrypt password) into the fake.
@@ -624,6 +651,129 @@ func TestListAudit_RejectsTooWideDateRange(t *testing.T) {
 		t.Errorf("status = %d, want 400 for >90-day range", resp.StatusCode)
 	}
 	expectErrorCode(t, resp, CodeValidationFailed)
+}
+
+// --- System / Mender test probe -------------------------------------------
+
+const samplePATEnterprise = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0." +
+	// {"mender.plan":"enterprise","mender.tenant":"000000000000000000000000","sub":"ae23",
+	//  "iss":"hosted.mender.io","exp":9999999999,"iat":1,
+	//  "mender.addons":[{"name":"troubleshoot","enabled":true}]}
+	"eyJtZW5kZXIucGxhbiI6ImVudGVycHJpc2UiLCJtZW5kZXIudGVuYW50IjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwic3ViIjoiYWUyMyIsImlzcyI6Imhvc3RlZC5tZW5kZXIuaW8iLCJleHAiOjk5OTk5OTk5OTksImlhdCI6MSwibWVuZGVyLmFkZG9ucyI6W3sibmFtZSI6InRyb3VibGVzaG9vdCIsImVuYWJsZWQiOnRydWV9XX0." +
+	"sig"
+
+func TestSystemMenderTest_AdminOnly(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "enduser-system@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "enduser-system@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
+		srv.URL+"/api/v1/system/mender/test", session, csrf,
+		dto.TestMenderRequest{ServerURL: "https://hosted.mender.io", PAT: samplePATEnterprise}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestSystemMenderTest_HappyPath(t *testing.T) {
+	prober := &fakeProber{
+		user: mender.UserMe{
+			ID:       "00000000-0000-0000-0000-000000000000",
+			Email:    "josef@example.com",
+			TenantID: "000000000000000000000000",
+		},
+	}
+	srv, repo, _, _ := testServerWithProber(t, prober)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
+		srv.URL+"/api/v1/system/mender/test", session, csrf,
+		dto.TestMenderRequest{ServerURL: "https://hosted.mender.io", PAT: samplePATEnterprise}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	var body dto.TestMenderResponse
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !body.Reachable {
+		t.Errorf("expected reachable")
+	}
+	if body.Identity == nil || body.Identity.Email != "josef@example.com" {
+		t.Errorf("identity mismatch: %+v", body.Identity)
+	}
+	if body.Plan != "enterprise" {
+		t.Errorf("plan = %q, want enterprise", body.Plan)
+	}
+	if body.TenantID != "000000000000000000000000" {
+		t.Errorf("tenant id mismatch: %q", body.TenantID)
+	}
+	if len(body.Addons) != 1 || body.Addons[0] != "troubleshoot" {
+		t.Errorf("addons = %v", body.Addons)
+	}
+	if len(body.Errors) != 0 {
+		t.Errorf("expected no errors, got %v", body.Errors)
+	}
+}
+
+func TestSystemMenderTest_BadPATFromMender(t *testing.T) {
+	prober := &fakeProber{
+		err: &mender.Error{Cat: mender.CategoryAuthInvalid, Status: 401, Method: "GET", Path: "/api/management/v1/useradm/users/me"},
+	}
+	srv, repo, _, _ := testServerWithProber(t, prober)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
+		srv.URL+"/api/v1/system/mender/test", session, csrf,
+		dto.TestMenderRequest{ServerURL: "https://hosted.mender.io", PAT: samplePATEnterprise}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d (probe failures still return 200 with errors[])", resp.StatusCode)
+	}
+
+	var body dto.TestMenderResponse
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if body.Reachable {
+		t.Error("expected reachable=false on 401")
+	}
+	if body.Identity != nil {
+		t.Errorf("expected nil identity, got %+v", body.Identity)
+	}
+	if len(body.Errors) == 0 {
+		t.Error("expected at least one error message")
+	}
+}
+
+func TestSystemMenderTest_RequiresBody(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
+		srv.URL+"/api/v1/system/mender/test", session, csrf,
+		dto.TestMenderRequest{}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnprocessableEntity)
 }
 
 func TestAudit_UserCreateEmitsEvent(t *testing.T) {

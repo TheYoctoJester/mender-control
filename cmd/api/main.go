@@ -81,7 +81,7 @@ func run(configFile string) error {
 
 	go sessionStore.RunCleanup(rootCtx, cfg.Auth.SessionCleanupPeriod)
 
-	srv := api.NewServer(cfg, users, sessionStore, identity, hasher, userSvc, auditSvc, logger)
+	srv := api.NewServer(cfg, users, sessionStore, identity, hasher, userSvc, auditSvc, api.LiveProber{}, logger)
 
 	httpSrv := &http.Server{
 		Addr:         cfg.Listen.Addr,

@@ -22,15 +22,16 @@ import (
 
 // Server bundles the dependencies needed by the HTTP handlers.
 type Server struct {
-	cfg       *config.Config
-	users     user.Repository
-	sessions  *auth.SessionStore
-	identity  user.IdentitySource
-	hasher    auth.BcryptHasher
-	userSvc   *user.Service
-	auditSvc  *audit.Service
-	validator *validator.Validate
-	logger    *slog.Logger
+	cfg          *config.Config
+	users        user.Repository
+	sessions     *auth.SessionStore
+	identity     user.IdentitySource
+	hasher       auth.BcryptHasher
+	userSvc      *user.Service
+	auditSvc     *audit.Service
+	menderProber MenderProber
+	validator    *validator.Validate
+	logger       *slog.Logger
 }
 
 func NewServer(
@@ -41,18 +42,23 @@ func NewServer(
 	hasher auth.BcryptHasher,
 	userSvc *user.Service,
 	auditSvc *audit.Service,
+	menderProber MenderProber,
 	logger *slog.Logger,
 ) *Server {
+	if menderProber == nil {
+		menderProber = LiveProber{}
+	}
 	return &Server{
-		cfg:       cfg,
-		users:     users,
-		sessions:  sessions,
-		identity:  identity,
-		hasher:    hasher,
-		userSvc:   userSvc,
-		auditSvc:  auditSvc,
-		validator: validator.New(validator.WithRequiredStructEnabled()),
-		logger:    logger,
+		cfg:          cfg,
+		users:        users,
+		sessions:     sessions,
+		identity:     identity,
+		hasher:       hasher,
+		userSvc:      userSvc,
+		auditSvc:     auditSvc,
+		menderProber: menderProber,
+		validator:    validator.New(validator.WithRequiredStructEnabled()),
+		logger:       logger,
 	}
 }
 
@@ -87,6 +93,7 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/users", s.handleListUsers)
 			a.Post("/api/v1/users", s.handleCreateUser)
 			a.Get("/api/v1/audit", s.handleListAudit)
+			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 		})
 	})
 

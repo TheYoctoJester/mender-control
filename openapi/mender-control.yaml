@@ -1,0 +1,311 @@
+openapi: 3.1.0
+info:
+  title: Mender Control API
+  version: 0.1.0
+  summary: Slice 1 — authentication, sessions, user management.
+  description: |
+    The HTTP API consumed by the Mender Control SPA. Slice 1 covers
+    authentication (login, logout, /me, /csrf) and admin-side user management.
+    Subsequent slices add devices, ownerships, releases, deployments, and
+    audit log endpoints.
+
+    See `docs/planning/05-api-spec.md` for the full design intent. This
+    spec is the wire contract; if the two disagree, this file wins until
+    the design doc is corrected.
+
+servers:
+  - url: /api/v1
+    description: API root
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: mc_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+
+  schemas:
+    Role:
+      type: string
+      enum: [end_user, customer_admin]
+    Status:
+      type: string
+      enum: [active, disabled]
+
+    UserBrief:
+      type: object
+      required: [id, email, display_name, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+
+    MeResponse:
+      type: object
+      required: [id, email, display_name, role, last_login_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        last_login_at:
+          type: [string, "null"]
+          format: date-time
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        password: { type: string, minLength: 8, maxLength: 256 }
+        remember_me: { type: boolean, default: false }
+
+    LoginResponse:
+      type: object
+      required: [user]
+      properties:
+        user: { $ref: "#/components/schemas/UserBrief" }
+
+    CSRFResponse:
+      type: object
+      required: [csrf_token]
+      properties:
+        csrf_token: { type: string }
+
+    ListUserItem:
+      type: object
+      required: [id, email, display_name, role, status, last_login_at, created_at, device_count]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        status: { $ref: "#/components/schemas/Status" }
+        last_login_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        device_count: { type: integer, minimum: 0 }
+
+    ListUsersResponse:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ListUserItem" }
+        next_cursor: { type: string }
+        total: { type: [integer, "null"] }
+
+    CreateUserRequest:
+      type: object
+      required: [email, display_name, role]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        display_name: { type: string, minLength: 1, maxLength: 256 }
+        role: { $ref: "#/components/schemas/Role" }
+        initial_password:
+          type: string
+          minLength: 8
+          maxLength: 256
+        send_welcome_email: { type: boolean, default: true }
+
+    CreateUserResponse:
+      type: object
+      required: [id, email, display_name, role, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        status: { $ref: "#/components/schemas/Status" }
+        created_at: { type: string, format: date-time }
+
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        request_id: { type: string }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - invalid_request
+                - validation_failed
+                - unknown_fields
+                - invalid_id
+                - unauthenticated
+                - csrf_invalid
+                - forbidden
+                - not_found
+                - conflict
+                - resource_locked
+                - unprocessable_entity
+                - rate_limited
+                - internal_error
+                - service_degraded
+            message: { type: string }
+            details:
+              type: object
+              additionalProperties: true
+
+  responses:
+    Unauthenticated:
+      description: Missing or invalid session.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Forbidden:
+      description: Authenticated but role is insufficient.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Conflict:
+      description: Resource conflict.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    UnprocessableEntity:
+      description: Semantically invalid request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    BadRequest:
+      description: Malformed request, unknown fields, or failed validation.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+paths:
+  /auth/login:
+    post:
+      summary: Establish a session with email and password.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Session established.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: Sets the mc_session and mc_csrf cookies.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /auth/logout:
+    post:
+      summary: Invalidate the current session. Idempotent.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Logged out.
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /auth/me:
+    get:
+      summary: Return the current authenticated user.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: The current user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /auth/csrf:
+    get:
+      summary: Refresh the CSRF cookie/token without ending the session.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: New CSRF token.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: Sets a fresh mc_csrf cookie.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CSRFResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /users:
+    get:
+      summary: List users (admin only).
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: role
+          in: query
+          schema: { $ref: "#/components/schemas/Role" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/Status" }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [created_at, email, last_login_at]
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of users.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListUsersResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      summary: Create a new user (admin only).
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserRequest" }
+      responses:
+        "201":
+          description: Created user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreateUserResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }

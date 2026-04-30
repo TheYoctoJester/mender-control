@@ -1,13 +1,118 @@
+// Command api is the Mender Control API server. It loads configuration,
+// applies pending database migrations, wires up the domain layer against
+// PostgreSQL, and serves the HTTP API on the configured listen address.
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/TheYoctoJester/mender-control/internal/api"
+	"github.com/TheYoctoJester/mender-control/internal/auth"
+	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+	"github.com/TheYoctoJester/mender-control/internal/observability"
+	"github.com/TheYoctoJester/mender-control/internal/store/postgres"
 )
 
 var version = "dev"
 
 func main() {
-	fmt.Fprintf(os.Stderr, "mender-control api %s: not yet implemented; see docs/planning/09-conventions.md §15\n", version)
-	os.Exit(1)
+	var configFile string
+	flag.StringVar(&configFile, "config-file", os.Getenv("MENDER_CONTROL_CONFIG_FILE"), "optional YAML overlay")
+	flag.Parse()
+
+	if err := run(configFile); err != nil {
+		fmt.Fprintf(os.Stderr, "mender-control api %s: %v\n", version, err)
+		os.Exit(1)
+	}
+}
+
+func run(configFile string) error {
+	cfg, err := config.Load(config.LoadOptions{YAMLPath: configFile})
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	logger := observability.InitLogger(string(cfg.Env), cfg.SlogLevel())
+	logger = logger.With("component", "api", "version", version)
+
+	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	logger.InfoContext(rootCtx, "starting mender-control api")
+
+	if migErr := postgres.MigrateUp(cfg.Database.URL); migErr != nil {
+		return fmt.Errorf("applying migrations: %w", migErr)
+	}
+	logger.InfoContext(rootCtx, "migrations up to date")
+
+	pool, err := postgres.NewPool(rootCtx, postgres.PoolConfig{
+		URL:      cfg.Database.URL,
+		MaxConns: cfg.Database.MaxConns,
+		AppName:  cfg.Database.AppName,
+	})
+	if err != nil {
+		return fmt.Errorf("opening pgx pool: %w", err)
+	}
+	defer pool.Close()
+
+	users := postgres.NewUserRepository(pool)
+	sessions := postgres.NewSessionRepository(pool)
+
+	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
+	sessionStore := auth.NewSessionStore(sessions, users, auth.SessionStoreConfig{
+		DefaultTTL:    cfg.Auth.SessionDuration,
+		RememberMeTTL: cfg.Auth.RememberMeDuration,
+	})
+	identity := auth.NewBcryptIdentitySource(users)
+	userSvc := user.NewService(users)
+
+	go sessionStore.RunCleanup(rootCtx, cfg.Auth.SessionCleanupPeriod)
+
+	srv := api.NewServer(cfg, users, sessionStore, identity, hasher, userSvc, logger)
+
+	httpSrv := &http.Server{
+		Addr:         cfg.Listen.Addr,
+		Handler:      srv.Routes(),
+		ReadTimeout:  cfg.Listen.ReadTimeout,
+		WriteTimeout: cfg.Listen.WriteTimeout,
+		IdleTimeout:  cfg.Listen.IdleTimeout,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		logger.InfoContext(rootCtx, "listening", "addr", httpSrv.Addr)
+		if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+		}
+		close(serveErr)
+	}()
+
+	select {
+	case <-rootCtx.Done():
+		logger.InfoContext(context.Background(), "received shutdown signal")
+	case err := <-serveErr:
+		if err != nil {
+			return fmt.Errorf("http server: %w", err)
+		}
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+		logger.ErrorContext(shutdownCtx, "graceful shutdown failed", "error", err)
+		return err
+	}
+	slog.InfoContext(shutdownCtx, "shut down cleanly")
+	return nil
 }

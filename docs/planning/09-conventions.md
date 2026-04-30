@@ -44,11 +44,9 @@ mender-control/
 │   │       └── ...
 │   ├── api/                     HTTP layer
 │   │   ├── server.go
+│   │   ├── auth_handlers.go     handlers as methods on Server (see Revised note below)
+│   │   ├── user_handlers.go
 │   │   ├── middleware/
-│   │   ├── handlers/
-│   │   │   ├── auth.go
-│   │   │   ├── users.go
-│   │   │   └── ...
 │   │   └── dto/                 Request/response types (separate from domain)
 │   ├── auth/                    Sessions, password hashing, CSRF
 │   ├── worker/                  Job kinds and handlers
@@ -101,6 +99,8 @@ mender-control/
 - **No nested Go modules.** The frontend lives under `frontend/` but does not share the Go module. The Helm chart lives under `deploy/helm/` and is its own thing.
 - **The `internal/` boundary is enforced.** Nothing under `cmd/` other than `main.go` files. All real logic in `internal/`. Public reusable code (none in v1) would go in `pkg/`.
 - **The `pkg/` directory is empty and stays empty in v1.** Resist the temptation to put "shared utilities" there. If something is shared, it goes under `internal/` in a focused package; only stable, reusable libraries go in `pkg/`.
+
+> **Revised on 2026-04-30:** the originally-planned `internal/api/handlers/` subpackage has been folded into `internal/api/` itself, with handler methods on `Server` split into per-resource files (`auth_handlers.go`, `user_handlers.go`, …). Rationale: a separate `handlers/` subpackage would force `Server` and its dependencies to be exported solely for handler injection, which produced more wire-up boilerplate than separation gain at slice 1's scale. `internal/api/middleware/` and `internal/api/dto/` remain subpackages because they are stable, reusable surfaces with no reason to access `Server`'s private state.
 
 ## 2. Build and developer tooling
 

@@ -1,0 +1,428 @@
+//go:build test || integration
+
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/auth"
+	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+	"github.com/TheYoctoJester/mender-control/internal/observability"
+)
+
+// testServer wires up a real *Server backed by an in-memory user.Fake. It
+// returns the server, the underlying repo (for seed/inspect), and a teardown.
+func testServer(t *testing.T) (*httptest.Server, *user.Fake, *Server) {
+	t.Helper()
+	repo := user.NewFake()
+	hasher := auth.NewBcryptHasher(4)
+	identity := auth.NewBcryptIdentitySource(repo)
+	sessions := auth.NewSessionStore(repo.Sessions(), repo, auth.SessionStoreConfig{
+		DefaultTTL:    time.Hour,
+		RememberMeTTL: 24 * time.Hour,
+	})
+	cfg := &config.Config{
+		Env:      config.EnvTest,
+		LogLevel: "info",
+		Auth:     config.AuthConfig{CookieSecure: false},
+	}
+	logger := observability.InitLogger("test", slog.LevelError)
+
+	srv := NewServer(cfg, repo, sessions, identity, hasher, user.NewService(repo), logger)
+	httpSrv := httptest.NewServer(srv.Routes())
+	t.Cleanup(httpSrv.Close)
+	return httpSrv, repo, srv
+}
+
+// seedUser writes a fully-formed user (with bcrypt password) into the fake.
+func seedUser(t *testing.T, repo *user.Fake, email, password string, role user.Role) user.User {
+	t.Helper()
+	hasher := auth.NewBcryptHasher(4)
+	hash, err := hasher.Hash(password)
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	u := user.User{
+		ID:           uuid.New(),
+		Email:        user.NormalizeEmail(email),
+		DisplayName:  email,
+		Role:         role,
+		Status:       user.StatusActive,
+		PasswordHash: hash,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := repo.Create(t.Context(), u); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	return u
+}
+
+func login(t *testing.T, srv *httptest.Server, email, password string) (sessionCookie, csrfCookie string, body dto.LoginResponse) {
+	t.Helper()
+	payload, _ := json.Marshal(dto.LoginRequest{Email: email, Password: password})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/auth/login", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login status = %d, want 200", resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode login resp: %v", err)
+	}
+	for _, c := range resp.Cookies() {
+		switch c.Name {
+		case auth.CookieName:
+			sessionCookie = c.Value
+		case auth.CSRFCookieName:
+			csrfCookie = c.Value
+		}
+	}
+	if sessionCookie == "" || csrfCookie == "" {
+		t.Fatalf("missing cookies in login response: session=%q csrf=%q", sessionCookie, csrfCookie)
+	}
+	return sessionCookie, csrfCookie, body
+}
+
+func authedRequest(t *testing.T, method, url string, sessionCookie, csrfCookie string, body any) *http.Request {
+	t.Helper()
+	var rdr *bytes.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		rdr = bytes.NewReader(raw)
+	} else {
+		rdr = bytes.NewReader(nil)
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), method, url, rdr)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: sessionCookie})
+	req.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrfCookie})
+	if csrfCookie != "" {
+		req.Header.Set(auth.CSRFHeaderName, csrfCookie)
+	}
+	return req
+}
+
+// --- Login ------------------------------------------------------------------
+
+func TestLogin_HappyPath(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	u := seedUser(t, repo, "alice@example.com", "hunter2!", user.RoleEndUser)
+
+	sessionCookie, csrfCookie, body := login(t, srv, "Alice@Example.com", "hunter2!")
+
+	if body.User.ID != u.ID {
+		t.Errorf("user.id mismatch: %v want %v", body.User.ID, u.ID)
+	}
+	if body.User.Role != string(user.RoleEndUser) {
+		t.Errorf("role = %q, want end_user", body.User.Role)
+	}
+	if sessionCookie == "" || csrfCookie == "" {
+		t.Errorf("cookies missing")
+	}
+}
+
+func TestLogin_WrongPassword(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "bob@example.com", "hunter2!", user.RoleEndUser)
+
+	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{Email: "bob@example.com", Password: "wrong!!!"})
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnauthenticated)
+}
+
+func TestLogin_UnknownUser(t *testing.T) {
+	srv, _, _ := testServer(t)
+	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{Email: "missing@example.com", Password: "hunter2!"})
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnauthenticated)
+}
+
+func TestLogin_DisabledUser(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	u := seedUser(t, repo, "carol@example.com", "hunter2!", user.RoleEndUser)
+	if err := repo.SetStatus(t.Context(), u.ID, user.StatusDisabled); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{Email: "carol@example.com", Password: "hunter2!"})
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeForbidden)
+}
+
+// --- Logout, Me, CSRF -------------------------------------------------------
+
+func TestLogout_HappyPath(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "dan@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "dan@example.com", "hunter2!")
+
+	req := authedRequest(t, http.MethodPost, srv.URL+"/api/v1/auth/logout", session, csrf, nil)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("logout status = %d, want 204", resp.StatusCode)
+	}
+
+	// Subsequent /me with the now-revoked session must 401.
+	meReq := authedRequest(t, http.MethodGet, srv.URL+"/api/v1/auth/me", session, csrf, nil)
+	meResp, err := srv.Client().Do(meReq)
+	if err != nil {
+		t.Fatalf("me after logout: %v", err)
+	}
+	defer meResp.Body.Close()
+	if meResp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("me-after-logout status = %d, want 401", meResp.StatusCode)
+	}
+}
+
+func TestMe_HappyPath(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	u := seedUser(t, repo, "eve@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "eve@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/auth/me", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("me: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("me status = %d", resp.StatusCode)
+	}
+	var got dto.MeResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode me: %v", err)
+	}
+	if got.ID != u.ID {
+		t.Errorf("id mismatch: %v vs %v", got.ID, u.ID)
+	}
+	if got.LastLoginAt == nil {
+		t.Error("expected last_login_at to be set after login")
+	}
+}
+
+func TestMe_Unauthenticated(t *testing.T) {
+	srv, _, _ := testServer(t)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/v1/auth/me", nil)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestCSRF_RefreshEndpoint(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "frank@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "frank@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/auth/csrf", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("csrf: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("csrf status = %d", resp.StatusCode)
+	}
+	var got dto.CSRFResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.CSRFToken == "" || got.CSRFToken == csrf {
+		t.Errorf("expected fresh csrf token, got %q (vs %q)", got.CSRFToken, csrf)
+	}
+}
+
+// --- CSRF enforcement -------------------------------------------------------
+
+func TestCSRF_RejectsMissingHeaderOnPost(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "gail@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "gail@example.com", "hunter2!")
+
+	// Build a POST without the X-CSRF-Token header.
+	body, _ := json.Marshal(dto.CreateUserRequest{Email: "new@example.com", DisplayName: "n", Role: "end_user", InitialPassword: "hunter22!"})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/users", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: session})
+	req.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeCSRFInvalid)
+}
+
+// --- Users (admin) ----------------------------------------------------------
+
+func TestListUsers_AdminOnly(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "enduser@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/users", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403 for end_user listing users", resp.StatusCode)
+	}
+}
+
+func TestListUsers_HappyPath(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "u1@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "u2@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/users", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var page dto.ListUsersResponse
+	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(page.Items) != 3 {
+		t.Errorf("got %d users, want 3", len(page.Items))
+	}
+}
+
+func TestCreateUser_HappyPath(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	body := dto.CreateUserRequest{
+		Email:           "fresh@example.com",
+		DisplayName:     "Fresh",
+		Role:            string(user.RoleEndUser),
+		InitialPassword: "fresh-pass-1!",
+	}
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", resp.StatusCode)
+	}
+	var got dto.CreateUserResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Email != "fresh@example.com" {
+		t.Errorf("email mismatch: %q", got.Email)
+	}
+	if got.Status != string(user.StatusActive) {
+		t.Errorf("status mismatch: %q", got.Status)
+	}
+}
+
+func TestCreateUser_DuplicateConflict(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	body := dto.CreateUserRequest{Email: "admin@example.com", DisplayName: "X", Role: "end_user", InitialPassword: "hunter22!"}
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("status = %d, want 409", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeConflict)
+}
+
+func TestCreateUser_UnknownFields(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	raw := []byte(`{"email":"x@y.co","display_name":"X","role":"end_user","initial_password":"hunter22!","extra":"nope"}`)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/users", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: session})
+	req.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+	req.Header.Set(auth.CSRFHeaderName, csrf)
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnknownFields)
+}
+
+// --- helpers ----------------------------------------------------------------
+
+func postJSON(t *testing.T, srv *httptest.Server, path string, body any) *http.Response {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	return resp
+}
+
+func expectErrorCode(t *testing.T, resp *http.Response, want string) {
+	t.Helper()
+	var env ErrorEnvelope
+	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+		t.Fatalf("decode error envelope: %v", err)
+	}
+	if env.Error.Code != want {
+		t.Errorf("error code = %q, want %q", env.Error.Code, want)
+	}
+}

@@ -1,0 +1,124 @@
+// Package dto holds the request and response wire types for the Mender
+// Control HTTP API. They are deliberately separate from internal/domain types:
+// domain types model the world, DTOs model the wire. See
+// docs/planning/09-conventions.md §7.2.
+package dto
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+)
+
+// --- Auth -------------------------------------------------------------------
+
+type LoginRequest struct {
+	Email      string `json:"email"       validate:"required,email,max=320"`
+	Password   string `json:"password"    validate:"required,min=8,max=256"`
+	RememberMe bool   `json:"remember_me"`
+}
+
+type LoginResponse struct {
+	User UserBrief `json:"user"`
+}
+
+type UserBrief struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+}
+
+func UserBriefFromDomain(u user.User) UserBrief {
+	return UserBrief{
+		ID:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		Role:        string(u.Role),
+	}
+}
+
+type MeResponse struct {
+	ID          uuid.UUID  `json:"id"`
+	Email       string     `json:"email"`
+	DisplayName string     `json:"display_name"`
+	Role        string     `json:"role"`
+	LastLoginAt *time.Time `json:"last_login_at"`
+}
+
+func MeResponseFromDomain(u user.User) MeResponse {
+	return MeResponse{
+		ID:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		Role:        string(u.Role),
+		LastLoginAt: u.LastLoginAt,
+	}
+}
+
+type CSRFResponse struct {
+	CSRFToken string `json:"csrf_token"`
+}
+
+// --- Users (admin) ----------------------------------------------------------
+
+type ListUserItem struct {
+	ID          uuid.UUID  `json:"id"`
+	Email       string     `json:"email"`
+	DisplayName string     `json:"display_name"`
+	Role        string     `json:"role"`
+	Status      string     `json:"status"`
+	LastLoginAt *time.Time `json:"last_login_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	// DeviceCount is always 0 in slice 1 (devices arrive in slice 2). The
+	// field is present so the API contract is forward-compatible.
+	DeviceCount int `json:"device_count"`
+}
+
+type ListUsersResponse struct {
+	Items      []ListUserItem `json:"items"`
+	NextCursor string         `json:"next_cursor"`
+	Total      *int           `json:"total"`
+}
+
+func ListUserItemFromDomain(u user.User) ListUserItem {
+	return ListUserItem{
+		ID:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		Role:        string(u.Role),
+		Status:      string(u.Status),
+		LastLoginAt: u.LastLoginAt,
+		CreatedAt:   u.CreatedAt,
+	}
+}
+
+type CreateUserRequest struct {
+	Email            string `json:"email"               validate:"required,email,max=320"`
+	DisplayName      string `json:"display_name"        validate:"required,min=1,max=256"`
+	Role             string `json:"role"                validate:"required,oneof=end_user customer_admin"`
+	InitialPassword  string `json:"initial_password"    validate:"omitempty,min=8,max=256"`
+	SendWelcomeEmail *bool  `json:"send_welcome_email"`
+}
+
+type CreateUserResponse struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func CreateUserResponseFromDomain(u user.User) CreateUserResponse {
+	return CreateUserResponse{
+		ID:          u.ID,
+		Email:       u.Email,
+		DisplayName: u.DisplayName,
+		Role:        string(u.Role),
+		Status:      string(u.Status),
+		CreatedAt:   u.CreatedAt,
+	}
+}

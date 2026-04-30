@@ -1,0 +1,113 @@
+package middleware
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/TheYoctoJester/mender-control/internal/auth"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+)
+
+// ResolveFunc resolves a session ID into the session and the owning user.
+// The auth package's SessionStore is wrapped with ResolveWithStore.
+type ResolveFunc func(r *http.Request, sessionID string) (user.Session, user.User, error)
+
+// ResolveWithStore adapts an *auth.SessionStore into a ResolveFunc.
+func ResolveWithStore(store *auth.SessionStore) ResolveFunc {
+	return func(r *http.Request, id string) (user.Session, user.User, error) {
+		return store.Resolve(r.Context(), id)
+	}
+}
+
+// AuthRequired enforces a valid session cookie on every request that reaches
+// the wrapped handler. On success the session and user are stored on the
+// context (retrievable via Session[user.Session] and User[user.User]). On
+// failure the response is a 401 unauthenticated envelope.
+func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.Request)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, err := r.Cookie(auth.CookieName)
+			if err != nil || c.Value == "" {
+				write401(w, r)
+				return
+			}
+			sess, u, err := resolve(r, c.Value)
+			if err != nil {
+				if errors.Is(err, user.ErrSessionNotFound) ||
+					errors.Is(err, user.ErrSessionExpired) ||
+					errors.Is(err, user.ErrDisabled) ||
+					errors.Is(err, user.ErrNotFound) {
+					clearSessionCookie(w)
+					write401(w, r)
+					return
+				}
+				write401(w, r) // unknown failures also become 401; logged upstream
+				return
+			}
+			ctx := SetSession(r.Context(), sess)
+			ctx = SetUser(ctx, u)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// AdminOnly enforces that the user already on the context has
+// RoleCustomerAdmin. Must be installed AFTER AuthRequired.
+func AdminOnly(write403 func(http.ResponseWriter, *http.Request)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			u, ok := User[user.User](r.Context())
+			if !ok || u.Role != user.RoleCustomerAdmin {
+				write403(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// CSRF enforces the double-submit pattern on state-changing methods. The
+// mc_csrf cookie value must match the X-CSRF-Token header. Safe methods
+// (GET, HEAD, OPTIONS) and unauthenticated public endpoints are not
+// constrained here — the router decides where to mount this middleware.
+func CSRF(writeCSRFInvalid func(http.ResponseWriter, *http.Request)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isSafeMethod(r.Method) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			c, err := r.Cookie(auth.CSRFCookieName)
+			if err != nil || c.Value == "" {
+				writeCSRFInvalid(w, r)
+				return
+			}
+			header := r.Header.Get(auth.CSRFHeaderName)
+			if err := auth.VerifyCSRFToken(c.Value, header); err != nil {
+				writeCSRFInvalid(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func isSafeMethod(m string) bool {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.CookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+}

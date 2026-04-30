@@ -1,0 +1,113 @@
+// Package api hosts the HTTP layer of Mender Control. The Server struct
+// wires repositories and the auth layer into a chi router; handlers are
+// methods on Server. The package follows docs/planning/09-conventions.md §7
+// with one deviation: handlers live in this package as methods on Server
+// rather than in a handlers/ subpackage. The doc layout's intent (separation
+// from domain types) is satisfied by the dto/ and middleware/ subpackages.
+package api
+
+import (
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+
+	"github.com/TheYoctoJester/mender-control/internal/api/middleware"
+	"github.com/TheYoctoJester/mender-control/internal/auth"
+	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+)
+
+// Server bundles the dependencies needed by the HTTP handlers.
+type Server struct {
+	cfg       *config.Config
+	users     user.Repository
+	sessions  *auth.SessionStore
+	identity  user.IdentitySource
+	hasher    auth.BcryptHasher
+	userSvc   *user.Service
+	validator *validator.Validate
+	logger    *slog.Logger
+}
+
+func NewServer(
+	cfg *config.Config,
+	users user.Repository,
+	sessions *auth.SessionStore,
+	identity user.IdentitySource,
+	hasher auth.BcryptHasher,
+	userSvc *user.Service,
+	logger *slog.Logger,
+) *Server {
+	return &Server{
+		cfg:       cfg,
+		users:     users,
+		sessions:  sessions,
+		identity:  identity,
+		hasher:    hasher,
+		userSvc:   userSvc,
+		validator: validator.New(validator.WithRequiredStructEnabled()),
+		logger:    logger,
+	}
+}
+
+// Routes returns the http.Handler that mounts every API route. The handler
+// is shaped like a chi mux but exposed as plain http.Handler so callers
+// don't need to import chi.
+func (s *Server) Routes() http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID())
+	r.Use(middleware.Logger(s.logger))
+	r.Use(middleware.Recovery())
+
+	// Public, no-auth routes.
+	r.Get("/healthz", s.healthz)
+	r.Get("/readyz", s.readyz)
+	r.Post("/api/v1/auth/login", s.handleLogin)
+
+	// Authenticated routes.
+	resolver := middleware.ResolveWithStore(s.sessions)
+	r.Group(func(g chi.Router) {
+		g.Use(middleware.AuthRequired(resolver, s.write401))
+		g.Use(middleware.CSRF(s.writeCSRFInvalid))
+
+		g.Post("/api/v1/auth/logout", s.handleLogout)
+		g.Get("/api/v1/auth/me", s.handleMe)
+		g.Get("/api/v1/auth/csrf", s.handleCSRF)
+
+		// Admin-only routes.
+		g.Group(func(a chi.Router) {
+			a.Use(middleware.AdminOnly(s.write403))
+			a.Get("/api/v1/users", s.handleListUsers)
+			a.Post("/api/v1/users", s.handleCreateUser)
+		})
+	})
+
+	return r
+}
+
+// --- helper writers used by middleware --------------------------------------
+
+func (s *Server) write401(w http.ResponseWriter, r *http.Request) {
+	WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "authentication required")
+}
+
+func (s *Server) write403(w http.ResponseWriter, r *http.Request) {
+	WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden, "admin role required")
+}
+
+func (s *Server) writeCSRFInvalid(w http.ResponseWriter, r *http.Request) {
+	WriteSimpleError(w, r, http.StatusUnauthorized, CodeCSRFInvalid, "csrf token missing or mismatched")
+}
+
+// --- health -----------------------------------------------------------------
+
+func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) readyz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}

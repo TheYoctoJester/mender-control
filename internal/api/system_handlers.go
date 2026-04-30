@@ -216,6 +216,158 @@ func (s *Server) recordPATConfigure(r *http.Request, claims mender.PATClaims) {
 	})
 }
 
+// GET /api/v1/system/config (admin)
+//
+// Per docs/planning/05-api-spec.md §9.1: returns the masked configuration.
+// The PAT and webhook secret are never serialized; only metadata (state,
+// expiry, last-verified, webhook_configured boolean) leaks.
+func (s *Server) handleGetSystemConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.sysconfigRepo.Get(r.Context())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.systemConfigResponse(r, cfg))
+}
+
+// PATCH /api/v1/system/config (admin)
+//
+// Updates branding and operational fields; the PAT and webhook secret have
+// their own dedicated endpoints. Emits a system.config_change audit event
+// describing the changed sections.
+func (s *Server) handlePatchSystemConfig(w http.ResponseWriter, r *http.Request) {
+	var req dto.PatchSystemConfigRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	if req.Branding == nil && req.Operational == nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+			"at least one of branding or operational must be supplied")
+		return
+	}
+
+	cfg, err := s.sysconfigRepo.Get(r.Context())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	changed := map[string]any{}
+	if b := req.Branding; b != nil {
+		if b.PrimaryColor != nil {
+			changed["primary_color"] = *b.PrimaryColor
+			cfg.BrandingPrimaryColor = *b.PrimaryColor
+		}
+		if b.LogoURL != nil {
+			changed["logo_url"] = *b.LogoURL
+			cfg.BrandingLogoURL = *b.LogoURL
+		}
+		if b.ProductName != nil {
+			changed["product_name"] = *b.ProductName
+			cfg.BrandingProductName = *b.ProductName
+		}
+	}
+	if o := req.Operational; o != nil {
+		if o.PollBaseIntervalSeconds != nil {
+			changed["poll_base_interval_seconds"] = *o.PollBaseIntervalSeconds
+			cfg.PollBaseIntervalSeconds = *o.PollBaseIntervalSeconds
+		}
+		if o.DeviceSyncIntervalSeconds != nil {
+			changed["device_sync_interval_seconds"] = *o.DeviceSyncIntervalSeconds
+			cfg.DeviceSyncIntervalSeconds = *o.DeviceSyncIntervalSeconds
+		}
+		if o.AuditRetentionDays != nil {
+			changed["audit_retention_days"] = *o.AuditRetentionDays
+			cfg.AuditRetentionDays = *o.AuditRetentionDays
+		}
+		if o.SessionDurationSeconds != nil {
+			changed["session_duration_seconds"] = *o.SessionDurationSeconds
+			cfg.SessionDurationSeconds = *o.SessionDurationSeconds
+		}
+	}
+
+	if len(changed) == 0 {
+		// All fields nil even though branding/operational was non-nil; treat
+		// as a no-op. Return the current state without an audit entry.
+		writeJSON(w, http.StatusOK, s.systemConfigResponse(r, cfg))
+		return
+	}
+
+	now := time.Now().UTC()
+	cfg.UpdatedAt = now
+	if u, ok := userFromContext(r.Context()); ok {
+		id := u.ID
+		cfg.UpdatedBy = &id
+	}
+	if err := s.sysconfigRepo.Update(r.Context(), cfg); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	s.recordSystemConfigChange(r, changed)
+	writeJSON(w, http.StatusOK, s.systemConfigResponse(r, cfg))
+}
+
+func (s *Server) systemConfigResponse(r *http.Request, cfg sysconfig.SystemConfig) dto.SystemConfigResponse {
+	resp := dto.SystemConfigResponse{
+		Mender: dto.SystemConfigMender{
+			ServerURL:         cfg.MenderServerURL,
+			PATState:          string(cfg.MenderPATState),
+			PATExpiresAt:      cfg.MenderPATExpiresAt,
+			PATLastVerifiedAt: cfg.MenderPATLastVerifiedAt,
+			WebhookConfigured: cfg.WebhookSecret != "",
+		},
+		Branding: dto.SystemConfigBranding{
+			PrimaryColor: cfg.BrandingPrimaryColor,
+			LogoURL:      cfg.BrandingLogoURL,
+			ProductName:  cfg.BrandingProductName,
+		},
+		Operational: dto.SystemConfigOperational{
+			PollBaseIntervalSeconds:   cfg.PollBaseIntervalSeconds,
+			DeviceSyncIntervalSeconds: cfg.DeviceSyncIntervalSeconds,
+			AuditRetentionDays:        cfg.AuditRetentionDays,
+			SessionDurationSeconds:    cfg.SessionDurationSeconds,
+		},
+		UpdatedAt: cfg.UpdatedAt,
+	}
+	if cfg.UpdatedBy != nil {
+		if u, err := s.users.Get(r.Context(), *cfg.UpdatedBy); err == nil {
+			resp.UpdatedBy = &dto.SystemConfigActor{
+				ID:          u.ID,
+				Email:       u.Email,
+				DisplayName: u.DisplayName,
+			}
+		}
+	}
+	return resp
+}
+
+func (s *Server) recordSystemConfigChange(r *http.Request, changed map[string]any) {
+	if s.auditSvc == nil {
+		return
+	}
+	var actorID *uuid.UUID
+	var actorEmail string
+	if actor, ok := userFromContext(r.Context()); ok {
+		id := actor.ID
+		actorID = &id
+		actorEmail = actor.Email
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
+		Action:     "system.config_change",
+		Subject:    audit.Subject{Type: audit.SubjectSystem, ID: "config"},
+		Severity:   audit.SeverityInfo,
+		Metadata:   map[string]any{"changed": changed},
+	})
+}
+
 // classifyMenderProbeError returns a human-friendly message for the
 // errors.[] slot of the response. It does not leak the PAT or low-level
 // transport details — those are logged separately by the client.

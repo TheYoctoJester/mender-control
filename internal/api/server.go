@@ -105,6 +105,8 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/users", s.handleListUsers)
 			a.Post("/api/v1/users", s.handleCreateUser)
 			a.Get("/api/v1/audit", s.handleListAudit)
+			a.Get("/api/v1/system/config", s.handleGetSystemConfig)
+			a.Patch("/api/v1/system/config", s.handlePatchSystemConfig)
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 		})

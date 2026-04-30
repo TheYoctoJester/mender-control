@@ -200,3 +200,61 @@ type PutMenderPATResponse struct {
 	PATExpiresAt      time.Time `json:"pat_expires_at"`
 	PATLastVerifiedAt time.Time `json:"pat_last_verified_at"`
 }
+
+// --- System config (admin) -------------------------------------------------
+
+type SystemConfigMender struct {
+	ServerURL         string     `json:"server_url"`
+	PATState          string     `json:"pat_state"`
+	PATExpiresAt      *time.Time `json:"pat_expires_at"`
+	PATLastVerifiedAt *time.Time `json:"pat_last_verified_at"`
+	WebhookConfigured bool       `json:"webhook_configured"`
+}
+
+type SystemConfigBranding struct {
+	PrimaryColor string `json:"primary_color"`
+	LogoURL      string `json:"logo_url"`
+	ProductName  string `json:"product_name"`
+}
+
+type SystemConfigOperational struct {
+	PollBaseIntervalSeconds   int `json:"poll_base_interval_seconds"`
+	DeviceSyncIntervalSeconds int `json:"device_sync_interval_seconds"`
+	AuditRetentionDays        int `json:"audit_retention_days"`
+	SessionDurationSeconds    int `json:"session_duration_seconds"`
+}
+
+type SystemConfigActor struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+}
+
+type SystemConfigResponse struct {
+	Mender      SystemConfigMender      `json:"mender"`
+	Branding    SystemConfigBranding    `json:"branding"`
+	Operational SystemConfigOperational `json:"operational"`
+	UpdatedAt   time.Time               `json:"updated_at"`
+	UpdatedBy   *SystemConfigActor      `json:"updated_by"`
+}
+
+// PatchSystemConfigRequest mirrors §9.2 — every field is optional, with
+// pointer-to-struct + pointer-to-field so the handler can distinguish
+// "field omitted" from "field explicitly set to its zero value".
+type PatchSystemConfigRequest struct {
+	Branding    *PatchBranding    `json:"branding"    validate:"omitempty"`
+	Operational *PatchOperational `json:"operational" validate:"omitempty"`
+}
+
+type PatchBranding struct {
+	PrimaryColor *string `json:"primary_color" validate:"omitempty,hexcolor"`
+	LogoURL      *string `json:"logo_url"      validate:"omitempty,url|len=0"`
+	ProductName  *string `json:"product_name"  validate:"omitempty,min=1,max=128"`
+}
+
+type PatchOperational struct {
+	PollBaseIntervalSeconds   *int `json:"poll_base_interval_seconds"   validate:"omitempty,min=5"`
+	DeviceSyncIntervalSeconds *int `json:"device_sync_interval_seconds" validate:"omitempty,min=60"`
+	AuditRetentionDays        *int `json:"audit_retention_days"         validate:"omitempty,min=1"`
+	SessionDurationSeconds    *int `json:"session_duration_seconds"     validate:"omitempty,min=300"`
+}

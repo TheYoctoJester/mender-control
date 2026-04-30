@@ -925,6 +925,168 @@ func makeTestPAT(t *testing.T, body map[string]any) string {
 	return header + "." + bodyEnc + ".sig"
 }
 
+// --- System config GET / PATCH ---------------------------------------------
+
+func TestGetSystemConfig_AdminOnly(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "enduser-cfg@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "enduser-cfg@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/system/config", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestGetSystemConfig_DefaultsAndMasking(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/system/config", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var got dto.SystemConfigResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if got.Mender.PATState != "unconfigured" {
+		t.Errorf("default pat state = %q", got.Mender.PATState)
+	}
+	if got.Mender.WebhookConfigured {
+		t.Errorf("expected webhook_configured = false on default")
+	}
+	if got.Branding.PrimaryColor != "#000000" {
+		t.Errorf("default color = %q", got.Branding.PrimaryColor)
+	}
+	if got.Branding.ProductName != "Mender Control" {
+		t.Errorf("default product = %q", got.Branding.ProductName)
+	}
+	if got.Operational.PollBaseIntervalSeconds != 30 {
+		t.Errorf("default poll = %d", got.Operational.PollBaseIntervalSeconds)
+	}
+	// Response body should not mention PAT/webhook secret values.
+	rawBody, _ := json.Marshal(got)
+	for _, leaked := range []string{"webhook_secret", "encrypted_token", "pat_token"} {
+		if bytes.Contains(rawBody, []byte(leaked)) {
+			t.Errorf("masked field leaked in response: %s", leaked)
+		}
+	}
+}
+
+func TestPatchSystemConfig_BrandingAndOperational(t *testing.T) {
+	srv, repo, auditFake, sysconfigFake, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	color := "#1a2b3c"
+	product := "Mendertron 9000"
+	poll := 45
+	body := dto.PatchSystemConfigRequest{
+		Branding:    &dto.PatchBranding{PrimaryColor: &color, ProductName: &product},
+		Operational: &dto.PatchOperational{PollBaseIntervalSeconds: &poll},
+	}
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf, body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var got dto.SystemConfigResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Branding.PrimaryColor != color {
+		t.Errorf("color = %q, want %q", got.Branding.PrimaryColor, color)
+	}
+	if got.Branding.ProductName != product {
+		t.Errorf("product = %q, want %q", got.Branding.ProductName, product)
+	}
+	if got.Operational.PollBaseIntervalSeconds != poll {
+		t.Errorf("poll = %d, want %d", got.Operational.PollBaseIntervalSeconds, poll)
+	}
+	if got.UpdatedBy == nil || got.UpdatedBy.ID != admin.ID {
+		t.Errorf("expected updated_by to resolve to admin, got %+v", got.UpdatedBy)
+	}
+
+	stored := sysconfigFake.Snapshot()
+	if stored.BrandingPrimaryColor != color {
+		t.Errorf("color not persisted: %q", stored.BrandingPrimaryColor)
+	}
+
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == "system.config_change" })
+	if !ok {
+		t.Fatal("expected system.config_change audit event")
+	}
+	if changed, ok := e.Metadata["changed"].(map[string]any); !ok {
+		t.Errorf("metadata.changed missing or wrong type: %T", e.Metadata["changed"])
+	} else if changed["primary_color"] != color {
+		t.Errorf("audit metadata mismatch: %+v", changed)
+	}
+}
+
+func TestPatchSystemConfig_NoBodyFields_400(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf,
+		dto.PatchSystemConfigRequest{}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestPatchSystemConfig_RejectsBadColor(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	bad := "not-a-color"
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf,
+		dto.PatchSystemConfigRequest{Branding: &dto.PatchBranding{PrimaryColor: &bad}}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestPatchSystemConfig_RejectsTooSmallInterval(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	tiny := 1
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf,
+		dto.PatchSystemConfigRequest{Operational: &dto.PatchOperational{PollBaseIntervalSeconds: &tiny}}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
 func TestSystemMenderTest_RequiresBody(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)

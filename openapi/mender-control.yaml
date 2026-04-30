@@ -231,6 +231,80 @@ components:
         pat_expires_at: { type: string, format: date-time }
         pat_last_verified_at: { type: string, format: date-time }
 
+    SystemConfigMender:
+      type: object
+      required: [server_url, pat_state, pat_expires_at, pat_last_verified_at, webhook_configured]
+      properties:
+        server_url: { type: string }
+        pat_state:
+          type: string
+          enum: [unconfigured, valid, expiring_soon, expiring_imminent, invalid, unknown]
+        pat_expires_at: { type: [string, "null"], format: date-time }
+        pat_last_verified_at: { type: [string, "null"], format: date-time }
+        webhook_configured: { type: boolean }
+
+    SystemConfigBranding:
+      type: object
+      required: [primary_color, logo_url, product_name]
+      properties:
+        primary_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+        logo_url: { type: string }
+        product_name: { type: string }
+
+    SystemConfigOperational:
+      type: object
+      required:
+        - poll_base_interval_seconds
+        - device_sync_interval_seconds
+        - audit_retention_days
+        - session_duration_seconds
+      properties:
+        poll_base_interval_seconds:   { type: integer, minimum: 5 }
+        device_sync_interval_seconds: { type: integer, minimum: 60 }
+        audit_retention_days:         { type: integer, minimum: 1 }
+        session_duration_seconds:     { type: integer, minimum: 300 }
+
+    SystemConfigActor:
+      type: object
+      required: [id, email, display_name]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+
+    SystemConfigResponse:
+      type: object
+      required: [mender, branding, operational, updated_at, updated_by]
+      properties:
+        mender:      { $ref: "#/components/schemas/SystemConfigMender" }
+        branding:    { $ref: "#/components/schemas/SystemConfigBranding" }
+        operational: { $ref: "#/components/schemas/SystemConfigOperational" }
+        updated_at:  { type: string, format: date-time }
+        updated_by:
+          oneOf:
+            - { $ref: "#/components/schemas/SystemConfigActor" }
+            - { type: "null" }
+
+    PatchSystemConfigRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        branding:
+          type: object
+          additionalProperties: false
+          properties:
+            primary_color: { type: string, pattern: '^#[0-9a-fA-F]{6}$' }
+            logo_url:      { type: string, format: uri }
+            product_name:  { type: string, minLength: 1, maxLength: 128 }
+        operational:
+          type: object
+          additionalProperties: false
+          properties:
+            poll_base_interval_seconds:   { type: integer, minimum: 5 }
+            device_sync_interval_seconds: { type: integer, minimum: 60 }
+            audit_retention_days:         { type: integer, minimum: 1 }
+            session_duration_seconds:     { type: integer, minimum: 300 }
+
     ErrorEnvelope:
       type: object
       required: [error]
@@ -353,6 +427,46 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CSRFResponse" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /system/config:
+    get:
+      summary: Get the system configuration (admin only).
+      description: |
+        Returns the singleton system configuration with sensitive fields
+        (PAT plaintext, webhook secret) masked. webhook_configured surfaces
+        only the boolean presence of a configured secret.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current configuration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemConfigResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      summary: Update branding and operational fields (admin only).
+      description: |
+        Updates only the supplied fields; PAT and webhook secret have their
+        own dedicated endpoints. Emits a system.config_change audit event.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatchSystemConfigRequest" }
+      responses:
+        "200":
+          description: Updated configuration (full shape).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemConfigResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /system/mender/test:
     post:

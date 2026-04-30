@@ -1,0 +1,81 @@
+//go:build integration
+
+package postgres
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+)
+
+var (
+	dbOnce sync.Once
+	dbURL  string
+	dbErr  error
+)
+
+// startContainer launches a single Postgres container per test package, runs
+// migrations against it, and returns a pool. Subsequent calls within the
+// package share the container.
+func startContainer(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	dbOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+
+		c, err := tcpostgres.Run(ctx, "postgres:16-alpine",
+			tcpostgres.WithDatabase("mender_control_test"),
+			tcpostgres.WithUsername("test"),
+			tcpostgres.WithPassword("test"),
+			testcontainers.WithWaitStrategy(
+				wait.ForLog("database system is ready to accept connections").
+					WithOccurrence(2).
+					WithStartupTimeout(45*time.Second),
+			),
+		)
+		if err != nil {
+			dbErr = err
+			return
+		}
+		// Container lives for the rest of the test process; testcontainers'
+		// reaper terminates it when the process exits.
+
+		conn, err := c.ConnectionString(ctx, "sslmode=disable")
+		if err != nil {
+			dbErr = err
+			return
+		}
+		dbURL = conn
+
+		if err := MigrateUp(dbURL); err != nil {
+			dbErr = err
+			return
+		}
+	})
+	if dbErr != nil {
+		t.Fatalf("starting test container: %v", dbErr)
+	}
+
+	pool, err := pgxpool.New(t.Context(), dbURL)
+	if err != nil {
+		t.Fatalf("opening pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// truncateAll wipes every domain-data table. Called at the start of each
+// test that wants a clean slate. It does NOT drop schema_migrations.
+func truncateAll(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	_, err := pool.Exec(t.Context(), `TRUNCATE TABLE sessions, users RESTART IDENTITY CASCADE`)
+	if err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+}

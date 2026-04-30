@@ -1,0 +1,77 @@
+// Package user owns the User and Session entities, the IdentitySource
+// abstraction, and the management-side Repository interface.
+//
+// The User struct represents both end users (device operators) and customer
+// admins (manufacturer staff), distinguished by Role. Sessions are server-side
+// records keyed by an opaque cookie value.
+//
+// See docs/planning/04-domain-model.md §2 for the full type and constraint
+// specification.
+package user
+
+import (
+	"net"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Role string
+
+const (
+	RoleEndUser       Role = "end_user"
+	RoleCustomerAdmin Role = "customer_admin"
+)
+
+func (r Role) Valid() bool {
+	return r == RoleEndUser || r == RoleCustomerAdmin
+}
+
+type Status string
+
+const (
+	StatusActive   Status = "active"
+	StatusDisabled Status = "disabled"
+)
+
+func (s Status) Valid() bool {
+	return s == StatusActive || s == StatusDisabled
+}
+
+type User struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  string
+	Role         Role
+	Status       Status
+	PasswordHash string
+	LastLoginAt  *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+const (
+	MaxEmailLength       = 320
+	MaxDisplayNameLength = 256
+	MaxPasswordHashSize  = 255
+)
+
+// NormalizeEmail lowercases and trims the input, matching the constraint on
+// the users.email column.
+func NormalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+type Session struct {
+	ID        string
+	UserID    uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	IPAddr    net.IP
+	UserAgent string
+}
+
+// MaxUserAgentLength matches the column width on sessions.user_agent. Callers
+// must truncate user agents before storage.
+const MaxUserAgentLength = 256

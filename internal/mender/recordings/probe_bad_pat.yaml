@@ -1,0 +1,46 @@
+---
+version: 2
+interactions:
+    - id: 0
+      request:
+        proto: HTTP/1.1
+        proto_major: 1
+        proto_minor: 1
+        content_length: 0
+        transfer_encoding: []
+        trailer: {}
+        host: hosted.mender.io
+        remote_addr: ""
+        request_uri: ""
+        body: ""
+        form: {}
+        headers:
+            Accept:
+                - application/json
+            User-Agent:
+                - mender-control/dev
+        url: https://hosted.mender.io/api/management/v1/useradm/users/me
+        method: GET
+      response:
+        proto: HTTP/2.0
+        proto_major: 2
+        proto_minor: 0
+        transfer_encoding: []
+        trailer: {}
+        content_length: 96
+        uncompressed: false
+        body: '{"error":"identity: incorrect token format","request_id":"fe140b3e-498a-4ab2-9a03-ec3ee090b775"}'
+        headers:
+            Content-Length:
+                - "96"
+            Content-Type:
+                - application/json; charset=utf-8
+            Date:
+                - Thu, 30 Apr 2026 20:56:52 GMT
+            Www-Authenticate:
+                - Bearer realm="ManagementJWT"
+            X-Men-Requestid:
+                - fe140b3e-498a-4ab2-9a03-ec3ee090b775
+        status: 401 Unauthorized
+        code: 401
+        duration: 335.439188ms

@@ -1,0 +1,56 @@
+---
+version: 2
+interactions:
+    - id: 0
+      request:
+        proto: HTTP/1.1
+        proto_major: 1
+        proto_minor: 1
+        content_length: 0
+        transfer_encoding: []
+        trailer: {}
+        host: hosted.mender.io
+        remote_addr: ""
+        request_uri: ""
+        body: ""
+        form: {}
+        headers:
+            Accept:
+                - application/json
+            User-Agent:
+                - mender-control/dev
+        url: https://hosted.mender.io/api/management/v1/useradm/users/me
+        method: GET
+      response:
+        proto: HTTP/2.0
+        proto_major: 2
+        proto_minor: 0
+        transfer_encoding: []
+        trailer: {}
+        content_length: 420
+        uncompressed: false
+        body: '{"id":"00000000-0000-0000-0000-000000000000","email":"user@example.com","verified":true,"tfa_status":"disabled","created_ts":"2022-04-28T10:37:15.051Z","updated_ts":"2025-04-10T07:55:12.246Z","roles":["RBAC_ROLE_PERMIT_ALL"],"login_ts":"2026-04-30T20:53:00.758Z","tenant_id":"000000000000000000000000","tenant_ids":["000000000000000000000000"],"tenants":[{"name":"nt_Example","id":"000000000000000000000000"}]}'
+        headers:
+            Content-Length:
+                - "420"
+            Content-Type:
+                - application/json; charset=utf-8
+            Date:
+                - Thu, 30 Apr 2026 20:56:51 GMT
+            Referrer-Policy:
+                - no-referrer
+            Strict-Transport-Security:
+                - max-age=31536000; includeSubDomains; preload
+            X-Content-Type-Options:
+                - nosniff
+            X-Men-Requestid:
+                - 6ead8c0a-ec15-4cc7-b02f-8e3ed78ae886
+            X-Mender-Chart:
+                - mender-7.5.7-2437221786+1
+            X-Mender-Version:
+                - 7.5.7-2437221786+1
+            X-Xss-Protection:
+                - 1; mode=block
+        status: 200 OK
+        code: 200
+        duration: 385.879141ms

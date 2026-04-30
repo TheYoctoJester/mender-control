@@ -506,9 +506,11 @@ The implementer enables Dependabot for Go and JavaScript ecosystems with weekly 
 
 Distroless or scratch with a statically-linked Go binary. No Alpine (musl quirks with cgo).
 
+> **Revised on 2026-04-30:** the builder image is `golang:1.25`, not `golang:1.23` as originally written. `golang-migrate/v4` and its transitive dependencies require Go 1.25+, which `go mod tidy` propagates into `go.mod`'s `go` directive. The "Go 1.23+" minimum in `02-architecture.md` §4 is unchanged (1.25 satisfies "1.23 or higher"); only the Dockerfile pin moved.
+
 ```dockerfile
 # api.Dockerfile
-FROM golang:1.23 AS builder
+FROM golang:1.25 AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

@@ -57,7 +57,7 @@ migrate-down:
 
 migrate-new:
 	@test -n "$(NAME)" || (echo "usage: make migrate-new NAME=description" && exit 1)
-	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(NAME)
+	migrate create -ext sql -dir $(MIGRATIONS_DIR) -format 20060102150405 $(NAME)
 
 migrate-version:
 	migrate -path $(MIGRATIONS_DIR) -database "$(DATABASE_URL)" version

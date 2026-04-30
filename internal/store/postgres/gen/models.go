@@ -23,6 +23,21 @@ type AuditEvent struct {
 	Metadata    []byte
 }
 
+type Device struct {
+	ID                uuid.UUID
+	Name              string
+	Status            string
+	DeviceType        string
+	InstalledArtifact string
+	LastSeenAt        pgtype.Timestamptz
+	LastInventorySync pgtype.Timestamptz
+	InventoryAttrs    []byte
+	Tags              []byte
+	SearchText        *string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type Session struct {
 	ID        string
 	UserID    uuid.UUID

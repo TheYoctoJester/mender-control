@@ -258,3 +258,25 @@ type PatchOperational struct {
 	AuditRetentionDays        *int `json:"audit_retention_days"         validate:"omitempty,min=1"`
 	SessionDurationSeconds    *int `json:"session_duration_seconds"     validate:"omitempty,min=300"`
 }
+
+// --- Devices (admin in slice 4.1; user filter arrives with ownership) -----
+
+type DeviceItem struct {
+	ID                uuid.UUID         `json:"id"`
+	Name              string            `json:"name"`
+	Status            string            `json:"status"`
+	DeviceType        string            `json:"device_type"`
+	InstalledArtifact string            `json:"installed_artifact"`
+	LastSeenAt        *time.Time        `json:"last_seen_at"`
+	LastInventorySync time.Time         `json:"last_inventory_sync"`
+	InventoryAttrs    map[string]any    `json:"inventory_attrs"`
+	Tags              map[string]string `json:"tags"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
+}
+
+type ListDevicesResponse struct {
+	Items      []DeviceItem `json:"items"`
+	NextCursor string       `json:"next_cursor"`
+	Total      *int         `json:"total"`
+}

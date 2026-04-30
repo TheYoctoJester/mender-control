@@ -305,6 +305,51 @@ components:
             audit_retention_days:         { type: integer, minimum: 1 }
             session_duration_seconds:     { type: integer, minimum: 300 }
 
+    DeviceStatus:
+      type: string
+      enum: [accepted, pending, rejected, preauthorized, noauth, decommissioned]
+
+    DeviceItem:
+      type: object
+      required:
+        - id
+        - name
+        - status
+        - device_type
+        - installed_artifact
+        - last_seen_at
+        - last_inventory_sync
+        - inventory_attrs
+        - tags
+        - created_at
+        - updated_at
+      properties:
+        id:                  { type: string, format: uuid }
+        name:                { type: string }
+        status:              { $ref: "#/components/schemas/DeviceStatus" }
+        device_type:         { type: string }
+        installed_artifact:  { type: string }
+        last_seen_at:        { type: [string, "null"], format: date-time }
+        last_inventory_sync: { type: string, format: date-time }
+        inventory_attrs:
+          type: object
+          additionalProperties: true
+        tags:
+          type: object
+          additionalProperties: { type: string }
+        created_at:          { type: string, format: date-time }
+        updated_at:          { type: string, format: date-time }
+
+    ListDevicesResponse:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DeviceItem" }
+        next_cursor: { type: string }
+        total: { type: [integer, "null"] }
+
     ErrorEnvelope:
       type: object
       required: [error]
@@ -521,6 +566,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/UnprocessableEntity" }
+
+  /devices:
+    get:
+      summary: List cached devices (admin only in slice 4.1).
+      description: |
+        Returns the locally-cached device snapshot, populated by the
+        device-sync worker. Until the worker arrives in slice 4.2 the
+        cache is empty; the endpoint still returns a well-formed empty
+        page.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/DeviceStatus" }
+        - name: device_type
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [created_at, last_seen_at]
+        - name: sort_dir
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+      responses:
+        "200":
+          description: Paginated list of cached devices.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListDevicesResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /audit:
     get:

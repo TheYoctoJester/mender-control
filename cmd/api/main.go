@@ -77,6 +77,7 @@ func run(configFile string) error {
 	audits := postgres.NewAuditRepository(pool)
 	sysconfigRepo := postgres.NewSystemConfigRepository(pool, masterKey)
 	patStore := postgres.NewMenderPATSecretRepository(pool, masterKey)
+	deviceRepo := postgres.NewDeviceRepository(pool)
 
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
 	sessionStore := auth.NewSessionStore(sessions, users, auth.SessionStoreConfig{
@@ -100,6 +101,7 @@ func run(configFile string) error {
 		MenderProber:   api.LiveProber{},
 		SysConfig:      sysconfigRepo,
 		MenderPATStore: patStore,
+		Devices:        deviceRepo,
 		Logger:         logger,
 	})
 

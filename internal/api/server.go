@@ -17,6 +17,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
@@ -34,6 +35,7 @@ type Server struct {
 	menderProber   MenderProber
 	sysconfigRepo  sysconfig.Repository
 	menderPATs     mender.PATSecretStore
+	devices        device.Repository
 	validator      *validator.Validate
 	logger         *slog.Logger
 }
@@ -51,6 +53,7 @@ type ServerDeps struct {
 	MenderProber   MenderProber
 	SysConfig      sysconfig.Repository
 	MenderPATStore mender.PATSecretStore
+	Devices        device.Repository
 	Logger         *slog.Logger
 }
 
@@ -69,6 +72,7 @@ func NewServer(d ServerDeps) *Server {
 		menderProber:  d.MenderProber,
 		sysconfigRepo: d.SysConfig,
 		menderPATs:    d.MenderPATStore,
+		devices:       d.Devices,
 		validator:     validator.New(validator.WithRequiredStructEnabled()),
 		logger:        d.Logger,
 	}
@@ -109,6 +113,7 @@ func (s *Server) Routes() http.Handler {
 			a.Patch("/api/v1/system/config", s.handlePatchSystemConfig)
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
+			a.Get("/api/v1/devices", s.handleListDevices)
 		})
 	})
 

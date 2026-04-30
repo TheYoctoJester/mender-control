@@ -19,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
@@ -54,22 +55,31 @@ func testServer(t *testing.T) (*httptest.Server, *user.Fake, *audit.Fake) {
 }
 
 func testServerWithProber(t *testing.T, prober MenderProber) (*httptest.Server, *user.Fake, *audit.Fake, *Server) {
-	srv, repo, auditFake, _, _, server := testServerFull(t, prober)
+	srv, repo, auditFake, _, _, _, server := testServerWithDevices(t, prober)
 	return srv, repo, auditFake, server
 }
 
 // testServerFull is the most flexible test harness — it returns the audit
-// fake, sysconfig fake, and PAT-secret fake so tests covering the bootstrap
-// flow can assert on persisted state.
+// fake, sysconfig fake, PAT-secret fake, and device fake so tests covering
+// the bootstrap and device-list flows can assert on persisted state.
 func testServerFull(
 	t *testing.T,
 	prober MenderProber,
-) (*httptest.Server, *user.Fake, *audit.Fake, *sysconfig.Fake, *mender.FakePATSecretStore, *Server) {
+) (*httptest.Server, *user.Fake, *audit.Fake, *sysconfig.Fake, *mender.FakePATSecretStore, *device.Fake) {
+	srv, repo, auditFake, sysconfigFake, patFake, deviceFake, _ := testServerWithDevices(t, prober)
+	return srv, repo, auditFake, sysconfigFake, patFake, deviceFake
+}
+
+func testServerWithDevices(
+	t *testing.T,
+	prober MenderProber,
+) (*httptest.Server, *user.Fake, *audit.Fake, *sysconfig.Fake, *mender.FakePATSecretStore, *device.Fake, *Server) {
 	t.Helper()
 	repo := user.NewFake()
 	auditFake := audit.NewFake()
 	sysconfigFake := sysconfig.NewFake()
 	patFake := mender.NewFakePATSecretStore()
+	deviceFake := device.NewFake()
 	hasher := auth.NewBcryptHasher(4)
 	identity := auth.NewBcryptIdentitySource(repo)
 	sessions := auth.NewSessionStore(repo.Sessions(), repo, auth.SessionStoreConfig{
@@ -95,11 +105,12 @@ func testServerFull(
 		MenderProber:   prober,
 		SysConfig:      sysconfigFake,
 		MenderPATStore: patFake,
+		Devices:        deviceFake,
 		Logger:         logger,
 	})
 	httpSrv := httptest.NewServer(srv.Routes())
 	t.Cleanup(httpSrv.Close)
-	return httpSrv, repo, auditFake, sysconfigFake, patFake, srv
+	return httpSrv, repo, auditFake, sysconfigFake, patFake, deviceFake, srv
 }
 
 // seedUser writes a fully-formed user (with bcrypt password) into the fake.
@@ -381,7 +392,7 @@ func TestListUsers_HappyPath(t *testing.T) {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
 	var page dto.ListUsersResponse
-	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(page.Items) != 3 {
@@ -604,7 +615,7 @@ func TestListAudit_ReturnsEvents(t *testing.T) {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
 	var page dto.ListAuditResponse
-	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	// At minimum, the admin's own login event should be present.
@@ -648,7 +659,7 @@ func TestListAudit_FilterByAction(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var page dto.ListAuditResponse
-	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(page.Items) != 1 {
@@ -923,6 +934,149 @@ func makeTestPAT(t *testing.T, body map[string]any) string {
 	bodyJSON, _ := json.Marshal(body)
 	bodyEnc := base64.RawURLEncoding.EncodeToString(bodyJSON)
 	return header + "." + bodyEnc + ".sig"
+}
+
+// --- Devices list ----------------------------------------------------------
+
+func TestListDevices_AdminOnly(t *testing.T) {
+	srv, repo, _ := testServer(t)
+	seedUser(t, repo, "enduser-dev@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "enduser-dev@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestListDevices_EmptyCache(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var page dto.ListDevicesResponse
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(page.Items) != 0 {
+		t.Errorf("expected 0 devices in empty cache, got %d", len(page.Items))
+	}
+	if page.NextCursor != "" {
+		t.Errorf("expected empty cursor, got %q", page.NextCursor)
+	}
+}
+
+func TestListDevices_PopulatedAndFilters(t *testing.T) {
+	srv, repo, _, _, _, deviceFake, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	now := time.Now().UTC().Truncate(time.Second)
+	for i, spec := range []struct {
+		status     device.Status
+		deviceType string
+		name       string
+	}{
+		{device.StatusAccepted, "raspberrypi4", "rpi-001"},
+		{device.StatusAccepted, "raspberrypi5", "rpi-002"},
+		{device.StatusPending, "raspberrypi4", "rpi-003"},
+		{device.StatusRejected, "imx8mp", "imx-001"},
+	} {
+		d := device.Device{
+			ID:                uuid.New(),
+			Name:              spec.name,
+			Status:            spec.status,
+			DeviceType:        spec.deviceType,
+			InstalledArtifact: "v1.0.0",
+			LastInventorySync: now.Add(time.Duration(i) * time.Second),
+			CreatedAt:         now.Add(time.Duration(i) * time.Second),
+			UpdatedAt:         now.Add(time.Duration(i) * time.Second),
+		}
+		if err := deviceFake.Upsert(t.Context(), d); err != nil {
+			t.Fatalf("upsert: %v", err)
+		}
+	}
+
+	// Unfiltered: 4 devices.
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var page dto.ListDevicesResponse
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
+		t.Fatalf("decode: %v", decErr)
+	}
+	resp.Body.Close()
+	if len(page.Items) != 4 {
+		t.Errorf("unfiltered = %d, want 4", len(page.Items))
+	}
+
+	// Filter by status=accepted.
+	resp, err = srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices?status=accepted", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("list status: %v", err)
+	}
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
+		t.Fatalf("decode: %v", decErr)
+	}
+	resp.Body.Close()
+	if got := len(page.Items); got != 2 {
+		t.Errorf("status=accepted = %d, want 2", got)
+	}
+
+	// Filter by device_type.
+	resp, err = srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices?device_type=raspberrypi4", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("list device_type: %v", err)
+	}
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
+		t.Fatalf("decode: %v", decErr)
+	}
+	resp.Body.Close()
+	if got := len(page.Items); got != 2 {
+		t.Errorf("device_type=raspberrypi4 = %d, want 2", got)
+	}
+
+	// Search.
+	resp, err = srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices?q=imx", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("list q: %v", err)
+	}
+	if decErr := json.NewDecoder(resp.Body).Decode(&page); decErr != nil {
+		t.Fatalf("decode: %v", decErr)
+	}
+	resp.Body.Close()
+	if got := len(page.Items); got != 1 {
+		t.Errorf("q=imx = %d, want 1", got)
+	}
+}
+
+func TestListDevices_RejectsBadStatus(t *testing.T) {
+	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices?status=bogus", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeValidationFailed)
 }
 
 // --- System config GET / PATCH ---------------------------------------------

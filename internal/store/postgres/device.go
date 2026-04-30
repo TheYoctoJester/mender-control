@@ -1,0 +1,159 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
+	"github.com/TheYoctoJester/mender-control/internal/store/postgres/gen"
+)
+
+// DeviceRepository implements device.Repository against PostgreSQL.
+type DeviceRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewDeviceRepository(pool *pgxpool.Pool) *DeviceRepository {
+	return &DeviceRepository{pool: pool}
+}
+
+func (r *DeviceRepository) q() *gen.Queries { return gen.New(r.pool) }
+
+func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (device.Device, error) {
+	row, err := r.q().GetDevice(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return device.Device{}, device.ErrNotFound
+		}
+		return device.Device{}, fmt.Errorf("getting device: %w", err)
+	}
+	return rowToDevice(row)
+}
+
+func (r *DeviceRepository) Upsert(ctx context.Context, d device.Device) error {
+	if !d.Status.Valid() {
+		return fmt.Errorf("invalid device status: %q", d.Status)
+	}
+	attrs, err := json.Marshal(d.InventoryAttrs)
+	if err != nil {
+		return fmt.Errorf("marshalling inventory_attrs: %w", err)
+	}
+	tags, err := json.Marshal(d.Tags)
+	if err != nil {
+		return fmt.Errorf("marshalling tags: %w", err)
+	}
+	if d.InventoryAttrs == nil {
+		attrs = []byte("{}")
+	}
+	if d.Tags == nil {
+		tags = []byte("{}")
+	}
+	return r.q().UpsertDevice(ctx, gen.UpsertDeviceParams{
+		ID:                 d.ID,
+		Name:               d.Name,
+		Status:             string(d.Status),
+		DeviceType:         d.DeviceType,
+		InstalledArtifact:  d.InstalledArtifact,
+		LastSeenAt:         toTimestamptzPtr(d.LastSeenAt),
+		LastInventorySync:  toTimestamptz(d.LastInventorySync),
+		InventoryAttrs:     attrs,
+		Tags:               tags,
+		CreatedAt:          toTimestamptz(d.CreatedAt),
+		UpdatedAt:          toTimestamptz(d.UpdatedAt),
+	})
+}
+
+func (r *DeviceRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	return r.q().DeleteDevice(ctx, id)
+}
+
+func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (pagination.Page[device.Device], error) {
+	pr := filter.PageRequest.Normalized()
+
+	cursor, err := DecodeCursor(pr.Cursor)
+	if err != nil {
+		return pagination.Page[device.Device]{}, err
+	}
+
+	params := gen.ListDevicesParams{
+		// pr.PageSize is bounded by Normalized(); int->int32 is safe.
+		PageSize: int32(pr.PageSize) + 1, //nolint:gosec
+	}
+	if filter.Status != nil {
+		s := string(*filter.Status)
+		params.Status = &s
+	}
+	if filter.DeviceType != "" {
+		dt := filter.DeviceType
+		params.DeviceType = &dt
+	}
+	if filter.Search != "" {
+		s := filter.Search
+		params.Search = &s
+	}
+	if !cursor.K.IsZero() {
+		params.CursorCreatedAt = toTimestamptz(cursor.K)
+		id := cursor.I
+		params.CursorID = &id
+	}
+
+	rows, err := r.q().ListDevices(ctx, params)
+	if err != nil {
+		return pagination.Page[device.Device]{}, fmt.Errorf("listing devices: %w", err)
+	}
+
+	more := len(rows) > pr.PageSize
+	if more {
+		rows = rows[:pr.PageSize]
+	}
+
+	items := make([]device.Device, 0, len(rows))
+	for _, row := range rows {
+		d, convErr := rowToDevice(row)
+		if convErr != nil {
+			return pagination.Page[device.Device]{}, fmt.Errorf("converting device row %s: %w", row.ID, convErr)
+		}
+		items = append(items, d)
+	}
+
+	page := pagination.Page[device.Device]{Items: items}
+	if more && len(items) > 0 {
+		last := items[len(items)-1]
+		page.NextCursor = EncodeCursor(Cursor{K: last.CreatedAt, I: last.ID})
+	}
+	return page, nil
+}
+
+func rowToDevice(g gen.Device) (device.Device, error) {
+	d := device.Device{
+		ID:                g.ID,
+		Name:              g.Name,
+		Status:            device.Status(g.Status),
+		DeviceType:        g.DeviceType,
+		InstalledArtifact: g.InstalledArtifact,
+		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
+		LastInventorySync: g.LastInventorySync.Time,
+		CreatedAt:         g.CreatedAt.Time,
+		UpdatedAt:         g.UpdatedAt.Time,
+		InventoryAttrs:    map[string]any{},
+		Tags:              map[string]string{},
+	}
+	if len(g.InventoryAttrs) > 0 {
+		if err := json.Unmarshal(g.InventoryAttrs, &d.InventoryAttrs); err != nil {
+			return device.Device{}, fmt.Errorf("unmarshalling inventory_attrs: %w", err)
+		}
+	}
+	if len(g.Tags) > 0 {
+		if err := json.Unmarshal(g.Tags, &d.Tags); err != nil {
+			return device.Device{}, fmt.Errorf("unmarshalling tags: %w", err)
+		}
+	}
+	return d, nil
+}

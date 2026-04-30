@@ -70,14 +70,19 @@ func startContainer(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// truncateAll wipes every domain-data table. Called at the start of each
-// test that wants a clean slate. It does NOT drop schema_migrations.
+// truncateAll wipes every domain-data table and re-seeds the system_config
+// singleton (which gets wiped by TRUNCATE CASCADE because of the FK from
+// system_config.updated_by to users.id). Called at the start of each test
+// that wants a clean slate. Does NOT drop schema_migrations.
 func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	_, err := pool.Exec(t.Context(),
-		`TRUNCATE TABLE audit_events, sessions, users RESTART IDENTITY CASCADE`)
-	if err != nil {
+	if _, err := pool.Exec(t.Context(),
+		`TRUNCATE TABLE audit_events, sessions, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(),
+		`INSERT INTO system_config (id) VALUES (1) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatalf("re-seed system_config: %v", err)
 	}
 }
 

@@ -16,15 +16,18 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/observability"
 )
 
 // testServer wires up a real *Server backed by an in-memory user.Fake. It
-// returns the server, the underlying repo (for seed/inspect), and a teardown.
-func testServer(t *testing.T) (*httptest.Server, *user.Fake, *Server) {
+// returns the server, the underlying repo (for seed/inspect), and the audit
+// fake (so tests can assert on emitted events).
+func testServer(t *testing.T) (*httptest.Server, *user.Fake, *audit.Fake) {
 	t.Helper()
 	repo := user.NewFake()
+	auditFake := audit.NewFake()
 	hasher := auth.NewBcryptHasher(4)
 	identity := auth.NewBcryptIdentitySource(repo)
 	sessions := auth.NewSessionStore(repo.Sessions(), repo, auth.SessionStoreConfig{
@@ -37,11 +40,12 @@ func testServer(t *testing.T) (*httptest.Server, *user.Fake, *Server) {
 		Auth:     config.AuthConfig{CookieSecure: false},
 	}
 	logger := observability.InitLogger("test", slog.LevelError)
+	auditSvc := audit.NewService(auditFake).WithLogger(logger)
 
-	srv := NewServer(cfg, repo, sessions, identity, hasher, user.NewService(repo), logger)
+	srv := NewServer(cfg, repo, sessions, identity, hasher, user.NewService(repo), auditSvc, logger)
 	httpSrv := httptest.NewServer(srv.Routes())
 	t.Cleanup(httpSrv.Close)
-	return httpSrv, repo, srv
+	return httpSrv, repo, auditFake
 }
 
 // seedUser writes a fully-formed user (with bcrypt password) into the fake.
@@ -424,5 +428,128 @@ func expectErrorCode(t *testing.T, resp *http.Response, want string) {
 	}
 	if env.Error.Code != want {
 		t.Errorf("error code = %q, want %q", env.Error.Code, want)
+	}
+}
+
+// --- Audit emission --------------------------------------------------------
+
+func TestAudit_LoginSucceededEmitsEvent(t *testing.T) {
+	srv, repo, auditFake := testServer(t)
+	u := seedUser(t, repo, "audit-login@example.com", "hunter2!", user.RoleEndUser)
+
+	login(t, srv, "audit-login@example.com", "hunter2!")
+
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserLogin })
+	if !ok {
+		t.Fatalf("expected user.login event; events=%+v", auditFake.Snapshot())
+	}
+	if e.ActorID == nil || *e.ActorID != u.ID {
+		t.Errorf("actor id mismatch: %v", e.ActorID)
+	}
+	if e.ActorEmail != u.Email {
+		t.Errorf("actor email = %q, want %q", e.ActorEmail, u.Email)
+	}
+	if e.Subject.Type != audit.SubjectUser || e.Subject.ID != u.ID.String() {
+		t.Errorf("subject = %+v", e.Subject)
+	}
+	if e.Severity != audit.SeverityInfo {
+		t.Errorf("severity = %q", e.Severity)
+	}
+}
+
+func TestAudit_LoginFailedEmitsWarning(t *testing.T) {
+	srv, repo, auditFake := testServer(t)
+	seedUser(t, repo, "audit-fail@example.com", "hunter2!", user.RoleEndUser)
+
+	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{
+		Email: "audit-fail@example.com", Password: "wrongpassword!",
+	})
+	resp.Body.Close()
+
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserLoginFailed })
+	if !ok {
+		t.Fatalf("expected user.login_failed event; got %+v", auditFake.Snapshot())
+	}
+	if e.Severity != audit.SeverityWarning {
+		t.Errorf("severity = %q, want warning", e.Severity)
+	}
+	if e.Subject.Type != audit.SubjectSystem {
+		t.Errorf("subject type = %q, want system", e.Subject.Type)
+	}
+	if got := e.Metadata["email_attempted"]; got != "audit-fail@example.com" {
+		t.Errorf("metadata.email_attempted = %v", got)
+	}
+}
+
+func TestAudit_LoginFailed_UnknownUserEmits(t *testing.T) {
+	srv, _, auditFake := testServer(t)
+
+	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{
+		Email: "ghost@example.com", Password: "hunter2!",
+	})
+	resp.Body.Close()
+
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserLoginFailed })
+	if !ok {
+		t.Fatal("expected user.login_failed event for unknown email")
+	}
+	if e.ActorID != nil {
+		t.Errorf("expected nil actor for unknown user, got %v", e.ActorID)
+	}
+}
+
+func TestAudit_LogoutEmitsEvent(t *testing.T) {
+	srv, repo, auditFake := testServer(t)
+	u := seedUser(t, repo, "audit-logout@example.com", "hunter2!", user.RoleEndUser)
+	session, csrf, _ := login(t, srv, "audit-logout@example.com", "hunter2!")
+
+	req := authedRequest(t, http.MethodPost, srv.URL+"/api/v1/auth/logout", session, csrf, nil)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+	resp.Body.Close()
+
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserLogout })
+	if !ok {
+		t.Fatal("expected user.logout event")
+	}
+	if e.ActorID == nil || *e.ActorID != u.ID {
+		t.Errorf("actor id mismatch: %v", e.ActorID)
+	}
+}
+
+func TestAudit_UserCreateEmitsEvent(t *testing.T) {
+	srv, repo, auditFake := testServer(t)
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	body := dto.CreateUserRequest{
+		Email:           "audit-new@example.com",
+		DisplayName:     "Audit New",
+		Role:            string(user.RoleEndUser),
+		InitialPassword: "auditnewpass1!",
+	}
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	resp.Body.Close()
+
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserCreate })
+	if !ok {
+		t.Fatalf("expected user.create event; got %+v", auditFake.Snapshot())
+	}
+	if e.ActorID == nil || *e.ActorID != admin.ID {
+		t.Errorf("actor id (admin) mismatch: %v", e.ActorID)
+	}
+	if e.ActorEmail != admin.Email {
+		t.Errorf("actor email = %q", e.ActorEmail)
+	}
+	if e.Subject.Type != audit.SubjectUser {
+		t.Errorf("subject type = %q", e.Subject.Type)
+	}
+	if got := e.Metadata["role"]; got != "end_user" {
+		t.Errorf("metadata.role = %v", got)
 	}
 }

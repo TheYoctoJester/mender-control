@@ -16,6 +16,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/api/middleware"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -27,6 +28,7 @@ type Server struct {
 	identity  user.IdentitySource
 	hasher    auth.BcryptHasher
 	userSvc   *user.Service
+	auditSvc  *audit.Service
 	validator *validator.Validate
 	logger    *slog.Logger
 }
@@ -38,6 +40,7 @@ func NewServer(
 	identity user.IdentitySource,
 	hasher auth.BcryptHasher,
 	userSvc *user.Service,
+	auditSvc *audit.Service,
 	logger *slog.Logger,
 ) *Server {
 	return &Server{
@@ -47,6 +50,7 @@ func NewServer(
 		identity:  identity,
 		hasher:    hasher,
 		userSvc:   userSvc,
+		auditSvc:  auditSvc,
 		validator: validator.New(validator.WithRequiredStructEnabled()),
 		logger:    logger,
 	}

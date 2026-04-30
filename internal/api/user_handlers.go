@@ -5,7 +5,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/google/uuid"
+
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -101,5 +104,31 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
+	s.recordUserCreated(r, u)
 	writeJSON(w, http.StatusCreated, dto.CreateUserResponseFromDomain(u))
+}
+
+func (s *Server) recordUserCreated(r *http.Request, created user.User) {
+	if s.auditSvc == nil {
+		return
+	}
+	var actorID *uuid.UUID
+	var actorEmail string
+	if actor, ok := userFromContext(r.Context()); ok {
+		id := actor.ID
+		actorID = &id
+		actorEmail = actor.Email
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
+		Action:     audit.ActionUserCreate,
+		Subject:    audit.Subject{Type: audit.SubjectUser, ID: created.ID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata: map[string]any{
+			"role":         string(created.Role),
+			"email":        created.Email,
+			"display_name": created.DisplayName,
+		},
+	})
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/api"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/observability"
 	"github.com/TheYoctoJester/mender-control/internal/store/postgres"
@@ -67,6 +68,7 @@ func run(configFile string) error {
 
 	users := postgres.NewUserRepository(pool)
 	sessions := postgres.NewSessionRepository(pool)
+	audits := postgres.NewAuditRepository(pool)
 
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
 	sessionStore := auth.NewSessionStore(sessions, users, auth.SessionStoreConfig{
@@ -75,10 +77,11 @@ func run(configFile string) error {
 	})
 	identity := auth.NewBcryptIdentitySource(users)
 	userSvc := user.NewService(users)
+	auditSvc := audit.NewService(audits).WithLogger(logger.With("component", "audit"))
 
 	go sessionStore.RunCleanup(rootCtx, cfg.Auth.SessionCleanupPeriod)
 
-	srv := api.NewServer(cfg, users, sessionStore, identity, hasher, userSvc, logger)
+	srv := api.NewServer(cfg, users, sessionStore, identity, hasher, userSvc, auditSvc, logger)
 
 	httpSrv := &http.Server{
 		Addr:         cfg.Listen.Addr,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -22,18 +23,20 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ip := clientIP(r)
 	u, err := s.identity.Authenticate(r.Context(), user.Credentials{
 		Email:    req.Email,
 		Password: req.Password,
 	})
 	if err != nil {
+		s.recordLoginFailed(r, user.NormalizeEmail(req.Email), ip)
 		WriteError(w, r, err)
 		return
 	}
 
 	sess, err := s.sessions.Issue(r.Context(), u.ID, auth.IssueOptions{
 		RememberMe: req.RememberMe,
-		IPAddr:     clientIP(r),
+		IPAddr:     ip,
 		UserAgent:  truncate(r.UserAgent(), user.MaxUserAgentLength),
 	})
 	if err != nil {
@@ -47,6 +50,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordLoginSucceeded(r, u, ip)
 	s.setSessionCookies(w, sess, csrfTok)
 	writeJSON(w, http.StatusOK, dto.LoginResponse{User: dto.UserBriefFromDomain(u)})
 }
@@ -61,6 +65,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if err := s.sessions.Revoke(r.Context(), sess.ID); err != nil {
 		WriteError(w, r, err)
 		return
+	}
+	if u, ok := userFromContext(r.Context()); ok {
+		s.recordLogout(r, u)
 	}
 	s.clearSessionCookies(w)
 	writeNoContent(w)
@@ -151,5 +158,69 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// --- audit emission --------------------------------------------------------
+
+func (s *Server) recordLoginSucceeded(r *http.Request, u user.User, ip net.IP) {
+	if s.auditSvc == nil {
+		return
+	}
+	id := u.ID
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    &id,
+		ActorEmail: u.Email,
+		Action:     audit.ActionUserLogin,
+		Subject:    audit.Subject{Type: audit.SubjectUser, ID: u.ID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata: map[string]any{
+			"remote_addr": ipString(ip),
+			"user_agent":  truncate(r.UserAgent(), user.MaxUserAgentLength),
+		},
+	})
+}
+
+func (s *Server) recordLoginFailed(r *http.Request, emailAttempted string, ip net.IP) {
+	if s.auditSvc == nil {
+		return
+	}
+	subjectID := emailAttempted
+	if subjectID == "" {
+		subjectID = "unknown"
+	}
+	if len(subjectID) > audit.MaxSubjectIDLength {
+		subjectID = subjectID[:audit.MaxSubjectIDLength]
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		Action:   audit.ActionUserLoginFailed,
+		Subject:  audit.Subject{Type: audit.SubjectSystem, ID: subjectID},
+		Severity: audit.SeverityWarning,
+		Metadata: map[string]any{
+			"email_attempted": emailAttempted,
+			"remote_addr":     ipString(ip),
+			"user_agent":      truncate(r.UserAgent(), user.MaxUserAgentLength),
+		},
+	})
+}
+
+func (s *Server) recordLogout(r *http.Request, u user.User) {
+	if s.auditSvc == nil {
+		return
+	}
+	id := u.ID
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    &id,
+		ActorEmail: u.Email,
+		Action:     audit.ActionUserLogout,
+		Subject:    audit.Subject{Type: audit.SubjectUser, ID: u.ID.String()},
+		Severity:   audit.SeverityInfo,
+	})
+}
+
+func ipString(ip net.IP) string {
+	if ip == nil {
+		return ""
+	}
+	return ip.String()
 }
 

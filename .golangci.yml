@@ -1,0 +1,62 @@
+run:
+  timeout: 5m
+  tests: true
+  build-tags:
+    - integration
+    - test
+
+output:
+  formats:
+    - format: colored-line-number
+
+linters:
+  disable-all: true
+  enable:
+    - errcheck
+    - govet
+    - gosimple
+    - staticcheck
+    - ineffassign
+    - unused
+    - revive
+    - gosec
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - noctx
+    - gocritic
+    - errorlint
+
+linters-settings:
+  errcheck:
+    check-type-assertions: true
+    check-blank: false
+  govet:
+    enable-all: true
+    disable:
+      - fieldalignment
+  gosec:
+    excludes:
+      # G404: pseudo-random number generators are fine for non-cryptographic uses;
+      # crypto-sensitive code uses crypto/rand explicitly (see internal/auth/session.go).
+      - G404
+  revive:
+    rules:
+      - name: var-naming
+      - name: package-comments
+        disabled: true
+  gocritic:
+    disabled-checks:
+      - ifElseChain
+
+issues:
+  exclude-rules:
+    - path: _test\.go
+      linters:
+        - gosec
+        - errcheck
+    - path: cmd/
+      linters:
+        - revive
+  max-issues-per-linter: 0
+  max-same-issues: 0

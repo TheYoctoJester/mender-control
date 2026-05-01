@@ -12,6 +12,8 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
@@ -22,10 +24,12 @@ import (
 // backed type used by the API server; the worker imports interfaces from
 // internal/domain to avoid a hard coupling.
 type Deps struct {
-	Pool      *pgxpool.Pool
-	SysConfig sysconfig.Repository
-	PATs      mender.PATSecretStore
-	Devices   device.Repository
+	Pool        *pgxpool.Pool
+	SysConfig   sysconfig.Repository
+	PATs        mender.PATSecretStore
+	Devices     device.Repository
+	Catalog     catalog.Repository
+	Deployments deployment.Repository
 
 	UserAgent    string
 	PerPage      int
@@ -96,6 +100,39 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 	}); err != nil {
 		return nil, fmt.Errorf("registering DeviceEventWorker: %w", err)
 	}
+	if d.Catalog != nil && d.Deployments != nil {
+		if err := river.AddWorkerSafely(workers, &MenderChunkCreateWorker{
+			SysConfig:   d.SysConfig,
+			PATs:        d.PATs,
+			Catalog:     d.Catalog,
+			Deployments: d.Deployments,
+			UserAgent:   d.UserAgent,
+			NewClient:   d.NewMenderClient,
+			Logger:      logger,
+		}); err != nil {
+			return nil, fmt.Errorf("registering MenderChunkCreateWorker: %w", err)
+		}
+		if err := river.AddWorkerSafely(workers, &DeploymentPollWorker{
+			SysConfig:   d.SysConfig,
+			PATs:        d.PATs,
+			Deployments: d.Deployments,
+			UserAgent:   d.UserAgent,
+			NewClient:   d.NewMenderClient,
+			Logger:      logger,
+		}); err != nil {
+			return nil, fmt.Errorf("registering DeploymentPollWorker: %w", err)
+		}
+		if err := river.AddWorkerSafely(workers, &DeploymentAbortWorker{
+			SysConfig:   d.SysConfig,
+			PATs:        d.PATs,
+			Deployments: d.Deployments,
+			UserAgent:   d.UserAgent,
+			NewClient:   d.NewMenderClient,
+			Logger:      logger,
+		}); err != nil {
+			return nil, fmt.Errorf("registering DeploymentAbortWorker: %w", err)
+		}
+	}
 
 	cfg := &river.Config{
 		Logger: logger,
@@ -110,6 +147,17 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 					return DeviceSyncArgs{}, nil
 				},
 				&river.PeriodicJobOpts{RunOnStart: runOnStart},
+			),
+			river.NewPeriodicJob(
+				// Deployment polling tick. The handler internally
+				// uses the per-chunk next_poll_at + adaptive
+				// interval for actual cadence; the periodic job
+				// is just the heartbeat that drives the dispatch.
+				river.PeriodicInterval(deployment.DefaultPollBaseInterval),
+				func() (river.JobArgs, *river.InsertOpts) {
+					return DeploymentPollArgs{}, nil
+				},
+				&river.PeriodicJobOpts{RunOnStart: false},
 			),
 		},
 	}

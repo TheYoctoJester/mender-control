@@ -1,0 +1,420 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
+	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+	"github.com/TheYoctoJester/mender-control/internal/worker"
+)
+
+// POST /api/v1/deployments (any authenticated user)
+//
+// Creates a Deployment row plus N pending mender_deployments
+// chunks (5000 devices/chunk by default), then enqueues one
+// MenderChunkCreate job per chunk. End users may target only
+// devices they actively own; admins may target any cached device.
+// Both ownership scoping and the chunking decision are visible
+// here so the handler can return useful 422s without round-trips
+// to the worker.
+func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
+	var req dto.CreateDeploymentRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+
+	// Catalog entry must exist; published flag determines whether
+	// end users can pick it. Admins can deploy from drafts /
+	// internal channels for testing.
+	cat, err := s.catalog.Get(r.Context(), req.CatalogEntryID)
+	if err != nil {
+		if errors.Is(err, catalog.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"catalog_entry_id: not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if actor.Role == user.RoleEndUser {
+		if !cat.Visible || cat.PublishedAt == nil || cat.Channel == catalog.ChannelInternal {
+			WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
+				"catalog entry is not available to end users")
+			return
+		}
+	}
+
+	// Ownership scoping. Admin: any device in the local cache.
+	// End user: only devices that map to a row in their active
+	// ownerships.
+	if actor.Role == user.RoleEndUser {
+		ids, ownerErr := s.ownerships.ActiveDeviceIDsForOwner(r.Context(), actor.ID)
+		if ownerErr != nil {
+			WriteError(w, r, ownerErr)
+			return
+		}
+		owned := map[uuid.UUID]struct{}{}
+		for _, id := range ids {
+			owned[id] = struct{}{}
+		}
+		for _, target := range req.DeviceIDs {
+			if _, ok := owned[target]; !ok {
+				WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
+					"end user can only target devices they own")
+				return
+			}
+		}
+	}
+
+	chunkSize := req.ChunkSize
+	if chunkSize == 0 {
+		chunkSize = deployment.DefaultChunkSize
+	}
+	if len(req.DeviceIDs) > deployment.DefaultMaxDevices {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"target exceeds the v1 maximum")
+		return
+	}
+
+	chunks := splitIntoChunks(req.DeviceIDs, chunkSize)
+	parent := deployment.Deployment{
+		Name:              req.Name,
+		InitiatedByUserID: actor.ID,
+		CatalogEntryID:    req.CatalogEntryID,
+		TargetDeviceIDs:   req.DeviceIDs,
+		Status:            deployment.StatusPending,
+		ChunkSize:         chunkSize,
+		Statistics:        deployment.AggregatedStatistics{Total: len(req.DeviceIDs)},
+	}
+	chunkRows := make([]deployment.MenderDeployment, 0, len(chunks))
+	for i, ids := range chunks {
+		chunkRows = append(chunkRows, deployment.MenderDeployment{
+			DeploymentID:   uuid.Nil, // assigned by Create
+			ChunkIndex:     i,
+			ChunkTotal:     len(chunks),
+			DeviceIDs:      ids,
+			Status:         "pending",
+			CreationStatus: deployment.CreationPending,
+			Statistics:     deployment.AggregatedStatistics{Total: len(ids)},
+		})
+	}
+
+	created, persistedChunks, err := s.deployments.Create(r.Context(), parent, chunkRows)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	// Enqueue one chunk-create job per persisted chunk. If the
+	// inserter is missing (test wiring), skip; the integration
+	// tests still see the rows.
+	if s.workerInserter != nil {
+		for _, c := range persistedChunks {
+			if err := s.workerInserter.EnqueueChunkCreate(r.Context(), worker.MenderChunkCreateArgs{ChunkID: c.ID}); err != nil {
+				s.logger.ErrorContext(r.Context(), "enqueue chunk-create failed",
+					"deployment_id", created.ID, "chunk_id", c.ID, "error", err)
+			}
+		}
+	}
+
+	s.recordDeployment(r, "deployment.create", created)
+	writeJSON(w, http.StatusCreated, deploymentDetailResponse(created, persistedChunks))
+}
+
+// GET /api/v1/deployments (admin)
+func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
+	filter, ok := parseDeploymentFilter(w, r)
+	if !ok {
+		return
+	}
+	page, err := s.deployments.List(r.Context(), filter)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.ListDeploymentsResponse{
+		Items:      deploymentsToItems(page.Items),
+		NextCursor: page.NextCursor,
+		Total:      page.Total,
+	})
+}
+
+// GET /api/v1/me/deployments (any auth)
+func (s *Server) handleListMyDeployments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	filter, ok := parseDeploymentFilter(w, r)
+	if !ok {
+		return
+	}
+	page, err := s.deployments.ListForUser(r.Context(), actor.ID, filter)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.ListDeploymentsResponse{
+		Items:      deploymentsToItems(page.Items),
+		NextCursor: page.NextCursor,
+		Total:      page.Total,
+	})
+}
+
+// GET /api/v1/deployments/{id}
+//
+// Auth-aware: end users can fetch only their own deployments;
+// admins can fetch any. We mount this in the AuthRequired group
+// (not AdminOnly) because end users need read access to their own.
+func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseDeploymentID(w, r)
+	if !ok {
+		return
+	}
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	dep, err := s.deployments.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, deployment.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if actor.Role == user.RoleEndUser && dep.InitiatedByUserID != actor.ID {
+		// Don't leak existence; return 404.
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
+		return
+	}
+	chunks, err := s.deployments.ListChunks(r.Context(), dep.ID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deploymentDetailResponse(dep, chunks))
+}
+
+// POST /api/v1/deployments/{id}/abort
+//
+// Admins can abort any deployment; end users can abort only ones
+// they initiated. Marks the parent row aborted, then enqueues a
+// deployment_abort worker job that fans out abort calls to each
+// chunk's Mender deployment.
+func (s *Server) handleAbortDeployment(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseDeploymentID(w, r)
+	if !ok {
+		return
+	}
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	dep, err := s.deployments.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, deployment.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if actor.Role == user.RoleEndUser && dep.InitiatedByUserID != actor.ID {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
+		return
+	}
+	if dep.Status.Terminal() {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"deployment is already terminal")
+		return
+	}
+
+	if err := s.deployments.Abort(r.Context(), dep.ID, actor.ID); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	if s.workerInserter != nil {
+		if err := s.workerInserter.EnqueueDeploymentAbort(r.Context(), worker.DeploymentAbortArgs{DeploymentID: dep.ID}); err != nil {
+			s.logger.ErrorContext(r.Context(), "enqueue deployment_abort failed",
+				"deployment_id", dep.ID, "error", err)
+		}
+	}
+
+	// Reload to get the post-Abort row state for the audit metadata.
+	if updated, err := s.deployments.Get(r.Context(), dep.ID); err == nil {
+		dep = updated
+	}
+	s.recordDeployment(r, "deployment.abort", dep)
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- helpers ---------------------------------------------------------------
+
+func parseDeploymentID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "id: must be a UUID")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func parseDeploymentFilter(w http.ResponseWriter, r *http.Request) (deployment.ListFilter, bool) {
+	q := r.URL.Query()
+	filter := deployment.ListFilter{
+		PageRequest: pagination.PageRequest{
+			Cursor:  q.Get("cursor"),
+			SortBy:  q.Get("sort_by"),
+			SortDir: pagination.Direction(q.Get("sort_dir")),
+		},
+	}
+	if v := q.Get("status"); v != "" {
+		st := deployment.Status(v)
+		if !st.Valid() {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"status: must be a valid deployment status")
+			return deployment.ListFilter{}, false
+		}
+		filter.Status = &st
+	}
+	if v := q.Get("page_size"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"page_size: must be an integer")
+			return deployment.ListFilter{}, false
+		}
+		filter.PageSize = n
+	}
+	return filter, true
+}
+
+func splitIntoChunks(ids []uuid.UUID, chunkSize int) [][]uuid.UUID {
+	if chunkSize <= 0 {
+		chunkSize = deployment.DefaultChunkSize
+	}
+	out := make([][]uuid.UUID, 0, (len(ids)+chunkSize-1)/chunkSize)
+	for i := 0; i < len(ids); i += chunkSize {
+		end := i + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		// Slice the underlying array; the caller's slice isn't
+		// modified and we don't outlive it.
+		out = append(out, ids[i:end])
+	}
+	return out
+}
+
+func deploymentItem(d deployment.Deployment) dto.DeploymentItem {
+	return dto.DeploymentItem{
+		ID:                d.ID,
+		Name:              d.Name,
+		InitiatedByUserID: d.InitiatedByUserID,
+		CatalogEntryID:    d.CatalogEntryID,
+		Status:            string(d.Status),
+		ChunkSize:         d.ChunkSize,
+		DeviceCount:       len(d.TargetDeviceIDs),
+		Statistics:        statsToDTO(d.Statistics),
+		StartedAt:         d.StartedAt,
+		FinishedAt:        d.FinishedAt,
+		AbortedAt:         d.AbortedAt,
+		AbortedBy:         d.AbortedBy,
+		CreatedAt:         d.CreatedAt,
+		UpdatedAt:         d.UpdatedAt,
+	}
+}
+
+func deploymentsToItems(rows []deployment.Deployment) []dto.DeploymentItem {
+	out := make([]dto.DeploymentItem, 0, len(rows))
+	for _, d := range rows {
+		out = append(out, deploymentItem(d))
+	}
+	return out
+}
+
+func deploymentDetailResponse(d deployment.Deployment, chunks []deployment.MenderDeployment) dto.DeploymentDetailResponse {
+	out := dto.DeploymentDetailResponse{
+		Deployment: deploymentItem(d),
+		Chunks:     make([]dto.DeploymentChunkItem, 0, len(chunks)),
+	}
+	for _, c := range chunks {
+		out.Chunks = append(out.Chunks, dto.DeploymentChunkItem{
+			ID:                 c.ID,
+			ChunkIndex:         c.ChunkIndex,
+			ChunkTotal:         c.ChunkTotal,
+			MenderDeploymentID: c.MenderDeploymentID,
+			DeviceIDs:          c.DeviceIDs,
+			Status:             c.Status,
+			CreationStatus:     string(c.CreationStatus),
+			CreationError:      c.CreationError,
+			Statistics:         statsToDTO(c.Statistics),
+			LastPolledAt:       c.LastPolledAt,
+			NextPollAt:         c.NextPollAt,
+		})
+	}
+	return out
+}
+
+func statsToDTO(s deployment.AggregatedStatistics) dto.DeploymentStatistics {
+	return dto.DeploymentStatistics{
+		Total:            s.Total,
+		Pending:          s.Pending,
+		Downloading:      s.Downloading,
+		Installing:       s.Installing,
+		Rebooting:        s.Rebooting,
+		Success:          s.Success,
+		Failed:           s.Failed,
+		NoArtifact:       s.NoArtifact,
+		AlreadyInstalled: s.AlreadyInstalled,
+		Aborted:          s.Aborted,
+		Decommissioned:   s.Decommissioned,
+	}
+}
+
+func (s *Server) recordDeployment(r *http.Request, action string, d deployment.Deployment) {
+	if s.auditSvc == nil {
+		return
+	}
+	actor, _ := userFromContext(r.Context())
+	id := actor.ID
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    &id,
+		ActorEmail: actor.Email,
+		Action:     action,
+		Subject:    audit.Subject{Type: audit.SubjectDeployment, ID: d.ID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata: map[string]any{
+			"deployment_name":  d.Name,
+			"catalog_entry_id": d.CatalogEntryID,
+			"device_count":     len(d.TargetDeviceIDs),
+		},
+	})
+}

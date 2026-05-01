@@ -38,6 +38,23 @@ type CatalogEntry struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type Deployment struct {
+	ID                uuid.UUID
+	Name              string
+	InitiatedByUserID uuid.UUID
+	CatalogEntryID    uuid.UUID
+	TargetDeviceIds   []byte
+	Status            string
+	ChunkSize         int32
+	Statistics        []byte
+	StartedAt         pgtype.Timestamptz
+	FinishedAt        pgtype.Timestamptz
+	AbortedAt         pgtype.Timestamptz
+	AbortedBy         *uuid.UUID
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type Device struct {
 	ID                uuid.UUID
 	Name              string
@@ -51,6 +68,25 @@ type Device struct {
 	SearchText        *string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+}
+
+type MenderDeployment struct {
+	ID                        uuid.UUID
+	DeploymentID              uuid.UUID
+	ChunkIndex                int32
+	ChunkTotal                int32
+	MenderDeploymentID        *string
+	DeviceIds                 []byte
+	Status                    string
+	CreationStatus            string
+	CreationError             string
+	CreationAttempts          int32
+	LastPolledAt              pgtype.Timestamptz
+	NextPollAt                pgtype.Timestamptz
+	ConsecutiveUnchangedPolls int32
+	Statistics                []byte
+	CreatedAt                 pgtype.Timestamptz
+	UpdatedAt                 pgtype.Timestamptz
 }
 
 type Ownership struct {

@@ -40,8 +40,14 @@ func (w *insertOnlyWorker[T]) Work(_ context.Context, _ *river.Job[T]) error {
 // the stubs.
 func NewInserter(pool *pgxpool.Pool) (*Inserter, error) {
 	workers := river.NewWorkers()
-	if err := river.AddWorkerSafely(workers, &insertOnlyWorker[DeviceEventArgs]{}); err != nil {
-		return nil, fmt.Errorf("registering DeviceEventArgs stub: %w", err)
+	for _, register := range []func(*river.Workers) error{
+		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeviceEventArgs]{}) },
+		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[MenderChunkCreateArgs]{}) },
+		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeploymentAbortArgs]{}) },
+	} {
+		if err := register(workers); err != nil {
+			return nil, fmt.Errorf("registering insert-only worker stub: %w", err)
+		}
 	}
 	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Workers: workers,
@@ -57,6 +63,25 @@ func NewInserter(pool *pgxpool.Pool) (*Inserter, error) {
 func (i *Inserter) EnqueueDeviceEvent(ctx context.Context, args DeviceEventArgs) error {
 	if _, err := i.client.Insert(ctx, args, nil); err != nil {
 		return fmt.Errorf("enqueue device_event: %w", err)
+	}
+	return nil
+}
+
+// EnqueueChunkCreate inserts one mender_chunk_create job per chunk.
+// The deployments handler calls this in a loop after persisting the
+// parent + chunk rows.
+func (i *Inserter) EnqueueChunkCreate(ctx context.Context, args MenderChunkCreateArgs) error {
+	if _, err := i.client.Insert(ctx, args, nil); err != nil {
+		return fmt.Errorf("enqueue mender_chunk_create: %w", err)
+	}
+	return nil
+}
+
+// EnqueueDeploymentAbort inserts a single deployment_abort job for
+// the parent deployment id. The worker fans out per-chunk aborts.
+func (i *Inserter) EnqueueDeploymentAbort(ctx context.Context, args DeploymentAbortArgs) error {
+	if _, err := i.client.Insert(ctx, args, nil); err != nil {
+		return fmt.Errorf("enqueue deployment_abort: %w", err)
 	}
 	return nil
 }

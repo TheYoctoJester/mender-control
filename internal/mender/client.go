@@ -101,26 +101,9 @@ func NewClient(cfg Config) (*Client, error) {
 // splits on the first '?' so the path portion gets URL-escaped while the
 // query portion is preserved verbatim.
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
-	resolved := *c.baseURL
-	pathPart, queryPart := path, ""
-	if i := strings.IndexByte(path, '?'); i >= 0 {
-		pathPart = path[:i]
-		queryPart = path[i+1:]
-	}
-	resolved.Path = strings.TrimRight(c.baseURL.Path, "/") + "/" + strings.TrimLeft(pathPart, "/")
-	resolved.RawQuery = queryPart
-
-	req, err := retryablehttp.NewRequestWithContext(ctx, method, resolved.String(), body)
+	resp, err := c.doRaw(ctx, method, path, body, "application/json")
 	if err != nil {
-		return nil, &Error{Cat: CategoryUnknown, Method: method, Path: path, Cause: err}
-	}
-	req.Header.Set("Authorization", "Bearer "+c.pat)
-	req.Header.Set("User-Agent", c.userAgent)
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, &Error{Cat: CategoryTransientNetwork, Method: method, Path: path, Cause: err}
+		return nil, err
 	}
 	defer resp.Body.Close()
 
@@ -138,6 +121,42 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 		return bodyBytes, nil
 	}
 	return nil, classify(method, path, resp.StatusCode, string(bodyBytes), resp.Header)
+}
+
+// doRaw issues the request like do() but hands the *http.Response to the
+// caller without consuming the body. Used by the deployment-creation
+// path which needs to read the Location response header on a 201, then
+// drain the body to release the connection. The caller MUST close
+// resp.Body. Network-level errors return a typed *Error; a non-2xx
+// HTTP status is NOT an error here — that classification is the
+// caller's job, since which body bytes are interesting depends on
+// the endpoint.
+func (c *Client) doRaw(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {
+	resolved := *c.baseURL
+	pathPart, queryPart := path, ""
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		pathPart = path[:i]
+		queryPart = path[i+1:]
+	}
+	resolved.Path = strings.TrimRight(c.baseURL.Path, "/") + "/" + strings.TrimLeft(pathPart, "/")
+	resolved.RawQuery = queryPart
+
+	req, err := retryablehttp.NewRequestWithContext(ctx, method, resolved.String(), body)
+	if err != nil {
+		return nil, &Error{Cat: CategoryUnknown, Method: method, Path: path, Cause: err}
+	}
+	req.Header.Set("Authorization", "Bearer "+c.pat)
+	req.Header.Set("User-Agent", c.userAgent)
+	req.Header.Set("Accept", "application/json")
+	if contentType != "" && body != nil {
+		req.Header.Set("Content-Type", contentType)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, &Error{Cat: CategoryTransientNetwork, Method: method, Path: path, Cause: err}
+	}
+	return resp, nil
 }
 
 // retryableHTTPLogger adapts slog.Logger to retryablehttp.LeveledLogger.

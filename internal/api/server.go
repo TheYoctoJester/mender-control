@@ -19,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
@@ -34,6 +35,8 @@ import (
 // worker process does, per docs/planning/02-architecture.md §2.2.
 type WorkerInserter interface {
 	EnqueueDeviceEvent(ctx context.Context, args worker.DeviceEventArgs) error
+	EnqueueChunkCreate(ctx context.Context, args worker.MenderChunkCreateArgs) error
+	EnqueueDeploymentAbort(ctx context.Context, args worker.DeploymentAbortArgs) error
 }
 
 // Server bundles the dependencies needed by the HTTP handlers.
@@ -51,6 +54,7 @@ type Server struct {
 	devices        device.Repository
 	ownerships     ownership.Repository
 	catalog        catalog.Repository
+	deployments    deployment.Repository
 	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
@@ -72,6 +76,7 @@ type ServerDeps struct {
 	Devices        device.Repository
 	Ownerships     ownership.Repository
 	Catalog        catalog.Repository
+	Deployments    deployment.Repository
 	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
@@ -94,6 +99,7 @@ func NewServer(d ServerDeps) *Server {
 		devices:        d.Devices,
 		ownerships:     d.Ownerships,
 		catalog:        d.Catalog,
+		deployments:    d.Deployments,
 		workerInserter: d.WorkerInserter,
 		validator:      validator.New(validator.WithRequiredStructEnabled()),
 		logger:         d.Logger,
@@ -147,6 +153,10 @@ func (s *Server) Routes() http.Handler {
 		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
 		g.Get("/api/v1/me/catalog", s.handleListMyCatalog)
+		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
+		g.Post("/api/v1/deployments", s.handleCreateDeployment)
+		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)
+		g.Post("/api/v1/deployments/{id}/abort", s.handleAbortDeployment)
 
 		// Admin-only routes.
 		g.Group(func(a chi.Router) {
@@ -167,6 +177,7 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/catalog/{id}", s.handleGetCatalogEntry)
 			a.Patch("/api/v1/catalog/{id}", s.handleUpdateCatalogEntry)
 			a.Delete("/api/v1/catalog/{id}", s.handleDeleteCatalogEntry)
+			a.Get("/api/v1/deployments", s.handleListDeployments)
 			a.Post("/api/v1/admin/impersonate/{user_id}", s.handleImpersonate)
 		})
 	})

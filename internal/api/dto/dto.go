@@ -390,3 +390,70 @@ type UpdateCatalogEntryRequest struct {
 	// both to nil). Omitted → leave alone.
 	Publish *bool `json:"publish"`
 }
+
+// --- Deployments (slice 7) -------------------------------------------------
+
+type CreateDeploymentRequest struct {
+	Name           string      `json:"name"             validate:"required,min=1,max=256"`
+	CatalogEntryID uuid.UUID   `json:"catalog_entry_id" validate:"required"`
+	DeviceIDs      []uuid.UUID `json:"device_ids"       validate:"required,min=1,max=1000000,dive,required"`
+	// ChunkSize is optional; the handler defaults to the v1
+	// constant from 03-mender-server-integration.md §11.
+	ChunkSize int `json:"chunk_size" validate:"omitempty,min=1,max=5000"`
+}
+
+type DeploymentStatistics struct {
+	Total            int `json:"total"`
+	Pending          int `json:"pending"`
+	Downloading      int `json:"downloading"`
+	Installing       int `json:"installing"`
+	Rebooting        int `json:"rebooting"`
+	Success          int `json:"success"`
+	Failed           int `json:"failed"`
+	NoArtifact       int `json:"noartifact"`
+	AlreadyInstalled int `json:"already_installed"`
+	Aborted          int `json:"aborted"`
+	Decommissioned   int `json:"decommissioned"`
+}
+
+type DeploymentItem struct {
+	ID                uuid.UUID            `json:"id"`
+	Name              string               `json:"name"`
+	InitiatedByUserID uuid.UUID            `json:"initiated_by_user_id"`
+	CatalogEntryID    uuid.UUID            `json:"catalog_entry_id"`
+	Status            string               `json:"status"`
+	ChunkSize         int                  `json:"chunk_size"`
+	DeviceCount       int                  `json:"device_count"`
+	Statistics        DeploymentStatistics `json:"statistics"`
+	StartedAt         *time.Time           `json:"started_at"`
+	FinishedAt        *time.Time           `json:"finished_at"`
+	AbortedAt         *time.Time           `json:"aborted_at"`
+	AbortedBy         *uuid.UUID           `json:"aborted_by"`
+	CreatedAt         time.Time            `json:"created_at"`
+	UpdatedAt         time.Time            `json:"updated_at"`
+}
+
+type DeploymentChunkItem struct {
+	ID                 uuid.UUID            `json:"id"`
+	ChunkIndex         int                  `json:"chunk_index"`
+	ChunkTotal         int                  `json:"chunk_total"`
+	MenderDeploymentID string               `json:"mender_deployment_id"`
+	DeviceIDs          []uuid.UUID          `json:"device_ids"`
+	Status             string               `json:"status"`
+	CreationStatus     string               `json:"creation_status"`
+	CreationError      string               `json:"creation_error"`
+	Statistics         DeploymentStatistics `json:"statistics"`
+	LastPolledAt       *time.Time           `json:"last_polled_at"`
+	NextPollAt         *time.Time           `json:"next_poll_at"`
+}
+
+type DeploymentDetailResponse struct {
+	Deployment DeploymentItem        `json:"deployment"`
+	Chunks     []DeploymentChunkItem `json:"chunks"`
+}
+
+type ListDeploymentsResponse struct {
+	Items      []DeploymentItem `json:"items"`
+	NextCursor string           `json:"next_cursor"`
+	Total      *int             `json:"total"`
+}

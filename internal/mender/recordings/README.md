@@ -54,9 +54,10 @@ into the request, it will not land in the YAML.
 
 ## Cassette inventory
 
-| Cassette                    | Endpoint                               | Scenario                |
-|-----------------------------|----------------------------------------|-------------------------|
-| `probe_success.yaml`        | `GET /api/management/v1/useradm/users/me` | Valid PAT, 200 OK       |
-| `probe_bad_pat.yaml`        | `GET /api/management/v1/useradm/users/me` | Invalid PAT, 401        |
+| Cassette                      | Endpoint                                       | Scenario                       |
+|-------------------------------|------------------------------------------------|--------------------------------|
+| `probe_success.yaml`          | `GET /api/management/v1/useradm/users/me`      | Valid PAT, 200 OK              |
+| `probe_bad_pat.yaml`          | `GET /api/management/v1/useradm/users/me`      | Invalid PAT, 401               |
+| `inventory_devices.yaml`      | `GET /api/management/v1/inventory/devices`     | First page of inventory; 200   |
 
 Add new entries to this table when you add new cassettes.

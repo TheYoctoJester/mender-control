@@ -96,9 +96,19 @@ func NewClient(cfg Config) (*Client, error) {
 // do issues an authenticated request and returns the response body bytes
 // (limited to maxBody) on a 2xx, or a typed *Error otherwise. The caller
 // owns reading and closing the body — already done here.
+//
+// path may include a query string ("?page=1&per_page=5"); the function
+// splits on the first '?' so the path portion gets URL-escaped while the
+// query portion is preserved verbatim.
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
 	resolved := *c.baseURL
-	resolved.Path = strings.TrimRight(c.baseURL.Path, "/") + "/" + strings.TrimLeft(path, "/")
+	pathPart, queryPart := path, ""
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		pathPart = path[:i]
+		queryPart = path[i+1:]
+	}
+	resolved.Path = strings.TrimRight(c.baseURL.Path, "/") + "/" + strings.TrimLeft(pathPart, "/")
+	resolved.RawQuery = queryPart
 
 	req, err := retryablehttp.NewRequestWithContext(ctx, method, resolved.String(), body)
 	if err != nil {

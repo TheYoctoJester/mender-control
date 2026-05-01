@@ -1,0 +1,59 @@
+---
+version: 2
+interactions:
+    - id: 0
+      request:
+        proto: HTTP/1.1
+        proto_major: 1
+        proto_minor: 1
+        content_length: 0
+        transfer_encoding: []
+        trailer: {}
+        host: hosted.mender.io
+        remote_addr: ""
+        request_uri: ""
+        body: ""
+        form: {}
+        headers:
+            Accept:
+                - application/json
+            User-Agent:
+                - mender-control/dev
+        url: https://hosted.mender.io/api/management/v1/inventory/devices?page=1&per_page=5
+        method: GET
+      response:
+        proto: HTTP/2.0
+        proto_major: 2
+        proto_minor: 0
+        transfer_encoding: []
+        trailer: {}
+        content_length: -1
+        uncompressed: false
+        body: '[{"id":"7ec4e5e2-c105-4f72-92b3-483e67173e98","attributes":[{"name":"mac","value":"90:a9:f7:80:3a:31","scope":"identity"},{"name":"created_ts","value":"2026-04-27T10:27:53.154Z","scope":"system"},{"name":"status","value":"accepted","scope":"identity"},{"name":"tier","value":"standard","scope":"system"},{"name":"check_in_time","value":"2026-04-29T10:20:57.969Z","scope":"system"},{"name":"artifact_name","value":"edgelock-v2.2","scope":"inventory"},{"name":"device_type","value":"imx93-11x11-lpddr4x-frdm","scope":"inventory"},{"name":"geo-city","value":"Ludwigshafen am Rhein","scope":"inventory"},{"name":"geo-country","value":"DE","scope":"inventory"},{"name":"geo-ip","value":"37.5.250.225","scope":"inventory"},{"name":"geo-lat","value":"49.4812","scope":"inventory"},{"name":"geo-lon","value":"8.4464","scope":"inventory"},{"name":"geo-timezone","value":"Europe/Berlin","scope":"inventory"},{"name":"hostname","value":"imx93-11x11-lpddr4x-frdm","scope":"inventory"},{"name":"interval-inventory-poll-seconds","value":"10","scope":"inventory"},{"name":"interval-retry-poll-seconds","value":"10","scope":"inventory"},{"name":"interval-update-poll-seconds","value":"5","scope":"inventory"},{"name":"ipv4_eth1","value":"192.168.1.90/24","scope":"inventory"},{"name":"ipv6_eth1","value":"fe80::92a9:f7ff:fe80:3a32/64","scope":"inventory"},{"name":"kernel","value":"Linux version 6.18.2-1.0.0-gf49f45233f7b (oe-user@oe-host) (aarch64-poky-linux-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.45.0.20250908) #1 SMP PREEMPT Wed Feb 11 18:37:47 UTC 2026","scope":"inventory"},{"name":"mac_eth0","value":"90:a9:f7:80:3a:31","scope":"inventory"},{"name":"mac_eth1","value":"90:a9:f7:80:3a:32","scope":"inventory"},{"name":"mem_total_kB","value":"1985616","scope":"inventory"},{"name":"mender_bootloader_integration","value":"uboot","scope":"inventory"},{"name":"mender_client_version","value":"6.0.0","scope":"inventory"},{"name":"mender_client_version_provider","value":"external","scope":"inventory"},{"name":"network_interfaces","value":["eth0","eth1"],"scope":"inventory"},{"name":"os","value":"Poky (Yocto Project Reference Distro) 5.2.99+snapshot-9964fa3da2fa1e7243fba1a826e59f7bb1813706 (whinlatter)","scope":"inventory"},{"name":"rootfs-image.checksum","value":"9eb72e2ce9e7842a47ad5500f9500452db159005066b806727f11461fbea9a41","scope":"inventory"},{"name":"rootfs-image.update-module.directory.mender_update_module","value":"directory","scope":"inventory"},{"name":"rootfs-image.update-module.directory.version","value":"edgelock-v2.2","scope":"inventory"},{"name":"rootfs-image.update-module.rootfs-image.mender_update_module","value":"rootfs-image","scope":"inventory"},{"name":"rootfs-image.update-module.rootfs-image.version","value":"edgelock-v2.2","scope":"inventory"},{"name":"rootfs-image.update-module.single-file.mender_update_module","value":"single-file","scope":"inventory"},{"name":"rootfs-image.update-module.single-file.version","value":"edgelock-v2.2","scope":"inventory"},{"name":"rootfs-image.version","value":"edgelock-v2.2","scope":"inventory"},{"name":"rootfs_type","value":"ext4","scope":"inventory"},{"name":"update_modules","value":["directory","rootfs-image","single-file"],"scope":"inventory"},{"name":"updated_ts","value":"2026-04-27T17:25:00.682Z","scope":"system"}],"updated_ts":"2026-04-27T17:25:00.682Z"}]'
+        headers:
+            Content-Type:
+                - application/json; charset=utf-8
+            Date:
+                - Fri, 01 May 2026 07:12:42 GMT
+            Link:
+                - </api/management/v1/inventory/devices?page=1&per_page=5>; rel="first"
+                - </api/management/v1/inventory/devices?page=1&per_page=5>; rel="last"
+            Referrer-Policy:
+                - no-referrer
+            Strict-Transport-Security:
+                - max-age=31536000; includeSubDomains; preload
+            X-Content-Type-Options:
+                - nosniff
+            X-Men-Requestid:
+                - 6861e48c-1564-4f47-be0d-8760e9f013eb
+            X-Mender-Chart:
+                - mender-7.5.7-2437221786+1
+            X-Mender-Version:
+                - 7.5.7-2437221786+1
+            X-Total-Count:
+                - "1"
+            X-Xss-Protection:
+                - 1; mode=block
+        status: 200 OK
+        code: 200
+        duration: 397.558994ms

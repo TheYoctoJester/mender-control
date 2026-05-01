@@ -52,6 +52,9 @@ export function AppShell() {
             <span className="hidden text-xs text-slate-500 sm:inline dark:text-slate-400">
               {user?.email}
             </span>
+            <Button variant="ghost" size="sm" onClick={() => navigate("/me/devices")}>
+              View as end user
+            </Button>
             <Button variant="secondary" size="sm" onClick={onLogout}>
               Sign out
             </Button>

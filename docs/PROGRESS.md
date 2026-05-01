@@ -1,6 +1,6 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-01 (slice 5 complete).
+**Last updated:** 2026-05-01 (slice 5.5 complete).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -17,10 +17,12 @@ worker binary + recurring `device_sync` job), slice 4.5 (React SPA
 admin shell + `internal/spa` static serving + `07-ux-flows` admin
 section + `09-conventions` §14 frontend conventions), slice 4.4 (Mender
 webhook receiver + `device_event` worker + secret rotation endpoint and
-UI), and **slice 5 (`ownerships` table + `internal/domain/ownership`
-package + `POST/DELETE /ownerships` admin endpoints + `GET /me/devices`
-end-user endpoint + `has_owner` filter on admin device list)** are
-done, all GPG-signed, all CI-green.
+UI), slice 5 (`ownerships` table + `internal/domain/ownership` package
++ `POST/DELETE /ownerships` admin endpoints + `GET /me/devices`
+end-user endpoint + `has_owner` filter on admin device list), and
+**slice 5.5 (`EndUserShell` + `MyDevicesPage` + role-aware routing +
+"View as end user" admin affordance)** are done, all GPG-signed, all
+CI-green.
 
 The customer admin can, **in a browser at `http://<host>:8080`**:
 1. Sign in, see "Mender Control" app shell, sign out.
@@ -29,21 +31,33 @@ The customer admin can, **in a browser at `http://<host>:8080`**:
 4. Configure branding and operational tunables on `/system`.
 5. Bootstrap the Mender Server connection on `/system/mender` (probe
    then persist the PAT; both states surface in the UI).
-6. Browse the device cache populated by the worker.
+6. Browse the device cache populated by the worker; assign / change /
+   revoke the active owner of any device.
+7. Click "View as end user" to render the end-user shell against the
+   admin's own session (the data is empty for admins; the affordance
+   is for previewing the layout).
+
+An **end user** can, in the same browser, sign in and:
+1. Land on `/me/devices` showing devices assigned to them.
+2. Sign out.
+
+Admin-only routes (`/devices`, `/users`, `/audit`, `/system`,
+`/system/mender`) redirect end users to `/me/devices` rather than
+rendering an admin page that 403s every API call.
 
 The same flows still work via curl against `/api/v1/*` — the API
-contract is unchanged. `bin/api` now serves the SPA at `/` and any
+contract is unchanged. `bin/api` serves the SPA at `/` and any
 unmatched non-API path; `/assets/*` carries the immutable cache
 header; missing assets 404 (no SPA-shell fallback for asset URLs to
 avoid masking stale-bundle issues).
 
-The next slice is **4.4 — Mender webhook receiver** (event-driven
-sync to complement the polling worker). The originally-numbered slice
-9 (end-user shell + ownership / catalog / deployment UI) waits on
-slices 5–8 backend work.
+The next slice is **6 — Catalog (release curation)**. After that
+slice 7 (deployments) ships, then the originally-numbered slice 9
+extends the end-user shell with catalog browse, deployment wizard,
+and per-device detail pages.
 
-Other future slices: ownership (5), catalog (6), deployments (7), PAT
-rotation (8), Helm chart (10).
+Other future slices: deployments (7), PAT rotation (8), Helm
+chart (10).
 
 ---
 
@@ -262,6 +276,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 4.5 | Frontend admin shell + SPA static serving + `07-ux-flows` admin section | ✅ done |
 | 4.4 | Webhook receiver (`POST /api/v1/webhooks/mender`) for event-driven sync | ✅ done |
 | 5 | Ownership entity + `POST/DELETE /ownerships` + `GET /me/devices` (backend) | ✅ done |
+| 5.5 | End-user SPA shell at `/me/devices` + role-aware routing + admin "View as end user" | ✅ done |
 | **6** | **Catalog (release curation)** | **next** |
 | 7 | Deployments — chunking + status polling + abort | future |
 | 8 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | future |
@@ -404,7 +419,9 @@ before locking in):
    device_types overlap query.
 
 After slice 6, slice 7 (deployments) is the last backend prerequisite
-for the end-user SPA shell.
+for the rest of the end-user SPA. The end-user shell scaffold is
+already in place (slice 5.5); slice 6 just adds an `/me/catalog`
+page next to the existing `/me/devices` page.
 
 ### How to start the next session productively
 

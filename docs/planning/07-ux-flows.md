@@ -250,21 +250,110 @@ Cursor pagination with `page_size=50`.
 
 ---
 
-## 7. End-user flows (deferred)
+## 7. End-user flows
 
-Out of scope in slice 4.5. To be specified in a follow-up slice that
-also implements ownership (slice 5), catalog (slice 6), and
-deployments (slice 7).
+> **Revised on 2026-05-01:** Slice 5.5 introduced a thin end-user
+> shell at `/me/devices`, ahead of the catalog and deployment
+> backends. Section 7.1 below documents the live flow; the rest of
+> §7 stays deferred until slices 6 and 7 ship the supporting
+> endpoints.
 
 The end-user flows the product framing in `01-overview.md` §3 calls
 for are:
 
-- View own devices (filtered by ownership).
-- See applicable releases per device.
-- Initiate a deployment to one or more own devices.
-- Watch per-device and aggregate deployment progress.
-- View own audit trail.
+- §7.1 — View own devices (filtered by ownership). **Live** as of
+  slice 5.5.
+- §7.2 — See applicable releases per device (deferred to slice 6).
+- §7.3 — Initiate a deployment to one or more own devices (deferred
+  to slice 7).
+- §7.4 — Watch per-device and aggregate deployment progress
+  (deferred to slice 7).
+- §7.5 — View own audit trail (deferred — needs a new
+  `GET /api/v1/me/audit` endpoint).
 
-When written, these flows reuse the same auth, CSRF, layout, and
-TanStack Query patterns documented under §1 of this document and
-§14 of `09-conventions.md`.
+These flows reuse the same auth, CSRF, layout, and TanStack Query
+patterns documented in §1 of this document and §14 of
+`09-conventions.md`.
+
+### 7.1 View own devices (live in slice 5.5)
+
+#### Goal
+
+Let an end user see exactly the devices their customer admin has
+assigned to them, with no admin chrome around the view.
+
+#### Routing
+
+- `/me/devices` is the canonical landing path for an end user.
+  Login redirects there; manual navigation to any admin path
+  (`/devices`, `/users`, `/audit`, `/system`, `/system/mender`)
+  redirects to `/me/devices`. There is no 403 page.
+- An admin user is also allowed to visit `/me/devices` (the "View
+  as end user" affordance from `AppShell`). The shell renders a
+  banner explaining that the data shown is the admin's own
+  ownership scope, not a tenant-wide view.
+- The `RequireRole` route gate in `frontend/src/App.tsx` enforces
+  this; the canonical role-to-path mapping lives in
+  `frontend/src/lib/auth/routes.ts` (`roleHome`, `isAccessible`).
+
+#### Display
+
+A single read-only table backed by `GET /api/v1/me/devices`:
+- Filter row: search (matches name, ID, or attributes), status
+  (any / accepted / pending / preauthorized / rejected / no auth),
+  device type.
+- Columns: short ID, status pill, device type, installed artifact,
+  last seen.
+
+Cursor pagination with `page_size=50`. No deep-link, no per-row
+actions yet.
+
+#### Empty / loading / error states
+
+- **Loading**: spinner-equivalent ("Loading…").
+- **Empty (end user)**: "No devices have been assigned to you yet.
+  Contact your admin if you expect to see one here."
+- **Empty (admin previewing)**: "An admin account does not own
+  devices directly. To preview a real end-user view, sign in as
+  that user."
+- **API error**: surface the message; no retry button — TanStack
+  Query refetches on focus.
+
+#### Live invalidation
+
+When an admin assigns / revokes ownership on the admin Devices
+page, the existing mutation hooks in
+`frontend/src/lib/queries/ownerships.ts` invalidate the
+`["me", "devices"]` query key prefix. `useListMyDevices` uses that
+exact prefix, so a parallel end-user session refetches without any
+extra plumbing.
+
+#### Out of scope in slice 5.5
+
+- Per-device detail page.
+- Status changes (accept / reject / preauthorize) — those are
+  Mender Server calls, not Mender Control's, and slice 5.5 is a
+  read-only view.
+- Deployment / catalog actions (deferred to §7.2 and §7.3 once
+  slices 6 and 7 land).
+
+### 7.2 See applicable releases per device (deferred)
+
+Specified once slice 6 (catalog) lands. Will use a new
+`GET /api/v1/me/catalog` endpoint that filters
+`catalog_entries` by visibility and `device_types` overlap with the
+caller's owned devices.
+
+### 7.3 Initiate a deployment (deferred)
+
+Specified once slice 7 (deployments) lands.
+
+### 7.4 Watch deployment progress (deferred)
+
+Specified once slice 7 lands. Polling cadence per
+`03-mender-server-integration.md` §6.
+
+### 7.5 End-user audit trail (deferred)
+
+Needs a new `GET /api/v1/me/audit` endpoint scoped to the caller's
+own actions. Specified when that endpoint lands.

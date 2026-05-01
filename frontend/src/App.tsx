@@ -1,12 +1,16 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { LoginPage } from "./pages/LoginPage";
 import { AppShell } from "./pages/AppShell";
+import { EndUserShell } from "./pages/EndUserShell";
 import { DevicesPage } from "./pages/DevicesPage";
 import { UsersPage } from "./pages/UsersPage";
 import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
+import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { useAuth } from "./lib/auth/hooks";
+import { roleHome } from "./lib/auth/routes";
+import type { UserRole } from "./lib/api/types";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, status } = useAuth();
@@ -19,26 +23,90 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// RequireRole guards a route subtree against users whose role does
+// not match. End users sent to /devices land at /me/devices instead
+// of staring at a 403-decorated admin page.
+function RequireRole({
+  allow,
+  children,
+}: {
+  allow: UserRole[];
+  children: React.ReactNode;
+}) {
+  const { user } = useAuth();
+  if (!user) {
+    // RequireAuth runs above us; this is defensive.
+    return <Navigate to="/login" replace />;
+  }
+  if (!allow.includes(user.role)) {
+    return <Navigate to={roleHome(user.role)} replace />;
+  }
+  return <>{children}</>;
+}
+
+function RoleHomeRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={roleHome(user?.role)} replace />;
+}
+
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+
+      {/* Admin shell + admin-only pages. */}
       <Route
         path="/"
         element={
           <RequireAuth>
-            <AppShell />
+            <RequireRole allow={["customer_admin"]}>
+              <AppShell />
+            </RequireRole>
           </RequireAuth>
         }
       >
-        <Route index element={<Navigate to="/devices" replace />} />
         <Route path="devices" element={<DevicesPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="system" element={<SystemConfigPage />} />
         <Route path="system/mender" element={<MenderBootstrapPage />} />
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
+
+      {/* End-user shell. Admins are also allowed in (the "View as
+          end user" affordance) — RequireRole permits both roles. */}
+      <Route
+        path="/me"
+        element={
+          <RequireAuth>
+            <RequireRole allow={["end_user", "customer_admin"]}>
+              <EndUserShell />
+            </RequireRole>
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="/me/devices" replace />} />
+        <Route path="devices" element={<MyDevicesPage />} />
+      </Route>
+
+      {/* Bare "/" and any other path — bounce to whichever home
+          fits the user's role. RequireAuth gates first, so an
+          anonymous visitor still ends up at /login. */}
+      <Route
+        path="/"
+        element={
+          <RequireAuth>
+            <RoleHomeRedirect />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="*"
+        element={
+          <RequireAuth>
+            <RoleHomeRedirect />
+          </RequireAuth>
+        }
+      />
     </Routes>
   );
 }

@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
+import { isAccessible, roleHome } from "../lib/auth/routes";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
@@ -33,7 +34,8 @@ export function LoginPage() {
 
   useEffect(() => {
     if (status === "authenticated" && user) {
-      const dest = (location.state as { from?: string } | null)?.from ?? "/";
+      const from = (location.state as { from?: string } | null)?.from;
+      const dest = isAccessible(from, user.role) ? from! : roleHome(user.role);
       navigate(dest, { replace: true });
     }
   }, [status, user, location.state, navigate]);
@@ -41,8 +43,8 @@ export function LoginPage() {
   async function onSubmit(values: FormValues) {
     setServerError(null);
     try {
-      await login(values);
-      navigate("/", { replace: true });
+      const u = await login(values);
+      navigate(roleHome(u.role), { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 401) {

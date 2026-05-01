@@ -103,12 +103,21 @@ oapi-gen:
 
 # ---- Dev environment --------------------------------------------------------
 
-.PHONY: dev-up dev-down
+.PHONY: dev-up dev-down dev-nuke
 dev-up:
 	docker compose -f deploy/docker/dev-compose.yml up -d
 	@echo "Postgres on port $(PG_PORT). Run 'make migrate-up' to apply schema."
 
+# Stops the container but preserves the mc-dev-pgdata volume — the
+# admin user, encrypted PAT, device cache, and audit log all
+# survive. Use `make dev-nuke` for the destructive variant.
 dev-down:
+	docker compose -f deploy/docker/dev-compose.yml down
+
+# Stops the container AND drops the volume. Use only when you want
+# a fresh schema; you'll have to re-create the admin user and
+# re-bootstrap the Mender PAT after this.
+dev-nuke:
 	docker compose -f deploy/docker/dev-compose.yml down -v
 
 # ---- CI aggregate -----------------------------------------------------------

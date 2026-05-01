@@ -345,10 +345,10 @@ UI; drop the new value into `.env.local` and re-record fixtures.
 - Container name: `mc-dev-postgres`
 - Port: `5432`
 - DB / user / password: `mender_control` / `mender_control` / `dev`
-- Volume: `mc-dev-pgdata` — **`make dev-down` currently passes `-v`, so
-  it nukes the volume.** The `docker compose -f deploy/docker/dev-compose.yml down`
-  form (without `-v`) preserves it. Fix-up TODO: split the Makefile
-  target into `dev-down` (no -v) and `dev-nuke` (-v).
+- Volume: `mc-dev-pgdata` — `make dev-down` stops the container and
+  preserves the volume (admin user, encrypted PAT, devices, audit log
+  all survive). Use `make dev-nuke` to drop the volume too — only
+  needed for a fresh-schema run.
 
 ### VCR cassettes
 
@@ -431,7 +431,7 @@ page next to the existing `/me/devices` page.
 4. Read `docs/planning/04-domain-model.md` §5 (catalog) and
    `06-database-schema.md` §4.6 (`catalog_entries`) for slice 6.
 5. Bring the LAN setup up: `make dev-up`, `bin/admin user create-admin`
-   (the volume gets nuked by `make dev-down`), `bin/api`, optionally
+   (volume preserved by `make dev-down`; use `make dev-nuke` to wipe), `bin/api`, optionally
    `bin/worker`, then load `http://<host>:8080` in a browser.
 
 If the master key in `.env.local` was lost between sessions, the

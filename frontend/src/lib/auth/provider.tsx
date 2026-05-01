@@ -1,19 +1,8 @@
-import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiRequest, ApiError } from "../api/client";
 import type { AuthMeResponse, LoginRequest, UserBrief } from "../api/types";
-
-export type AuthStatus = "loading" | "authenticated" | "anonymous";
-
-export type AuthContextValue = {
-  user: UserBrief | null;
-  status: AuthStatus;
-  login: (req: LoginRequest) => Promise<UserBrief>;
-  logout: () => Promise<void>;
-  refresh: () => Promise<void>;
-};
-
-export const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext, type AuthContextValue, type AuthStatus } from "./context";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserBrief | null>(null);

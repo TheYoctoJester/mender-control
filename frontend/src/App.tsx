@@ -10,7 +10,7 @@ import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
-import { useBrandedTitle } from "./lib/ui/Branding";
+import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
 import type { UserRole } from "./lib/api/types";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {

@@ -1,6 +1,6 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-01 (slice 5.5 complete).
+**Last updated:** 2026-05-01 (slice 6 complete).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -20,9 +20,11 @@ webhook receiver + `device_event` worker + secret rotation endpoint and
 UI), slice 5 (`ownerships` table + `internal/domain/ownership` package
 + `POST/DELETE /ownerships` admin endpoints + `GET /me/devices`
 end-user endpoint + `has_owner` filter on admin device list), and
-**slice 5.5 (`EndUserShell` + `MyDevicesPage` + role-aware routing +
-"View as end user" admin affordance)** are done, all GPG-signed, all
-CI-green.
+slice 5.5 (`EndUserShell` + `MyDevicesPage` + role-aware routing +
+"View as end user" admin affordance), and **slice 6 (`catalog_entries`
+table + admin CRUD + `/me/catalog` end-user endpoint + admin Catalog
+SPA page + end-user Releases SPA page)** are done, all GPG-signed,
+all CI-green.
 
 The customer admin can, **in a browser at `http://<host>:8080`**:
 1. Sign in, see "Mender Control" app shell, sign out.
@@ -51,10 +53,11 @@ unmatched non-API path; `/assets/*` carries the immutable cache
 header; missing assets 404 (no SPA-shell fallback for asset URLs to
 avoid masking stale-bundle issues).
 
-The next slice is **6 — Catalog (release curation)**. After that
-slice 7 (deployments) ships, then the originally-numbered slice 9
-extends the end-user shell with catalog browse, deployment wizard,
-and per-device detail pages.
+The next slice is **7 — Deployments**. The end-user shell already
+has the Devices and Releases views (slice 5.5 + slice 6); slice 7
+adds the deploy action and per-deployment status polling. After
+that, only PAT rotation (slice 8) and the Helm chart (slice 10)
+remain.
 
 Other future slices: deployments (7), PAT rotation (8), Helm
 chart (10).
@@ -277,8 +280,8 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 4.4 | Webhook receiver (`POST /api/v1/webhooks/mender`) for event-driven sync | ✅ done |
 | 5 | Ownership entity + `POST/DELETE /ownerships` + `GET /me/devices` (backend) | ✅ done |
 | 5.5 | End-user SPA shell at `/me/devices` + role-aware routing + admin "View as end user" | ✅ done |
-| **6** | **Catalog (release curation)** | **next** |
-| 7 | Deployments — chunking + status polling + abort | future |
+| 6 | Catalog (release curation) — backend + admin SPA + end-user Releases page | ✅ done |
+| **7** | **Deployments — chunking + status polling + abort** | **next** |
 | 8 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | future |
 | 9 | Frontend end-user shell + ownership/catalog/deployment UI | future |
 | 10 | Helm chart | future |
@@ -389,47 +392,62 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 6 — Catalog (curated releases)
+### Slice 7 — Deployments (chunking + status polling + abort)
 
-Goal: introduce a catalog table the customer admin maintains, mapping
-"things end users can deploy" to underlying Mender releases. End users
-see only catalog entries that are visible AND have a `device_types`
-overlap with one of the devices they own; admins see all entries.
+Goal: end users (and admins) can deploy a catalog release to a chosen
+subset of owned devices. The deployment is chunked at the
+configured chunk size (default 5000 devices/chunk per
+`03-mender-server-integration.md` §5), polled by a worker job for
+status updates, and abortable from the admin UI.
 
-Outline (verify against `04-domain-model.md` §5,
-`06-database-schema.md` §4.6, and `03-mender-server-integration.md`
-before locking in):
+This is the largest single slice in the v1 plan. The high-level
+shape:
 
-1. Apply the `catalog_entries` migration straight from
-   `06-database-schema.md` §4.6. No deviations expected.
-2. `internal/domain/catalog/` — entity, repository interface, fake.
+1. Migration: `deployments` and `mender_deployments` tables per
+   `06-database-schema.md` §4.7–§4.8.
+2. `internal/domain/deployment/` — entity, repository interface,
+   fakes.
 3. Postgres impl + sqlc queries.
-4. Endpoints:
-   - `GET /api/v1/catalog` (admin): list everything.
-   - `GET /api/v1/me/catalog` (end user): visible entries whose
-     device_types overlap one of the caller's owned devices.
-   - `POST /api/v1/catalog`, `PATCH /api/v1/catalog/{id}`,
-     `DELETE /api/v1/catalog/{id}` (admin).
-5. Resolve catalog entries against Mender Server's `releases`
-   endpoint at write time (verify the artifact_name exists). This is
-   another bootstrap-style probe and goes through `mender.LiveProber`-
-   adjacent code, not the worker.
-6. Audit codes: `catalog.create`, `catalog.update`, `catalog.delete`.
-7. Tests: postgres-backed integration; visibility filtering; the
-   device_types overlap query.
+4. Mender client: `POST /deployments/deployments` per
+   `03-mender-server-integration.md` §5. Parse the deployment ID
+   from the `Location` header, NOT the body. Per-deployment
+   status fetch.
+5. River jobs: `deployment_chunk_create`, `deployment_status_poll`
+   (adaptive interval per `03` §6), `deployment_abort_one`.
+6. API endpoints:
+   - `POST /api/v1/deployments` (any auth): create — body has
+     `catalog_entry_id` + `device_ids`. End users restricted to
+     their own devices; admins can target any.
+   - `GET /api/v1/deployments` (admin) and
+     `GET /api/v1/me/deployments` (end user, scoped to deployments
+     they initiated).
+   - `GET /api/v1/deployments/{id}` (auth-aware: end users see
+     only their own).
+   - `POST /api/v1/deployments/{id}/abort`.
+7. Audit codes: `deployment.create`, `deployment.abort`.
+8. SPA: end-user "Deploy" wizard from `/me/catalog/{id}` flowing
+   into a `/me/deployments` progress page; admin equivalents.
+9. Tests: chunking math, polling-cadence transitions, abort
+   semantics; postgres-backed integration; live e2e against the
+   Hosted Mender tenant.
 
-After slice 6, slice 7 (deployments) is the last backend prerequisite
-for the rest of the end-user SPA. The end-user shell scaffold is
-already in place (slice 5.5); slice 6 just adds an `/me/catalog`
-page next to the existing `/me/devices` page.
+After slice 7, slices 8 (PAT rotation) and 10 (Helm) are all
+that's left of v1. The originally-numbered slice 9 (full end-user
+SPA buildout) is mostly absorbed into 5.5 + 6 + 7 — only an
+end-user audit-trail page (`GET /me/audit`) and per-device
+detail-page polish remain from its scope.
 
 ### How to start the next session productively
 
 1. Read this file end-to-end.
 2. `git log --oneline | head -20` — confirm where the tree is.
 3. `make ci` — Go + frontend lint, typecheck, unit tests, integration.
-4. Read `docs/planning/04-domain-model.md` §5 (catalog) and
-   `06-database-schema.md` §4.6 (`catalog_entries`) for slice 6.
+4. Read `docs/planning/04-domain-model.md` §6 (deployment) and
+   `06-database-schema.md` §4.7-§4.8 (deployments and
+   mender_deployments) for slice 7. Pay particular attention to
+   `03-mender-server-integration.md` §5 (chunking) and §6
+   (polling) — the most consequential design decisions in the
+   integration layer.
 5. Bring the LAN setup up: `make dev-up`, `bin/admin user create-admin`
    (volume preserved by `make dev-down`; use `make dev-nuke` to wipe), `bin/api`, optionally
    `bin/worker`, then load `http://<host>:8080` in a browser.

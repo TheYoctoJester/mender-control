@@ -166,14 +166,34 @@ export type DeviceListItem = {
   last_seen_at?: string | null;
   last_inventory_sync?: string | null;
   inventory_attrs?: Record<string, unknown>;
+  active_owner_id?: string | null;
 };
 
 export type ListDevicesParams = {
   status?: DeviceStatus;
   device_type?: string;
   q?: string;
+  has_owner?: boolean;
   page_size?: number;
   cursor?: string;
   sort_by?: "created_at" | "last_seen_at" | "name";
   sort_dir?: "asc" | "desc";
+};
+
+export type AssignOwnershipRequest = {
+  device_id: string;
+  owner_id: string;
+  notes?: string;
+  reassign?: boolean;
+};
+
+export type OwnershipResponse = {
+  id: string;
+  device_id: string;
+  owner_id: string;
+  assigned_at: string;
+  assigned_by: string;
+  unassigned_at: string | null;
+  unassigned_by: string | null;
+  notes: string;
 };

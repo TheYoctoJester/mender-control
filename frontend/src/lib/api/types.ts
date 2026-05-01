@@ -341,3 +341,26 @@ export type ListDeploymentsParams = {
   sort_by?: "created_at";
   sort_dir?: "asc" | "desc";
 };
+
+// --- Mender releases (slice 7.5) -----------------------------------------
+
+export type MenderReleaseItem = {
+  name: string;
+  device_types: string[];
+  artifact_count: number;
+  modified_at: string | null;
+  last_synced_at: string;
+};
+
+export type ListMenderReleasesParams = {
+  q?: string;
+  page_size?: number;
+};
+
+export type ListMenderReleasesResponse = {
+  items: MenderReleaseItem[];
+};
+
+export type SyncMenderReleasesResponse = {
+  enqueued: boolean;
+};

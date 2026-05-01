@@ -25,6 +25,7 @@ describe("isAccessible", () => {
     expect(isAccessible("/catalog", "customer_admin")).toBe(true);
     expect(isAccessible("/deployments", "customer_admin")).toBe(true);
     expect(isAccessible("/deployments/abc", "customer_admin")).toBe(true);
+    expect(isAccessible("/system/mender/releases", "customer_admin")).toBe(true);
   });
 
   it("end_user can visit /me/deployments but not /deployments", () => {

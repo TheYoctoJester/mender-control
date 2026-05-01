@@ -27,6 +27,7 @@ const nav = [
   { to: "/audit", label: "Audit log" },
   { to: "/system", label: "System config" },
   { to: "/system/mender", label: "Mender bootstrap" },
+  { to: "/system/mender/releases", label: "Mender releases" },
 ];
 
 export function AppShell() {

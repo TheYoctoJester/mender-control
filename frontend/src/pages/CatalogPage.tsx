@@ -8,6 +8,7 @@ import {
   useListCatalog,
   useUpdateCatalog,
 } from "../lib/queries/catalog";
+import { useListMenderReleases } from "../lib/queries/menderReleases";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
@@ -262,6 +263,7 @@ function CatalogRow({
 
 function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const create = useCreateCatalog();
+  const releases = useListMenderReleases({ page_size: 500 });
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
@@ -284,6 +286,17 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // When the user picks a release from the datalist, autofill
+  // device_types_csv (if currently empty). This saves a copy-paste
+  // step on the common path; manual edits are still allowed.
+  function onReleaseChange(name: string) {
+    form.setValue("mender_release_name", name);
+    const match = releases.data?.items.find((r) => r.name === name);
+    if (match && !form.getValues("device_types_csv")) {
+      form.setValue("device_types_csv", match.device_types.join(", "));
+    }
+  }
 
   async function onSubmit(values: CreateValues) {
     setServerError(null);
@@ -326,12 +339,32 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <Input id="cc-name" {...form.register("name")} />
         </Field>
         <Field
-          label="Mender release name"
+          label="Mender release"
           htmlFor="cc-rel"
-          hint="Must match a release in your Mender Server (e.g. widgetos-3.2.1)."
+          hint={
+            releases.isLoading
+              ? "Loading release list…"
+              : releases.data?.items.length
+                ? `Pick from the synced cache (${releases.data.items.length} releases). Hit "Sync now" on the Mender releases page if a recently-minted release is missing.`
+                : "No releases in the cache yet. Open the Mender releases page and click \"Sync now\" first."
+          }
           error={form.formState.errors.mender_release_name?.message}
         >
-          <Input id="cc-rel" {...form.register("mender_release_name")} />
+          <Input
+            id="cc-rel"
+            list="cc-rel-options"
+            {...form.register("mender_release_name", {
+              onChange: (e) => onReleaseChange(e.target.value),
+            })}
+            placeholder="widgetos-3.2.1"
+          />
+          <datalist id="cc-rel-options">
+            {(releases.data?.items ?? []).map((r) => (
+              <option key={r.name} value={r.name}>
+                {r.device_types.length ? r.device_types.join(", ") : "(no device types)"}
+              </option>
+            ))}
+          </datalist>
         </Field>
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Channel" htmlFor="cc-chan">

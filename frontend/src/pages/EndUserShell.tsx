@@ -1,14 +1,28 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
 import { BrandLogo } from "../lib/ui/Branding";
-import { Button } from "../lib/ui/Button";
 import { ImpersonationBanner } from "../lib/ui/ImpersonationBanner";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuTrigger,
+} from "../lib/ui/Menu";
 import { cn } from "../lib/ui/cn";
 
-const nav = [
-  { to: "/me/devices", label: "Devices" },
-  { to: "/me/catalog", label: "Releases" },
-  { to: "/me/deployments", label: "Deployments" },
+// End-user nav. Three items, left as one section so the chrome
+// matches the admin sidebar's section/list/dropdown structure.
+const sections = [
+  {
+    label: "Yours",
+    items: [
+      { to: "/me/devices", label: "Devices" },
+      { to: "/me/catalog", label: "Releases" },
+      { to: "/me/deployments", label: "Deployments" },
+    ],
+  },
 ];
 
 export function EndUserShell() {
@@ -24,18 +38,60 @@ export function EndUserShell() {
   return (
     <div className="flex min-h-screen flex-col">
       <ImpersonationBanner />
-      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-6">
+      <div className="flex flex-1">
+        {/* Desktop sidebar — same shape as the admin shell. */}
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
             <BrandLogo />
-            <nav className="flex items-center gap-1">
-              {nav.map((item) => (
+          </div>
+          <nav className="flex-1 overflow-y-auto px-3 py-4">
+            {sections.map((section) => (
+              <div key={section.label} className="mb-4">
+                <div className="px-2 pb-1 text-[0.65rem] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {section.label}
+                </div>
+                <ul className="flex flex-col gap-0.5">
+                  {section.items.map((item) => (
+                    <li key={item.to}>
+                      <SidebarLink to={item.to}>{item.label}</SidebarLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+          <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+            <UserMenu
+              email={user?.email}
+              isAdminPreview={isAdminPreview}
+              onBackToAdmin={() => navigate("/devices")}
+              onLogout={() => void onLogout()}
+            />
+          </div>
+        </aside>
+
+        {/* Main column. Mobile gets a top bar with brand + dropdown
+            above a flat wrapping nav strip — same fallback as the
+            admin shell's md- breakpoint. */}
+        <div className="flex flex-1 flex-col">
+          <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
+            <BrandLogo />
+            <UserMenu
+              email={user?.email}
+              isAdminPreview={isAdminPreview}
+              onBackToAdmin={() => navigate("/devices")}
+              onLogout={() => void onLogout()}
+            />
+          </header>
+          <nav className="flex flex-wrap gap-1 border-b border-slate-200 bg-white px-4 py-2 md:hidden dark:border-slate-800 dark:bg-slate-900">
+            {sections.flatMap((s) =>
+              s.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   className={({ isActive }) =>
                     cn(
-                      "rounded-md px-3 py-1.5 text-sm",
+                      "rounded-md px-2 py-1 text-xs",
                       isActive
                         ? "bg-brand text-brand-fg"
                         : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
@@ -44,34 +100,79 @@ export function EndUserShell() {
                 >
                   {item.label}
                 </NavLink>
-              ))}
-            </nav>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-slate-500 sm:inline dark:text-slate-400">
-              {user?.email}
-            </span>
-            {isAdminPreview ? (
-              <Button variant="secondary" size="sm" onClick={() => navigate("/devices")}>
-                Back to admin
-              </Button>
-            ) : null}
-            <Button variant="secondary" size="sm" onClick={onLogout}>
-              Sign out
-            </Button>
-          </div>
+              )),
+            )}
+          </nav>
+          {isAdminPreview ? (
+            <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              You're viewing the end-user portal as an admin. The data shown is scoped to{" "}
+              <em>your</em> subscriptions and ownerships. To preview a specific end user,
+              use <strong>Impersonate user</strong> from the admin header dropdown.
+            </div>
+          ) : null}
+          <main className="mx-auto w-full max-w-6xl flex-1 p-4">
+            <Outlet />
+          </main>
         </div>
-      </header>
-      {isAdminPreview ? (
-        <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          You're viewing the end-user portal as an admin. The data shown is scoped to{" "}
-          <em>your</em> ownerships. To preview a specific end user, use{" "}
-          <strong>Impersonate user</strong> from the header dropdown.
-        </div>
-      ) : null}
-      <main className="mx-auto w-full max-w-6xl flex-1 p-4">
-        <Outlet />
-      </main>
+      </div>
     </div>
+  );
+}
+
+function SidebarLink({ to, children }: { to: string; children: React.ReactNode }) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        cn(
+          "block rounded-md px-3 py-2 text-sm",
+          isActive
+            ? "bg-brand text-brand-fg"
+            : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
+        )
+      }
+    >
+      {children}
+    </NavLink>
+  );
+}
+
+function UserMenu({
+  email,
+  isAdminPreview,
+  onBackToAdmin,
+  onLogout,
+}: {
+  email: string | undefined;
+  isAdminPreview: boolean;
+  onBackToAdmin: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-1 rounded-md px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <span className="truncate">{email}</span>
+          <span aria-hidden className="shrink-0 text-slate-400">
+            ▾
+          </span>
+        </button>
+      </MenuTrigger>
+      <MenuContent>
+        <MenuLabel>Signed in</MenuLabel>
+        {isAdminPreview ? (
+          <>
+            <MenuItem onSelect={onBackToAdmin}>Back to admin</MenuItem>
+            <MenuSeparator />
+          </>
+        ) : null}
+        <MenuItem destructive onSelect={onLogout}>
+          Sign out
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }

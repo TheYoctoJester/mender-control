@@ -61,7 +61,15 @@ Mender Server, polls per-chunk status with the §6.2 adaptive
 interval, and rolls per-chunk stats up to the parent. Abort fans
 out per-chunk through a background job.
 
-The next slice is **8 — PAT rotation**: automatic 60–30 day
+Slice 7.5 (Mender releases cache + browse page + strict catalog
+validation) and slice 8 (catalogs as named collections of
+releases) shipped on 2026-05-01. The flat slice-6 "catalog
+entries" model split into Releases (per-Mender-release wrappers
+with display metadata) and Catalogs (named admin-curated
+collections). End users now see only releases reachable through a
+catalog they're explicitly subscribed to.
+
+The next slice is **9 — PAT rotation**: automatic 60–30 day
 rotation, manual recovery for plan-change-induced revocation, and
 a visible PAT-health surface (`00-research-findings.md` §2.1,
 `03-mender-server-integration.md` §3). After that, only the Helm
@@ -287,8 +295,9 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 5.5 | End-user SPA shell at `/me/devices` + role-aware routing + admin "View as end user" | ✅ done |
 | 6 | Catalog (release curation) — backend + admin SPA + end-user Releases page | ✅ done |
 | 7 | Deployments — chunking + status polling + abort (backend + admin/end-user UI) | ✅ done |
-| **8** | **PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`)** | **next** |
-| 9 | Frontend end-user shell + ownership/catalog/deployment UI | future |
+| 7.5 | Mender releases cache + browse page + catalog picker validation | ✅ done |
+| 8 | Catalogs as named collections of releases (catalogs / memberships / subscribers) | ✅ done |
+| **9** | **PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`)** | **next** |
 | 10 | Helm chart | future |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
@@ -306,6 +315,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 - `09-conventions.md` §11.1 — Dockerfile bumped to `golang:1.25` (transitive dep `go 1.25.0`).
 - `09-conventions.md` §1.1 — handlers fold into `internal/api/` instead of a `handlers/` subpackage.
 - `04-domain-model.md` §7.2 — audit action vocabulary gained `user.login` / `user.login_failed` / `user.logout`.
+- `04-domain-model.md` §5 (revised 2026-05-01) — split CatalogEntry into Release + Catalog + Membership + Subscription; per-user assignment, per-release metadata, channel field dropped (catalog membership replaces it).
 
 The slice-4.2 commit message also documents a *non-doc* deviation: the
 device-sync uses only `/api/management/v1/inventory/devices` instead of
@@ -397,7 +407,14 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 8 — PAT rotation flow
+### Slice 9 — PAT rotation flow
+
+> The original slice-8-numbered "PAT rotation" got pre-empted by
+> slice 8 "Catalogs" (which the user prioritised after the catalog
+> redesign came up). The slice numbering keeps growing in order; the
+> rotation work resumes here as slice 9.
+
+
 
 Goal: keep the Mender Server PAT alive without operator
 intervention. The product requires Enterprise; an Enterprise PAT
@@ -433,11 +450,11 @@ The high-level shape:
    `internal/store/postgres`, e2e dry-run against Hosted Mender
    under `MENDER_TEST_*`.
 
-After slice 8, only the Helm chart (slice 10) remains. The
+After slice 9, only the Helm chart (slice 10) remains. The
 originally-numbered slice 9 (full end-user SPA buildout) is
-already absorbed into 5.5 + 6 + 7 — only an end-user audit-trail
-page (`GET /me/audit`) and per-device detail-page polish remain
-from its scope.
+already absorbed into 5.5 + 6 + 7 + 8 — only an end-user
+audit-trail page (`GET /me/audit`) and per-device detail-page
+polish remain from its scope.
 
 ### How to start the next session productively
 

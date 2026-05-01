@@ -396,9 +396,11 @@ The v1 `BuiltinSource` reports `Authoritative: true`, the rest false. A future `
 
 The service layer adapts to capabilities: if the source is non-authoritative, the customer-admin UI shows ownership as read-only; if it's eventually-consistent, writes warn that it may take a moment to propagate.
 
-## 5. CatalogEntry
+## 5. Catalog (revised on 2026-05-01)
 
-A curated, end-user-visible release. References one or more Mender Server artifacts (since one Mender release can contain multiple artifacts compatible with different device types).
+> **Revised on 2026-05-01:** Slice 8 split this section's original "CatalogEntry as a flat list" model into a two-level structure: **Release** (the per-Mender-release row carrying display metadata) and **Catalog** (a named admin-curated container that holds releases). End users see only catalogs they're explicitly subscribed to (decision (a) from the slice-8 design call); the per-release `channel`/`visible`/`published_at` fields are gone, replaced by per-catalog `visible` plus catalog membership. The original CatalogEntry section is preserved below the historical-notes line at the bottom of this doc; everything between the revised heading and that line describes the slice-8 shape. The schema lives at `06-database-schema.md` §4.6 (revised in tandem); the API is documented in `05-api-spec.md` §catalogs.
+
+A **Catalog** is a named, admin-curated collection of **Releases**. Each Release wraps one Mender Server release with admin display metadata. End users see releases reachable through any catalog they're subscribed to, layered on top of device-type compatibility against their owned devices. The Mender release name is the cross-cutting key — uniqueness on the Release row, scope check at the deployment-create handler, validated against the worker-owned mender_releases cache (slice 7.5).
 
 ### 5.1 Type
 

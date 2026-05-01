@@ -1,0 +1,128 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
+	"github.com/TheYoctoJester/mender-control/internal/mender"
+)
+
+// Deps is the set of collaborators cmd/worker assembles before constructing
+// the River client. Each repository implementation is the same Postgres-
+// backed type used by the API server; the worker imports interfaces from
+// internal/domain to avoid a hard coupling.
+type Deps struct {
+	Pool      *pgxpool.Pool
+	SysConfig sysconfig.Repository
+	PATs      mender.PATSecretStore
+	Devices   device.Repository
+
+	UserAgent    string
+	PerPage      int
+	SyncInterval time.Duration
+
+	// MaxWorkers caps concurrent jobs in the default queue. v1 has a single
+	// recurring job so 1 is enough; we pick a small headroom for ad-hoc
+	// enqueues introduced in later slices.
+	MaxWorkers int
+
+	// NewMenderClient is an optional override for tests. Production passes
+	// nil and the worker uses mender.NewClient with retryablehttp defaults.
+	NewMenderClient MenderClientFactory
+
+	// RunOnStart causes a device_sync to fire immediately on worker startup
+	// in addition to the recurring schedule. Defaults to true so a fresh
+	// deployment populates the cache without waiting one full interval.
+	RunOnStart *bool
+
+	Logger *slog.Logger
+}
+
+// Setup constructs (but does not start) a River client wired with the
+// workers and periodic schedules slice 4.3 needs. The caller invokes
+// Start/Stop and observes the lifecycle.
+func Setup(d Deps) (*river.Client[pgx.Tx], error) {
+	if d.Pool == nil {
+		return nil, errors.New("worker.Setup: Pool is required")
+	}
+	if d.SysConfig == nil || d.PATs == nil || d.Devices == nil {
+		return nil, errors.New("worker.Setup: SysConfig, PATs, Devices are required")
+	}
+	if d.SyncInterval <= 0 {
+		return nil, errors.New("worker.Setup: SyncInterval must be positive")
+	}
+	logger := d.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	maxWorkers := d.MaxWorkers
+	if maxWorkers <= 0 {
+		maxWorkers = 5
+	}
+	runOnStart := true
+	if d.RunOnStart != nil {
+		runOnStart = *d.RunOnStart
+	}
+
+	workers := river.NewWorkers()
+	if err := river.AddWorkerSafely(workers, &DeviceSyncWorker{
+		SysConfig: d.SysConfig,
+		PATs:      d.PATs,
+		Devices:   d.Devices,
+		UserAgent: d.UserAgent,
+		PerPage:   d.PerPage,
+		NewClient: d.NewMenderClient,
+		Logger:    logger,
+	}); err != nil {
+		return nil, fmt.Errorf("registering DeviceSyncWorker: %w", err)
+	}
+
+	cfg := &river.Config{
+		Logger: logger,
+		Queues: map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: maxWorkers},
+		},
+		Workers: workers,
+		PeriodicJobs: []*river.PeriodicJob{
+			river.NewPeriodicJob(
+				river.PeriodicInterval(d.SyncInterval),
+				func() (river.JobArgs, *river.InsertOpts) {
+					return DeviceSyncArgs{}, nil
+				},
+				&river.PeriodicJobOpts{RunOnStart: runOnStart},
+			),
+		},
+	}
+
+	c, err := river.NewClient(riverpgxv5.New(d.Pool), cfg)
+	if err != nil {
+		return nil, fmt.Errorf("constructing river client: %w", err)
+	}
+	return c, nil
+}
+
+// Run blocks until ctx is cancelled, then triggers a graceful River stop
+// with the supplied shutdown timeout. Returns the error from Start, Stop,
+// or context cancellation as appropriate.
+func Run(ctx context.Context, c *river.Client[pgx.Tx], shutdownTimeout time.Duration) error {
+	if err := c.Start(ctx); err != nil {
+		return fmt.Errorf("river start: %w", err)
+	}
+	<-ctx.Done()
+	stopCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := c.Stop(stopCtx); err != nil {
+		return fmt.Errorf("river stop: %w", err)
+	}
+	return nil
+}

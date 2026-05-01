@@ -67,6 +67,11 @@ func run(configFile string) error {
 	}
 	defer pool.Close()
 
+	if rmErr := postgres.MigrateRiver(rootCtx, pool); rmErr != nil {
+		return fmt.Errorf("applying river migrations: %w", rmErr)
+	}
+	logger.InfoContext(rootCtx, "river migrations up to date")
+
 	masterKey, err := crypto.LoadKey(cfg.Auth.MasterKeyB64)
 	if err != nil {
 		return fmt.Errorf("loading master key: %w", err)

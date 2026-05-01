@@ -1,6 +1,6 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-01 (commit `b0f16a4`).
+**Last updated:** 2026-05-01 (slice 4.3 complete).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -9,10 +9,11 @@ planning set is the source of truth for what gets built.
 
 ## TL;DR — where we are
 
-Slice 1 (auth + users + sessions), slice 2 (audit log), slice 3
-(crypto + system_config + Mender HTTP client + bootstrap probe + PAT
-persist + system config read/write), and slice 4.1–4.2 (device cache
-+ Mender device-list + `SyncDevices` function) are all done, all
+Slice 1 (auth + users + sessions), slice 2 (audit log), slice 3 (crypto
++ system_config + Mender HTTP client + bootstrap probe + PAT persist +
+system config read/write), slice 4.1–4.2 (device cache + Mender
+device-list + `SyncDevices` function), and **slice 4.3 (River queue +
+real worker binary + recurring `device_sync` job)** are done, all
 GPG-signed, all CI-green.
 
 The customer admin can:
@@ -21,17 +22,24 @@ The customer admin can:
 3. Probe a Mender Server URL+PAT before committing it.
 4. Persist a verified PAT (encrypted at rest) and update branding /
    operational settings.
-5. List cached devices (the cache is empty until the worker arrives).
+5. List cached devices, populated automatically by the worker on the
+   configured `device_sync_interval_seconds` cadence.
 
-What does **not** work end-to-end yet: the worker binary still exits
-non-zero. `mender.SyncDevices` is callable from code and tests, but
-nothing schedules it. **Slice 4.3** is the worker subsystem (River queue
-+ recurring `device_sync` job). When that lands, the cache populates
-from Mender automatically.
+`bin/api` and `bin/worker` are both real processes now: the API runs
+MC and River migrations on startup; the worker registers a recurring
+`device_sync` job, fires once on start, then every interval. Auth-
+category errors from Mender flip `system_config.mender_pat_state` to
+`invalid` so the admin is notified.
 
-Other future slices: ownership, catalog, deployments, webhook
-receiver, PAT rotation. None blocking the LAN-test loop documented
-here.
+The next slice is **4.5 — frontend admin shell** (per
+`(internal planning notes)`). The
+SPA now sits ahead of slices 4.4–8 because `01-overview.md` makes the
+React SPA part of v1, not a deferred concern. Slice 9 has been
+re-scoped to "frontend end-user shell + ownership/catalog/deployment
+UI" since most v1 admin flows are already backed by working endpoints.
+
+Other future slices: webhook receiver (4.4), ownership (5), catalog
+(6), deployments (7), PAT rotation (8), Helm chart (10).
 
 ---
 
@@ -84,7 +92,8 @@ recording (slice 3.3+).
 make build            # produces bin/api, bin/worker, bin/admin
 ```
 
-`bin/worker` currently exits non-zero — it's a stub until slice 4.3.
+`bin/worker` is a real process as of slice 4.3 — see *Running the
+worker* below.
 
 ### 4. Apply migrations and create the first customer admin
 
@@ -172,25 +181,39 @@ curl -sS -b "$JAR" -X PATCH http://$LAN/api/v1/system/config \
 # Audit trail of everything you just did
 curl -sS -b "$JAR" http://$LAN/api/v1/audit
 
-# Devices cache (empty until slice 4.3 schedules sync)
+# Devices cache (populated by the worker on the configured cadence)
 curl -sS -b "$JAR" http://$LAN/api/v1/devices
 
 # Logout
 curl -sS -b "$JAR" -X POST http://$LAN/api/v1/auth/logout -H "X-CSRF-Token: $CSRF"
 ```
 
-### 7. (Optional) Manually trigger a device sync from a Go REPL
+### 7. Running the worker
 
-Until slice 4.3 wires this into the worker, you can pull devices from
-Mender into the cache by hand:
+In a second terminal, with the same env exported:
 
 ```sh
-# In the repo root, with .env.local sourced:
-go run ./scripts/sync-devices    # NOT YET WRITTEN — see slice 4.3 entry below
+set -a; source .env.local; set +a
+export MENDER_CONTROL_DATABASE_URL=postgres://mender_control:dev@localhost:5432/mender_control?sslmode=disable
+export MENDER_CONTROL_ENV=development
+
+bin/worker
 ```
 
-A scripted manual-sync entry point is a low-value standalone — just
-write the next slice (4.3) instead.
+The worker reads `system_config.device_sync_interval_seconds` (default
+900s = 15min), schedules a recurring `device_sync` River job, and runs
+one immediately on startup. Logs include `device sync complete
+devices_fetched=N devices_upserted=N pages=N` per run.
+
+Auth-category errors from Mender (revoked/expired PAT) flip
+`mender_pat_state` to `invalid` and stop further sync attempts until
+the operator runs `PUT /system/mender/pat` again. The unit tests in
+`internal/worker/device_sync_test.go` pin this behaviour.
+
+The worker re-reads `device_sync_interval_seconds` only at startup —
+changing the interval via `PATCH /system/config` requires a worker
+restart for the new cadence to take effect. Documented limitation;
+revisit if it becomes a problem.
 
 ---
 
@@ -231,14 +254,25 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 3.4c | `GET / PATCH /system/config` | ✅ done |
 | 4.1 | `devices` cache table + domain + Postgres repo + admin list endpoint | ✅ done |
 | 4.2 | Mender inventory device-list endpoint + `SyncDevices` function + VCR | ✅ done |
-| **4.3** | **River queue + worker binary actually running jobs + `device_sync` recurring job** | **next** |
+| 4.3 | River queue + worker binary running jobs + `device_sync` recurring job | ✅ done |
+| **4.5** | **Frontend admin shell + SPA static serving + `07-ux-flows` admin section** | **next** |
 | 4.4 | Webhook receiver (`POST /api/v1/webhooks/mender`) for event-driven sync | future |
-| 5 | Ownership entity + `POST /ownerships` + end-user device view | future |
+| 5 | Ownership entity + `POST /ownerships` + end-user device view (backend) | future |
 | 6 | Catalog (release curation) | future |
 | 7 | Deployments — chunking + status polling + abort | future |
 | 8 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | future |
-| 9 | SPA frontend | future |
+| 9 | Frontend end-user shell + ownership/catalog/deployment UI | future |
 | 10 | Helm chart | future |
+
+> **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
+> slice **4.5** delivers the admin-side SPA on top of the already-shipped
+> backend (auth, users, audit, system config, Mender bootstrap, devices
+> read). The original slice 9 is re-scoped to the end-user shell plus the
+> UIs for ownership/catalog/deployments, which depend on slices 5-8.
+> Rationale: `01-overview.md` makes the SPA part of v1 product framing,
+> not a deferred concern; deferring everything to a single slice 9 was
+> a sequencing oversight. See plan
+> `(internal planning notes)`.
 
 **Doc revisions** added inline (per `01-overview.md` §6.3):
 
@@ -292,7 +326,10 @@ UI; drop the new value into `.env.local` and re-record fixtures.
 - Container name: `mc-dev-postgres`
 - Port: `5432`
 - DB / user / password: `mender_control` / `mender_control` / `dev`
-- Volume: `mc-dev-pgdata` (survives `docker compose down`; nuked by `make dev-down -v`)
+- Volume: `mc-dev-pgdata` — **`make dev-down` currently passes `-v`, so
+  it nukes the volume.** The `docker compose -f deploy/docker/dev-compose.yml down`
+  form (without `-v`) preserves it. Fix-up TODO: split the Makefile
+  target into `dev-down` (no -v) and `dev-nuke` (-v).
 
 ### VCR cassettes
 
@@ -333,51 +370,53 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 4.3 — worker subsystem (River) running `device_sync`
+### Slice 4.5 — frontend admin shell
 
-Goal: `bin/worker` becomes a real process that runs `SyncDevices` on
-the configured `device_sync_interval_seconds` cadence. After that lands,
-`GET /api/v1/devices` shows your real Hosted Mender devices.
+Goal: a usable React+TS SPA covering every flow whose backend already
+exists — login, app shell with nav, user list/create, audit log,
+system config (branding + operational), Mender bootstrap (PAT
+test/persist), devices read. After it lands the customer admin can
+do everything backend-supported in a browser; the worker keeps the
+device cache fresh underneath.
 
-Concrete steps (pre-implementation sketch — verify against `02` §2 and
-`03` §4 before locking in):
+Detailed plan (locked):
+`(internal planning notes)`.
 
-1. Add `github.com/riverqueue/river` and the Postgres driver to go.mod.
-   River runs its own migrations under a `river` schema; the
-   `internal/store/postgres/migrate.go` wrapper needs to grow a second
-   call that runs them alongside ours, or `cmd/api` needs to invoke
-   them at startup.
-2. Create `internal/worker/jobs.go` with a `DeviceSyncArgs` job kind.
-   The handler gets the `system_config` row, decrypts the PAT via
-   `mender.PATSecretStore`, builds a `mender.Client`, and calls
-   `SyncDevices`. Auth-category errors (`mender.IsAuthCategory`)
-   transition `system_config.mender_pat_state` to `invalid`.
-3. `cmd/worker/main.go` stops being a stub: load config, open the
-   pool, register the River workers, schedule a recurring
-   `device_sync` job at `device_sync_interval_seconds` (with jitter),
-   start the River client, drain on SIGTERM.
-4. Tests: an integration test that exercises the full job against
-   Testcontainers Postgres and a stubbed `mender.Client` (or against
-   the existing `inventory_devices.yaml` cassette). Worker startup
-   smoke test in `cmd/worker/main_test.go`.
-5. End-to-end against the live tenant: configure the PAT via
-   `PUT /system/mender/pat`, start the worker, watch the cache
-   populate via `GET /api/v1/devices`.
+Headline points the implementer should not "improve away":
 
-The `02` §2.2 rule still applies: only the worker calls Mender Server
-for non-bootstrap operations. Slice 3.4a's `LiveProber` is the only
-slice-3 exception (the bootstrap probe must be synchronous in the API).
+1. Vite proxy for dev (`/api/*` → `localhost:8080`), **not** CORS.
+   `05-api-spec.md` §1 explicitly denies CORS in v1; the SPA is
+   same-origin in production and must be same-origin in development
+   too. No backend CORS middleware.
+2. SPA bundle is served by `bin/api` via `embed.FS` from a new
+   `internal/spa` package. Static assets at `/assets/*` with the
+   immutable cache header; history fallback for any unmatched
+   non-API path.
+3. Existing CSRF (`mc_csrf` cookie, `X-CSRF-Token` header) is already
+   SPA-friendly per `internal/auth/csrf.go`. Consume from the
+   frontend; do **not** add a second scheme.
+4. Tech stack from `02-architecture.md` §4 is locked: React 18, TS 5,
+   Vite 5, Tailwind, Radix primitives, TanStack Query for server
+   state, `useState`/`useReducer` only for local UI. No Redux, MobX,
+   Zustand.
+5. Draft `docs/planning/07-ux-flows.md` admin section alongside the
+   code (skeleton-level, not Figma).
+6. **No new backend endpoints needed for slice 4.5.** Every page maps
+   onto an already-implemented API. If something feels missing,
+   escalate before adding routes.
 
 ### How to start the next session productively
 
 1. Read this file end-to-end.
 2. `git log --oneline | head -20` — confirm where the tree is.
 3. `make ci` — confirm everything still passes (Go, Postgres, etc.).
-4. Read `docs/planning/02-architecture.md` §2.2 (worker subsystem) and
-   `docs/planning/03-mender-server-integration.md` §4 (polling) for the
-   slice 4.3 design.
-5. Run through *Quick start* §1–§5 above to confirm the LAN setup
-   still works, then start coding.
+4. Read the slice 4.5 plan at
+   `(internal planning notes)`.
+5. Read `docs/planning/02-architecture.md` §2.4 (SPA frontend) and
+   `docs/planning/05-api-spec.md` §12 (SPA serving + history fallback).
+6. Run through *Quick start* §1–§7 above to confirm the LAN setup
+   still works (Postgres + API + worker + curl walk-through), then
+   start scaffolding `frontend/`.
 
 If the master key in `.env.local` was lost between sessions, the
 encrypted PAT row in `mender_pat_secret` becomes unreadable. Recover

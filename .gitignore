@@ -26,6 +26,8 @@ CLAUDE.md
 .env
 .env.local
 *.local
+.master-key
+tmp-plan/
 
 # Editor / IDE
 .idea/

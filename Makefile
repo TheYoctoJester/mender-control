@@ -18,8 +18,23 @@ MIGRATIONS_DIR := migrations
 # prerequisite ensures transitive changes (e.g. migrations embedded into the
 # admin binary) reliably trigger a rebuild — file-based dependencies on
 # cmd/%/main.go alone would miss them.
-.PHONY: build FORCE
-build: $(addprefix $(BIN)/,$(BINARIES))
+.PHONY: build FORCE build-frontend sync-spa
+build: build-frontend $(addprefix $(BIN)/,$(BINARIES))
+
+# Build the SPA bundle and copy it into internal/spa/dist so //go:embed
+# picks it up at compile time. The two-step is unavoidable: go:embed
+# only sees files inside the package directory, and we don't want
+# frontend/dist on the Go module path.
+build-frontend: sync-spa
+
+sync-spa:
+	cd frontend && pnpm install --frozen-lockfile && pnpm build
+	rm -rf internal/spa/dist
+	mkdir -p internal/spa/dist
+	cp -R frontend/dist/. internal/spa/dist/
+	# Keep the dir tracked by git via .gitkeep even though contents are
+	# generated; .gitignore lets only .gitkeep through.
+	touch internal/spa/dist/.gitkeep
 
 $(BIN)/%: FORCE
 	@mkdir -p $(BIN)
@@ -29,14 +44,23 @@ FORCE:
 
 # ---- Test -------------------------------------------------------------------
 
-.PHONY: test test-int test-all
+.PHONY: test test-int test-all test-frontend lint-frontend typecheck-frontend
 test:
 	go test -race -shuffle=on -count=1 -tags=test ./...
 
 test-int:
 	go test -race -shuffle=on -count=1 -tags=integration ./...
 
-test-all: test test-int
+test-all: test test-int test-frontend
+
+test-frontend:
+	cd frontend && pnpm install --frozen-lockfile && pnpm test
+
+lint-frontend:
+	cd frontend && pnpm install --frozen-lockfile && pnpm lint
+
+typecheck-frontend:
+	cd frontend && pnpm install --frozen-lockfile && pnpm typecheck
 
 # ---- Lint / vet / fmt -------------------------------------------------------
 
@@ -90,7 +114,7 @@ dev-down:
 # ---- CI aggregate -----------------------------------------------------------
 
 .PHONY: ci
-ci: lint vet test test-int
+ci: lint vet test test-int lint-frontend typecheck-frontend test-frontend
 
 # ---- Container images -------------------------------------------------------
 

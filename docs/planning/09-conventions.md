@@ -574,18 +574,180 @@ Required jobs on `main` branch additionally:
 
 Performance, e2e, and image scanning run nightly, not per-PR.
 
-## 14. Conventions explicitly out of scope for this document
+## 14. Frontend conventions
 
-These will be added in future revisions of this document or in `08-observability.md` once a vertical slice has been implemented.
+> **Revised on 2026-05-01:** Slice 4.5 introduced the SPA admin shell. This section replaces the "Frontend conventions — deferred" placeholder that previously held this slot. The "Conventions explicitly out of scope for this document" section moved to §15; "The first vertical slice — recommended scope" moved to §16.
 
-- **Frontend conventions.** Component structure, state management patterns, styling conventions, testing patterns. Deferred to when SPA work begins.
+These conventions cover the React + TypeScript SPA at `frontend/`. The
+backend conventions in §1–§13 still apply to `internal/api`'s SPA-serving
+glue (`internal/spa`).
+
+### 14.1 Layout
+
+```
+frontend/
+├── package.json, pnpm-lock.yaml
+├── vite.config.ts                      # dev proxy /api/* → :8080; build → dist/
+├── tsconfig.json (+ .app.json, .node.json)
+├── tailwind.config.ts, postcss.config.js
+├── eslint.config.js, .prettierrc
+├── index.html
+└── src/
+    ├── main.tsx                        # bootstrap: QueryClient, BrowserRouter, AuthProvider
+    ├── App.tsx                         # route table + RequireAuth gate
+    ├── index.css                       # tailwind directives only
+    ├── vite-env.d.ts                   # ambient types
+    ├── lib/
+    │   ├── api/
+    │   │   ├── client.ts               # fetch wrapper, ApiError, CSRF replay
+    │   │   └── types.ts                # hand-maintained DTO mirrors
+    │   ├── auth/
+    │   │   ├── context.tsx             # AuthProvider, AuthContext
+    │   │   └── hooks.ts                # useAuth()
+    │   ├── queries/                    # one file per resource; TanStack hooks
+    │   └── ui/                         # primitives (Button, Card, Input, …)
+    └── pages/                          # one component per route
+```
+
+The frontend lives outside the Go module (`pkg/` and `internal/` are Go-only).
+The compiled bundle is copied into `internal/spa/dist/` by `make build-frontend`
+so `//go:embed` picks it up. `internal/spa/dist/*` is gitignored except for
+`.gitkeep`.
+
+### 14.2 Tech stack (locked from `02-architecture.md` §4)
+
+- React 18, TypeScript 5, Vite 5, pnpm.
+- Tailwind 3, `@radix-ui/react-*` primitives.
+- TanStack Query for server state. `useState`/`useReducer` only for local UI.
+- `react-router-dom` v6 (browser router, history mode).
+- `react-hook-form` + `zod` (via `@hookform/resolvers`) for forms.
+- Recharts (kept in dependencies for future dashboards; unused in slice 4.5).
+- Vitest + jsdom for tests.
+
+Explicitly **not** allowed without an architecture revision:
+Redux/MobX/Zustand, Next.js or any meta-framework, SSR, GraphQL, Web
+Components, jQuery.
+
+### 14.3 Same-origin model — no CORS
+
+Per `05-api-spec.md` §1, CORS is denied in v1. The SPA is same-origin in
+production (the API binary serves the bundle) and same-origin in
+development (the Vite dev server proxies `/api/*`, `/healthz`, `/readyz`
+to `localhost:8080` per `vite.config.ts`).
+
+Adding CORS middleware on the backend or `mode: "cors"` to fetch calls is
+a slice-9-equivalent change and requires escalation.
+
+### 14.4 Auth, sessions, CSRF
+
+- Session cookie `mc_session` is `HttpOnly`, `SameSite=Strict`, `Secure`
+  in production. The SPA never reads or writes it.
+- CSRF cookie `mc_csrf` is intentionally **not** HttpOnly. The SPA reads
+  it from `document.cookie` and echoes it as `X-CSRF-Token` on every
+  state-changing request. Implemented in `lib/api/client.ts` (`readCookie`
+  + `apiRequest`); no other code path constructs the header.
+- A 401 from any request other than `/auth/login` dispatches a
+  `mc:unauthorized` window event. `AuthProvider` listens and clears
+  cached user state; pages then re-route to `/login`.
+- `AuthProvider` runs `GET /auth/me` on mount and on focus-equivalent
+  events to keep client-side auth state coherent.
+
+### 14.5 Pages, routes, queries
+
+- One page component per route, in `src/pages/`. Route table lives in
+  `src/App.tsx`. The `RequireAuth` wrapper guards everything except
+  `/login`.
+- Server state lives in TanStack Query hooks under `src/lib/queries/`,
+  one file per resource. Hooks return the raw query result; pages
+  render their own loading / error / empty states. Mutations invalidate
+  the relevant query keys on success; pages do not call
+  `queryClient.invalidateQueries` directly.
+- Mirror the Go DTO types in `src/lib/api/types.ts` by hand. OpenAPI
+  codegen is on the roadmap but not wired up in slice 4.5 — keep the
+  type definitions narrow and domain-shaped, not "anything the API might
+  ever return".
+
+### 14.6 Forms
+
+- Forms use `react-hook-form` with `zodResolver` from `@hookform/resolvers`.
+- Schemas live in the same file as the page that uses them — slice 4.5
+  has no shared schemas yet. Promote to `lib/schemas/` only when two
+  pages need the same one.
+- Field components in `lib/ui/` (`Field`, `Input`, `Select`) accept a
+  `label`, `htmlFor`, optional `hint`, optional `error`. Errors come
+  from `formState.errors`. Use `noValidate` on the `<form>` so the
+  browser does not fight the schema validation.
+
+### 14.7 Styling
+
+- Tailwind utility classes inline; no CSS modules; no styled-components.
+- Use the `cn()` helper in `lib/ui/cn.ts` (clsx + tailwind-merge) when
+  combining classes conditionally.
+- Components follow the shape of `Button`, `Input`, `Card` — `forwardRef`
+  for native-element wrappers; named exports; class strings live in
+  small constant maps when there's a variant axis.
+
+### 14.8 Testing
+
+- Vitest with the jsdom environment. `src/test/setup.ts` imports
+  `@testing-library/jest-dom`. `pnpm test` runs the suite once;
+  `pnpm test:watch` for development.
+- Cover units of behavior, not snapshots. The slice 4.5 baseline is the
+  api-client test in `lib/api/client.test.ts` — exercises CSRF replay,
+  401 handling, the no-CSRF case for safe methods, and 204 returns.
+- DOM/component tests: render with `@testing-library/react`, assert via
+  `getByRole`/`getByLabel`; avoid testing implementation details.
+- Network in tests: prefer mocking `fetch` directly (as the api-client
+  test does) to keep tests fast and free of msw setup. Use msw for full
+  page integration tests when those arrive.
+
+### 14.9 Build pipeline
+
+- `pnpm build` runs `tsc -b` then `vite build`. Output lands in
+  `frontend/dist/`. Source maps on; the bundle is small enough that
+  shipping them avoids a "make build-frontend without sourcemaps then
+  with" foot-gun.
+- `make build-frontend` (Makefile target) installs deps with
+  `--frozen-lockfile`, builds, then syncs `frontend/dist/` →
+  `internal/spa/dist/`. `make build` depends on it, so `bin/api` always
+  embeds the latest bundle.
+- `make ci` runs `lint-frontend`, `typecheck-frontend`, `test-frontend`
+  in addition to the Go suites.
+
+### 14.10 Things deliberately not done in slice 4.5
+
+- No SSR, no static prerendering. The SPA is a single bundle.
+- No service worker / PWA shell.
+- No i18n. Strings are inline English; promote to a translation file
+  only when there's a second locale in scope.
+- No design tokens beyond Tailwind defaults; no logo / brand assets.
+  `system_config.branding.primary_color` is read but not applied to
+  the chrome yet — slice 4.5+ wires it in.
+- No Playwright e2e suite. Promised in the slice 4.5 plan as a smoke
+  test follow-up; not blocking this slice.
+
+## 15. Conventions explicitly out of scope for this document
+
+> **Revised on 2026-05-01:** Renumbered from §14 when frontend
+> conventions arrived in slice 4.5. The "Frontend conventions" bullet is
+> removed; see §14.
+
+These will be added in future revisions of this document or in
+`08-observability.md` once a vertical slice has been implemented.
+
 - **Detailed observability.** Specific metric names, dashboard structure, alert thresholds, span attribute conventions. Deferred to `08`.
 - **Helm chart conventions.** Values structure, templating patterns. Deferred to when the chart is built.
 - **Operational runbook.** How to back up, restore, upgrade, rotate keys. Deferred to operations.
 - **Security threat model.** Beyond the architecture-level posture in `02-architecture.md` §8.
 - **Performance tuning.** Index tuning, query optimization, autovacuum settings. Empirical; addressed once load patterns are real.
 
-## 15. The first vertical slice — recommended scope
+## 16. The first vertical slice — recommended scope
+
+> **Revised on 2026-05-01:** Renumbered from §15 when frontend
+> conventions arrived in §14. This slice description is historical at
+> this point — slice 1 landed back in slice 1 (commit `9f4767a` and
+> earlier). It stays here as a worked example of the vertical-slicing
+> approach that subsequent slices follow.
 
 To establish the patterns above against working code, the recommended first slice is:
 

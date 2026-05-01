@@ -1,0 +1,270 @@
+# 07. UX flows
+
+This document specifies the user-facing flows of Mender Control. It
+captures *what* the user does, not how the screens look — Figma-level
+visual design lives outside this set per `01-overview.md` §6.2.
+
+## 0. Status
+
+Slice 4.5 introduced the SPA admin shell against the already-implemented
+backend. Only the **customer admin** flows are written below. The
+**end-user** flows, ownership management UI, release catalog UI, and
+deployment wizard are deferred to a later slice (originally tracked as
+slice 9; see `PROGRESS.md` for the current sequence).
+
+When end-user flows are added, they go in §10–§19; system/admin flows
+keep §1–§9.
+
+---
+
+## 1. Sign in
+
+### 1.1 Goal
+
+Authenticate an existing user against the local user store.
+
+### 1.2 Preconditions
+
+- The user record exists in `users` and `status = 'active'`.
+- The user knows their email and password (set by an admin via
+  `POST /users` with `initial_password`; welcome-email/reset flows are
+  out of v1 scope per `01-overview.md` §5).
+
+### 1.3 Happy path
+
+1. User navigates to any URL on the SPA without a valid session.
+2. `RequireAuth` intercepts and redirects to `/login`.
+3. User enters email and password, submits.
+4. SPA calls `POST /api/v1/auth/login`. On 200, the API sets the
+   `mc_session` cookie (HttpOnly, SameSite=Strict, Secure in
+   production) and the `mc_csrf` cookie (non-HttpOnly).
+5. SPA stores the returned `user` in `AuthContext` and navigates to
+   the originally requested path, defaulting to `/devices`.
+
+### 1.4 Errors
+
+| Condition | API status / body | UI behaviour |
+|---|---|---|
+| Wrong password / unknown user | 401 `unauthenticated` | "Invalid email or password." |
+| Account disabled | 403 `forbidden` | "This account is disabled." |
+| Validation (bad email format, empty password) | client-side | inline field error |
+| Network failure | n/a | "Sign in failed. Check your network connection." |
+
+The server emits a `user.login_failed` audit event on bad credentials
+and `user.login` on success, regardless of the SPA's UX.
+
+### 1.5 Sign out
+
+1. User clicks "Sign out" in the app header.
+2. SPA calls `POST /api/v1/auth/logout`. The API revokes the session
+   row and clears both cookies; the call is idempotent.
+3. SPA clears `AuthContext` state and navigates to `/login` even if
+   the network call failed.
+
+### 1.6 Session timeout
+
+The session TTL is set in `system_config.session_duration_seconds`
+(default 24h). Any 401 from the API after sign-in dispatches the
+`mc:unauthorized` event; `AuthProvider` clears state and pages
+re-route to `/login`. There is no idle-timer warning in slice 4.5.
+
+---
+
+## 2. Manage users
+
+### 2.1 List
+
+`/users` shows a paged list of every user. Filters: free-text search
+(email or display name), role, status. Cursor pagination; default
+page size 50.
+
+### 2.2 Create
+
+A "Create user" form on the same page. Fields: email, display name,
+role (end_user | customer_admin), initial password (≥12 chars).
+Submit → `POST /api/v1/users`.
+
+The admin communicates the initial password to the user out of band.
+The welcome-email flow is deferred to a later slice; the initial
+password field will be removed from the UI when that lands.
+
+### 2.3 Errors
+
+| Condition | API | UI |
+|---|---|---|
+| Email already in use | 409 `conflict` | "A user with that email already exists." |
+| Role not allowed for caller | 403 | (caller is admin in this UI; should not happen) |
+| Validation | 422 | inline field errors |
+
+### 2.4 Out of scope in slice 4.5
+
+- Disable/enable user (PATCH endpoint not implemented yet).
+- Reset password (admin-driven password reset is a later slice).
+- Delete user (cascading semantics not yet specified).
+
+---
+
+## 3. Audit log
+
+### 3.1 Goal
+
+Let the customer admin investigate authentication events, user
+management, and system-config changes.
+
+### 3.2 Filters
+
+- Action contains (substring; the API accepts an exact action; we
+  expose it as a free-text input for now).
+- Severity (info | warning | error).
+- From / To (ISO timestamps; the server caps each query at a 90-day
+  span).
+
+### 3.3 Display
+
+Reverse-chronological table: timestamp, severity, actor email
+("system" if no actor), action code, subject (`{type} {id-prefix}…`).
+Cursor pagination; default page size 100.
+
+### 3.4 Out of scope in slice 4.5
+
+- Click-through into the related entity (user, deployment, etc.) —
+  later slices will deep-link.
+- CSV / JSON export.
+- Saved filter presets.
+
+---
+
+## 4. System configuration
+
+### 4.1 Goal
+
+View and edit branding (primary color, logo URL, product name) and
+operational tunables (poll base interval, device sync interval, audit
+retention, session duration).
+
+### 4.2 UI
+
+Two-column layout. Left column: a `react-hook-form` form with both
+sections side by side; **Save changes** persists via
+`PATCH /api/v1/system/config`. Right column: a read-only summary of
+the Mender bootstrap state (server URL, PAT state pill, expiry,
+last-verified, webhook configured), with a link to the dedicated
+Mender bootstrap page for the writable surface.
+
+### 4.3 Constraints
+
+- `device_sync_interval_seconds` is read by the worker only on
+  startup. Changing it via this page is persisted but does not take
+  effect until `bin/worker` restarts. The page surfaces this in a
+  helper line.
+- `session_duration_seconds` is read by the API on every login;
+  changes apply to subsequent sessions immediately.
+- `audit_retention_days` and `poll_base_interval_seconds` are not
+  yet acted upon by any worker; setting them is a no-op beyond the
+  database row. Deferred to slice 4.4 (webhook receiver) and slice 7
+  (deployments).
+
+### 4.4 Validation
+
+Enforced by the form's zod schema and re-checked by the API:
+
+- `branding.primary_color`: 6-digit hex (`#000000`).
+- `branding.product_name`: 1–128 chars.
+- `branding.logo_url`: empty or a valid URL.
+- All operational fields: positive integers.
+
+---
+
+## 5. Mender bootstrap
+
+### 5.1 Goal
+
+Configure or rotate the Mender Server URL + PAT. Two-step: probe
+first, then persist only if the probe succeeded.
+
+### 5.2 Flow
+
+1. User navigates to `/system/mender`.
+2. The form is pre-populated with the currently configured
+   `server_url` (from `GET /system/config`).
+3. User pastes a PAT. Clicks **Probe connection**.
+4. SPA calls `POST /api/v1/system/mender/test`. The API verifies
+   the URL+PAT against `/useradm/users/me` and returns reachability,
+   identity, plan, tenant, and add-ons.
+5. The probe result panel updates. If reachable, the **Persist PAT**
+   button enables.
+6. User clicks **Persist PAT**. SPA calls
+   `PUT /api/v1/system/mender/pat`; the API encrypts the PAT,
+   persists it to `mender_pat_secret`, marks `mender_pat_state` as
+   `valid`, and emits a `pat.configure` audit event.
+7. The SPA invalidates the system-config query so the read-only
+   summary on `/system` refreshes.
+
+### 5.3 Errors
+
+| Step | Condition | UI |
+|---|---|---|
+| Probe | URL unreachable / 4xx / 5xx | error chip in result panel; **Persist** stays disabled |
+| Persist | 422 (probe regressed since the user clicked Probe) | error banner with the API message |
+| Persist | network failure | retry-able error banner |
+
+### 5.4 Out of scope in slice 4.5
+
+- PAT rotation flow (slice 8). The current UI replaces the active
+  PAT outright on Persist; the ramp-down state machine arrives later.
+- Deleting the configured PAT (`Clear` button) — possible via the
+  underlying repo but not exposed in the UI yet.
+
+---
+
+## 6. Devices (read-only)
+
+### 6.1 Goal
+
+Browse the device cache. The cache is populated by the worker on the
+configured `device_sync_interval_seconds` cadence; the SPA does not
+trigger syncs.
+
+### 6.2 UI
+
+A filter row (search, status pill, device type) and a table:
+short-id, status pill, device type, installed artifact, last seen.
+Cursor pagination with `page_size=50`.
+
+### 6.3 Empty / loading / error states
+
+- **Loading**: spinner-equivalent ("Loading…").
+- **Empty (cache-cold)**: a hint that the worker syncs on its
+  configured interval and to come back in a moment if the PAT was
+  just persisted.
+- **Empty (filter)**: "No devices matched."
+- **API error**: surface the error message; no retry button — the
+  page re-fetches via TanStack Query staleness on focus.
+
+### 6.4 Out of scope in slice 4.5
+
+- Device detail page.
+- Status changes (accept / reject / preauthorize) — those require
+  Mender Server calls beyond the current `mender.Client` surface.
+- Ownership assignment — slice 5.
+
+---
+
+## 7. End-user flows (deferred)
+
+Out of scope in slice 4.5. To be specified in a follow-up slice that
+also implements ownership (slice 5), catalog (slice 6), and
+deployments (slice 7).
+
+The end-user flows the product framing in `01-overview.md` §3 calls
+for are:
+
+- View own devices (filtered by ownership).
+- See applicable releases per device.
+- Initiate a deployment to one or more own devices.
+- Watch per-device and aggregate deployment progress.
+- View own audit trail.
+
+When written, these flows reuse the same auth, CSRF, layout, and
+TanStack Query patterns documented under §1 of this document and
+§14 of `09-conventions.md`.

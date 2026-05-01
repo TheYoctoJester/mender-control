@@ -1,0 +1,220 @@
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { useCreateUser, useListUsers } from "../lib/queries/users";
+import { Button } from "../lib/ui/Button";
+import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { Field, Input, Select } from "../lib/ui/Input";
+import { Pill } from "../lib/ui/Status";
+import { ApiError } from "../lib/api/client";
+import type { UserRole } from "../lib/api/types";
+
+const createSchema = z.object({
+  email: z.string().email("Enter a valid email"),
+  display_name: z.string().min(1, "Display name is required"),
+  role: z.enum(["customer_admin", "end_user"]),
+  initial_password: z.string().min(12, "At least 12 characters"),
+});
+
+type CreateValues = z.infer<typeof createSchema>;
+
+export function UsersPage() {
+  const [search, setSearch] = useState("");
+  const [role, setRole] = useState<UserRole | "">("");
+
+  const list = useListUsers({
+    q: search || undefined,
+    role: role || undefined,
+    page_size: 50,
+  });
+
+  const create = useCreateUser();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+
+  const form = useForm<CreateValues>({
+    resolver: zodResolver(createSchema),
+    defaultValues: { email: "", display_name: "", role: "end_user", initial_password: "" },
+  });
+
+  async function onCreate(values: CreateValues) {
+    setServerError(null);
+    setCreatedNotice(null);
+    try {
+      const u = await create.mutateAsync(values);
+      setCreatedNotice(`Created ${u.email}.`);
+      form.reset({ email: "", display_name: "", role: "end_user", initial_password: "" });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 409) {
+          setServerError("A user with that email already exists.");
+          return;
+        }
+        setServerError(err.message || "Could not create user.");
+        return;
+      }
+      setServerError("Could not create user. Network error?");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Users</CardTitle>
+        </CardHeader>
+        <CardBody>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[16rem] flex-1">
+              <Field label="Search" htmlFor="u-search">
+                <Input
+                  id="u-search"
+                  placeholder="email or name…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="w-44">
+              <Field label="Role" htmlFor="u-role">
+                <Select
+                  id="u-role"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as UserRole | "")}
+                >
+                  <option value="">Any</option>
+                  <option value="customer_admin">Customer admin</option>
+                  <option value="end_user">End user</option>
+                </Select>
+              </Field>
+            </div>
+          </div>
+        </CardBody>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardBody className="p-0">
+            {list.isLoading ? (
+              <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            ) : list.isError ? (
+              <div className="p-8 text-center text-sm text-red-600">
+                {(list.error as Error)?.message ?? "Failed to load users."}
+              </div>
+            ) : !list.data?.items.length ? (
+              <div className="p-8 text-center text-sm text-slate-500">No users matched.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+                  <thead className="bg-slate-50 dark:bg-slate-950">
+                    <tr>
+                      <Th>Email</Th>
+                      <Th>Name</Th>
+                      <Th>Role</Th>
+                      <Th>Status</Th>
+                      <Th>Last login</Th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {list.data.items.map((u) => (
+                      <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                        <Td>{u.email}</Td>
+                        <Td>{u.display_name}</Td>
+                        <Td>
+                          <Pill tone={u.role === "customer_admin" ? "neutral" : "neutral"}>
+                            {u.role}
+                          </Pill>
+                        </Td>
+                        <Td>
+                          <Pill tone={u.status === "active" ? "success" : "warning"}>
+                            {u.status}
+                          </Pill>
+                        </Td>
+                        <Td>
+                          {u.last_login_at
+                            ? new Date(u.last_login_at).toLocaleString()
+                            : "Never"}
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Create user</CardTitle>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              The initial password is set inline; welcome-email flow arrives in a later slice.
+            </p>
+          </CardHeader>
+          <CardBody>
+            <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onCreate)} noValidate>
+              <Field
+                label="Email"
+                htmlFor="cu-email"
+                error={form.formState.errors.email?.message}
+              >
+                <Input id="cu-email" type="email" {...form.register("email")} />
+              </Field>
+              <Field
+                label="Display name"
+                htmlFor="cu-name"
+                error={form.formState.errors.display_name?.message}
+              >
+                <Input id="cu-name" {...form.register("display_name")} />
+              </Field>
+              <Field
+                label="Role"
+                htmlFor="cu-role"
+                error={form.formState.errors.role?.message}
+              >
+                <Select id="cu-role" {...form.register("role")}>
+                  <option value="end_user">End user</option>
+                  <option value="customer_admin">Customer admin</option>
+                </Select>
+              </Field>
+              <Field
+                label="Initial password"
+                htmlFor="cu-pw"
+                hint="Minimum 12 characters."
+                error={form.formState.errors.initial_password?.message}
+              >
+                <Input id="cu-pw" type="password" {...form.register("initial_password")} />
+              </Field>
+              {serverError ? (
+                <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+                  {serverError}
+                </div>
+              ) : null}
+              {createdNotice ? (
+                <div className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
+                  {createdNotice}
+                </div>
+              ) : null}
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? "Creating…" : "Create user"}
+              </Button>
+            </form>
+          </CardBody>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function Th({ children }: { children: React.ReactNode }) {
+  return (
+    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+      {children}
+    </th>
+  );
+}
+
+function Td({ children }: { children: React.ReactNode }) {
+  return <td className="px-4 py-2 text-sm">{children}</td>;
+}

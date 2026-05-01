@@ -1,0 +1,162 @@
+// Mirrors the Go DTO shapes in internal/api/dto. We hand-maintain these
+// types in slice 4.5; later slices may generate them from OpenAPI.
+
+export type UserRole = "customer_admin" | "end_user";
+export type UserStatus = "active" | "disabled";
+
+// /auth/login and /auth/me return a thinner user shape (no status,
+// no created_at, no device_count) — the user is the caller. The
+// /users endpoints use the full User shape below.
+export type UserBrief = {
+  id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  last_login_at?: string | null;
+};
+
+export type User = UserBrief & {
+  status: UserStatus;
+  created_at: string;
+  device_count?: number;
+};
+
+export type AuthMeResponse = UserBrief;
+
+export type LoginRequest = {
+  email: string;
+  password: string;
+  remember_me?: boolean;
+};
+
+export type LoginResponse = {
+  user: UserBrief;
+};
+
+export type Page<T> = {
+  items: T[];
+  next_cursor?: string;
+  total?: number;
+};
+
+export type ListUsersParams = {
+  q?: string;
+  role?: UserRole;
+  status?: UserStatus;
+  page_size?: number;
+  cursor?: string;
+  sort_by?: "email" | "created_at" | "last_login_at";
+  sort_dir?: "asc" | "desc";
+};
+
+export type CreateUserRequest = {
+  email: string;
+  display_name: string;
+  role: UserRole;
+  initial_password: string;
+};
+
+export type AuditEvent = {
+  id: string;
+  ts: string;
+  actor_id?: string | null;
+  actor_email?: string | null;
+  action: string;
+  subject_type?: string | null;
+  subject_id?: string | null;
+  severity: "info" | "warning" | "error";
+  details?: Record<string, unknown>;
+};
+
+export type ListAuditParams = {
+  from?: string;
+  to?: string;
+  actor_id?: string;
+  action?: string;
+  subject_type?: string;
+  subject_id?: string;
+  severity?: "info" | "warning" | "error";
+  page_size?: number;
+  cursor?: string;
+  sort_dir?: "asc" | "desc";
+};
+
+export type SystemConfigBranding = {
+  primary_color: string;
+  logo_url: string;
+  product_name: string;
+};
+
+export type SystemConfigOperational = {
+  poll_base_interval_seconds: number;
+  device_sync_interval_seconds: number;
+  audit_retention_days: number;
+  session_duration_seconds: number;
+};
+
+export type SystemConfigMender = {
+  server_url: string;
+  pat_state: "unconfigured" | "valid" | "expiring_soon" | "expiring_imminent" | "invalid" | "unknown";
+  pat_expires_at?: string | null;
+  pat_last_verified_at?: string | null;
+  webhook_configured: boolean;
+};
+
+export type SystemConfig = {
+  mender: SystemConfigMender;
+  branding: SystemConfigBranding;
+  operational: SystemConfigOperational;
+};
+
+export type PatchSystemConfigRequest = {
+  branding?: Partial<SystemConfigBranding>;
+  operational?: Partial<SystemConfigOperational>;
+};
+
+export type MenderProbeRequest = {
+  server_url: string;
+  pat: string;
+};
+
+export type MenderProbeResponse = {
+  reachable: boolean;
+  identity?: { id: string; email: string };
+  plan?: string;
+  tenant_id?: string;
+  addons?: string[];
+  errors?: string[];
+};
+
+export type PutMenderPATResponse = {
+  pat_state: string;
+  pat_expires_at: string;
+  pat_last_verified_at: string;
+};
+
+export type DeviceStatus =
+  | "pending"
+  | "accepted"
+  | "rejected"
+  | "preauthorized"
+  | "noauth";
+
+export type DeviceListItem = {
+  id: string;
+  name: string;
+  status: DeviceStatus;
+  device_type: string;
+  installed_artifact: string;
+  last_seen_at?: string | null;
+  last_inventory_sync?: string | null;
+  inventory_attrs?: Record<string, unknown>;
+};
+
+export type ListDevicesParams = {
+  status?: DeviceStatus;
+  device_type?: string;
+  q?: string;
+  page_size?: number;
+  cursor?: string;
+  sort_by?: "created_at" | "last_seen_at" | "name";
+  sort_dir?: "asc" | "desc";
+};

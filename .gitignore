@@ -21,6 +21,13 @@ CLAUDE.md
 /frontend/node_modules/
 /frontend/dist/
 /frontend/.vite/
+/frontend/*.tsbuildinfo
+
+# SPA bundle copied from frontend/dist by `make build-frontend`. The
+# directory itself is tracked (with .gitkeep) so //go:embed has
+# something to point at, but the bundle content is generated.
+/internal/spa/dist/*
+!/internal/spa/dist/.gitkeep
 
 # Local development
 .env

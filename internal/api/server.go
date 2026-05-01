@@ -21,6 +21,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
+	"github.com/TheYoctoJester/mender-control/internal/spa"
 )
 
 // Server bundles the dependencies needed by the HTTP handlers.
@@ -87,6 +88,17 @@ func (s *Server) Routes() http.Handler {
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Logger(s.logger))
 	r.Use(middleware.Recovery())
+
+	// SPA history-mode fallback: any GET that doesn't match an API
+	// route is handed to the embedded React bundle. /api/* misses
+	// still return JSON 404s. The SPA handler defers to its `next`
+	// for /api/, /healthz, /readyz, /metrics prefixes — see
+	// internal/spa/spa.go.
+	jsonNotFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "not found")
+	})
+	spaHandler := spa.Handler(jsonNotFound)
+	r.NotFound(spaHandler.ServeHTTP)
 
 	// Public, no-auth routes.
 	r.Get("/healthz", s.healthz)

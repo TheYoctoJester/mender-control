@@ -4,6 +4,9 @@
 
 :root {
   color-scheme: light dark;
+  /* Whitelabel defaults — live values written by useBrandTheme(). */
+  --mc-brand: #000000;
+  --mc-brand-fg: #ffffff;
 }
 
 html,

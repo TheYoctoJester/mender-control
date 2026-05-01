@@ -11,6 +11,7 @@ import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
+import { useBrandTheme } from "./lib/ui/useBrandTheme";
 import type { UserRole } from "./lib/api/types";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -52,6 +53,7 @@ function RoleHomeRedirect() {
 
 export function App() {
   useBrandedTitle();
+  useBrandTheme();
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

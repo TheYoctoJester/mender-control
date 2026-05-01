@@ -37,7 +37,7 @@ export function AppShell() {
                     cn(
                       "rounded-md px-3 py-1.5 text-sm",
                       isActive
-                        ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                        ? "bg-brand text-brand-fg"
                         : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
                     )
                   }
@@ -69,7 +69,7 @@ export function AppShell() {
                 cn(
                   "rounded-md px-2 py-1 text-xs",
                   isActive
-                    ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                    ? "bg-brand text-brand-fg"
                     : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
                 )
               }

@@ -8,7 +8,9 @@ import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { MenderReleasesPage } from "./pages/MenderReleasesPage";
-import { CatalogPage } from "./pages/CatalogPage";
+import { CatalogReleasesPage } from "./pages/CatalogReleasesPage";
+import { CatalogsPage } from "./pages/CatalogsPage";
+import { CatalogDetailPage } from "./pages/CatalogDetailPage";
 import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { DeploymentDetailPage } from "./pages/DeploymentDetailPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
@@ -82,7 +84,10 @@ export function App() {
         <Route path="system" element={<SystemConfigPage />} />
         <Route path="system/mender" element={<MenderBootstrapPage />} />
         <Route path="system/mender/releases" element={<MenderReleasesPage />} />
-        <Route path="catalog" element={<CatalogPage />} />
+        <Route path="catalog-releases" element={<CatalogReleasesPage />} />
+        <Route path="catalogs" element={<CatalogsPage />} />
+        <Route path="catalogs/:id" element={<CatalogDetailPage />} />
+        <Route path="catalog" element={<Navigate to="/catalog-releases" replace />} />
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="admin" />} />
       </Route>

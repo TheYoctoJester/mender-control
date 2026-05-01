@@ -3,19 +3,12 @@ import { useListMyCatalog } from "../lib/queries/myCatalog";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
-import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
-import type { CatalogChannel, CatalogEntry } from "../lib/api/types";
-
-const channelTone: Record<CatalogChannel, "neutral" | "success" | "warning"> = {
-  stable: "success",
-  beta: "warning",
-  internal: "neutral",
-};
+import type { CatalogRelease } from "../lib/api/types";
 
 export function MyCatalogPage() {
   const { data, isLoading, isError, error } = useListMyCatalog({ page_size: 50 });
-  const [deployTarget, setDeployTarget] = useState<CatalogEntry | null>(null);
+  const [deployTarget, setDeployTarget] = useState<CatalogRelease | null>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -23,8 +16,8 @@ export function MyCatalogPage() {
         <CardHeader>
           <CardTitle>Available releases</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Releases published by your admin that are compatible with at least one of your
-            devices.
+            Releases reachable through any catalog you're subscribed to and compatible with at
+            least one of your devices.
           </p>
         </CardHeader>
         <CardBody className="p-0">
@@ -48,9 +41,8 @@ export function MyCatalogPage() {
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {e.name}
                       </h3>
-                      <Pill tone={channelTone[e.channel]}>{e.channel}</Pill>
                       <span className="text-xs text-slate-500 dark:text-slate-400">
-                        published {formatTimestamp(e.published_at)}
+                        updated {formatTimestamp(e.updated_at)}
                       </span>
                     </div>
                     <Button size="sm" onClick={() => setDeployTarget(e)}>
@@ -89,7 +81,7 @@ export function MyCatalogPage() {
       </Card>
       <DeployDialog
         open={deployTarget != null}
-        entry={deployTarget}
+        release={deployTarget}
         onClose={() => setDeployTarget(null)}
       />
     </div>

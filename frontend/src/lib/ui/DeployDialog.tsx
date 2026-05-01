@@ -12,7 +12,7 @@ import { ApiError } from "../api/client";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Field, Input } from "./Input";
-import type { CatalogEntry, DeviceListItem } from "../api/types";
+import type { CatalogRelease, DeviceListItem } from "../api/types";
 
 const schema = z.object({
   name: z.string().min(1).max(256),
@@ -23,7 +23,7 @@ type Values = z.infer<typeof schema>;
 type Props = {
   open: boolean;
   onClose: () => void;
-  entry: CatalogEntry | null;
+  release: CatalogRelease | null;
 };
 
 // DeployDialog runs the "create a deployment" flow for both admins
@@ -31,7 +31,7 @@ type Props = {
 // entry's device_types — the API rejects mismatched targets too,
 // but pre-filtering keeps the UI honest. Admins see every cached
 // device; end users see only their own.
-export function DeployDialog({ open, onClose, entry }: Props) {
+export function DeployDialog({ open, onClose, release }: Props) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === "customer_admin";
@@ -46,8 +46,8 @@ export function DeployDialog({ open, onClose, entry }: Props) {
   );
 
   const compatibleDevices = useMemo(
-    () => filterByDeviceTypes(allDevices, entry?.device_types ?? []),
-    [allDevices, entry?.device_types],
+    () => filterByDeviceTypes(allDevices, release?.device_types ?? []),
+    [allDevices, release?.device_types],
   );
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -59,13 +59,13 @@ export function DeployDialog({ open, onClose, entry }: Props) {
   });
 
   useEffect(() => {
-    if (open && entry) {
-      form.reset({ name: defaultName(entry) });
+    if (open && release) {
+      form.reset({ name: defaultName(release) });
       setSelected(new Set());
       setServerError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, entry?.id]);
+  }, [open, release?.id]);
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -85,7 +85,7 @@ export function DeployDialog({ open, onClose, entry }: Props) {
   }
 
   async function onSubmit(values: Values) {
-    if (!entry) return;
+    if (!release) return;
     if (selected.size === 0) {
       setServerError("Pick at least one device.");
       return;
@@ -94,7 +94,7 @@ export function DeployDialog({ open, onClose, entry }: Props) {
     try {
       const detail = await create.mutateAsync({
         name: values.name,
-        catalog_entry_id: entry.id,
+        release_id: release.id,
         device_ids: Array.from(selected),
       });
       onClose();
@@ -113,7 +113,7 @@ export function DeployDialog({ open, onClose, entry }: Props) {
     }
   }
 
-  if (!entry) return null;
+  if (!release) return null;
 
   return (
     <Dialog
@@ -121,8 +121,8 @@ export function DeployDialog({ open, onClose, entry }: Props) {
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title={`Deploy ${entry.name}`}
-      description={`Mender release ${entry.mender_release_name}. Select the devices to roll this out to.`}
+      title={`Deploy ${release.name}`}
+      description={`Mender release ${release.mender_release_name}. Select the devices to roll this out to.`}
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>
         <Field
@@ -165,8 +165,8 @@ export function DeployDialog({ open, onClose, entry }: Props) {
               <div className="p-4 text-center text-xs text-slate-500">Loading devices…</div>
             ) : !compatibleDevices.length ? (
               <div className="p-4 text-center text-xs text-slate-500">
-                {entry.device_types.length
-                  ? `No compatible devices (${entry.device_types.join(", ")}).`
+                {release?.device_types.length
+                  ? `No compatible devices (${release?.device_types.join(", ")}).`
                   : "No devices available."}
               </div>
             ) : (
@@ -214,9 +214,9 @@ export function DeployDialog({ open, onClose, entry }: Props) {
   );
 }
 
-function defaultName(entry: CatalogEntry): string {
+function defaultName(release: CatalogRelease): string {
   const date = new Date().toISOString().slice(0, 10);
-  return `${entry.name} — ${date}`;
+  return `${release.name} — ${date}`;
 }
 
 function filterByDeviceTypes(devices: DeviceListItem[], types: string[]): DeviceListItem[] {

@@ -219,52 +219,81 @@ export type OwnershipResponse = {
   notes: string;
 };
 
-// --- Catalog (slice 6) ---------------------------------------------------
+// --- Catalogs (slice 8) ---------------------------------------------------
+//
+// Slice 8 split slice 6's flat "catalog_entries" into two concepts:
+// CatalogRelease (the per-Mender-release row with display metadata)
+// and Catalog (the named admin-curated container).
 
-export type CatalogChannel = "stable" | "beta" | "internal";
-
-export type CatalogEntry = {
+export type CatalogRelease = {
   id: string;
   name: string;
   mender_release_name: string;
   description: string;
   changelog: string;
-  channel: CatalogChannel;
-  visible: boolean;
   device_types: string[];
-  published_at: string | null;
-  published_by: string | null;
   created_at: string;
   updated_at: string;
 };
 
-export type ListCatalogParams = {
+export type ListCatalogReleasesParams = {
   q?: string;
-  channel?: CatalogChannel;
-  visible?: boolean;
   page_size?: number;
   cursor?: string;
 };
 
-export type CreateCatalogEntryRequest = {
+export type CreateCatalogReleaseRequest = {
   name: string;
   mender_release_name: string;
   description?: string;
   changelog?: string;
-  channel: CatalogChannel;
-  visible: boolean;
-  device_types: string[];
-  publish: boolean;
+  device_types?: string[];
 };
 
-export type UpdateCatalogEntryRequest = {
+export type UpdateCatalogReleaseRequest = {
   name?: string;
   description?: string;
   changelog?: string;
-  channel?: CatalogChannel;
-  visible?: boolean;
   device_types?: string[];
-  publish?: boolean;
+};
+
+export type Catalog = {
+  id: string;
+  name: string;
+  description: string;
+  visible: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ListCatalogsResponse = {
+  items: Catalog[];
+};
+
+export type CreateCatalogRequest = {
+  name: string;
+  description?: string;
+  visible: boolean;
+};
+
+export type UpdateCatalogRequest = {
+  name?: string;
+  description?: string;
+  visible?: boolean;
+};
+
+export type CatalogSubscriber = {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  subscribed_at: string;
+};
+
+export type CatalogDetail = {
+  catalog: Catalog;
+  members: CatalogRelease[];
+  subscribers: CatalogSubscriber[];
 };
 
 // --- Deployments (slice 7) ----------------------------------------------
@@ -295,7 +324,7 @@ export type DeploymentItem = {
   id: string;
   name: string;
   initiated_by_user_id: string;
-  catalog_entry_id: string;
+  release_id: string;
   status: DeploymentStatus;
   chunk_size: number;
   device_count: number;
@@ -329,7 +358,7 @@ export type DeploymentDetail = {
 
 export type CreateDeploymentRequest = {
   name: string;
-  catalog_entry_id: string;
+  release_id: string;
   device_ids: string[];
   chunk_size?: number;
 };

@@ -36,7 +36,8 @@ const sections: NavSection[] = [
   {
     label: "Releases",
     items: [
-      { to: "/catalog", label: "Catalog" },
+      { to: "/catalogs", label: "Catalogs" },
+      { to: "/catalog-releases", label: "Catalog releases" },
       { to: "/system/mender/releases", label: "Mender releases" },
       { to: "/deployments", label: "Deployments" },
     ],

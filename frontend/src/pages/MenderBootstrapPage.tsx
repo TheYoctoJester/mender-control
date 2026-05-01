@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { usePersistMenderPAT, useProbeMender } from "../lib/queries/mender";
+import { usePersistMenderPAT, useProbeMender, useRotateWebhookSecret } from "../lib/queries/mender";
 import { useSystemConfig } from "../lib/queries/sysconfig";
+import { formatTimestamp } from "../lib/format";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
@@ -174,6 +175,94 @@ export function MenderBootstrapPage() {
           )}
         </CardBody>
       </Card>
+
+      <Card className="lg:col-span-3">
+        <CardHeader>
+          <CardTitle>Webhook secret</CardTitle>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Mender Server signs each delivery with this shared secret (HMAC-SHA256 in
+            <code> X-Men-Signature</code>). Rotate to generate a new one — copy the value
+            once; it cannot be retrieved later. Then paste it into Mender → Settings →
+            Webhooks for this tenant.
+          </p>
+        </CardHeader>
+        <CardBody>
+          <WebhookSecretSection />
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function WebhookSecretSection() {
+  const cfg = useSystemConfig();
+  const rotate = useRotateWebhookSecret();
+  const [revealed, setRevealed] = useState<{ secret: string; rotatedAt: string } | null>(null);
+  const [copyOK, setCopyOK] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onRotate() {
+    setError(null);
+    setCopyOK(false);
+    try {
+      const res = await rotate.mutateAsync();
+      setRevealed({ secret: res.secret, rotatedAt: res.rotated_at });
+    } catch (err) {
+      setError((err as Error).message ?? "Could not rotate webhook secret.");
+    }
+  }
+
+  async function onCopy() {
+    if (!revealed) return;
+    try {
+      await navigator.clipboard.writeText(revealed.secret);
+      setCopyOK(true);
+    } catch {
+      setError("Could not copy to clipboard. Select the value and copy manually.");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          {cfg.data?.mender.webhook_configured
+            ? "A secret is currently configured. Rotating replaces it."
+            : "No secret is configured. Rotating generates the first one."}
+        </div>
+        <Button onClick={onRotate} disabled={rotate.isPending}>
+          {rotate.isPending
+            ? "Rotating…"
+            : cfg.data?.mender.webhook_configured
+              ? "Rotate secret"
+              : "Generate secret"}
+        </Button>
+      </div>
+
+      {error ? (
+        <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+          {error}
+        </div>
+      ) : null}
+
+      {revealed ? (
+        <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-900 dark:bg-amber-950">
+          <p className="font-medium text-amber-900 dark:text-amber-100">
+            Copy this value now — it will not be shown again.
+          </p>
+          <code className="block break-all rounded bg-white p-2 font-mono text-xs text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+            {revealed.secret}
+          </code>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-amber-800 dark:text-amber-200">
+              Rotated at {formatTimestamp(revealed.rotatedAt)}.
+            </span>
+            <Button size="sm" variant="secondary" onClick={onCopy}>
+              {copyOK ? "Copied!" : "Copy to clipboard"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -86,6 +86,16 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 	}); err != nil {
 		return nil, fmt.Errorf("registering DeviceSyncWorker: %w", err)
 	}
+	if err := river.AddWorkerSafely(workers, &DeviceEventWorker{
+		SysConfig: d.SysConfig,
+		PATs:      d.PATs,
+		Devices:   d.Devices,
+		UserAgent: d.UserAgent,
+		NewClient: d.NewMenderClient,
+		Logger:    logger,
+	}); err != nil {
+		return nil, fmt.Errorf("registering DeviceEventWorker: %w", err)
+	}
 
 	cfg := &river.Config{
 		Logger: logger,

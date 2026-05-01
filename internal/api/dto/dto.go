@@ -201,6 +201,14 @@ type PutMenderPATResponse struct {
 	PATLastVerifiedAt time.Time `json:"pat_last_verified_at"`
 }
 
+// RotateWebhookSecretResponse carries the freshly-minted webhook
+// secret. The plaintext is shown to the admin EXACTLY ONCE; subsequent
+// reads of /system/config only return the webhook_configured boolean.
+type RotateWebhookSecretResponse struct {
+	Secret    string    `json:"secret"`
+	RotatedAt time.Time `json:"rotated_at"`
+}
+
 // --- System config (admin) -------------------------------------------------
 
 type SystemConfigMender struct {

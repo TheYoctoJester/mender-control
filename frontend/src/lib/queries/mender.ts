@@ -4,6 +4,7 @@ import type {
   MenderProbeRequest,
   MenderProbeResponse,
   PutMenderPATResponse,
+  RotateWebhookSecretResponse,
 } from "../api/types";
 import { sysconfigKeys } from "./sysconfig";
 
@@ -24,6 +25,19 @@ export function usePersistMenderPAT() {
       apiRequest<PutMenderPATResponse>("/api/v1/system/mender/pat", {
         method: "PUT",
         body: req,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: sysconfigKeys.config });
+    },
+  });
+}
+
+export function useRotateWebhookSecret() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiRequest<RotateWebhookSecretResponse>("/api/v1/system/mender/webhook-secret", {
+        method: "PUT",
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: sysconfigKeys.config });

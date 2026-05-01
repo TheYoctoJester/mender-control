@@ -142,6 +142,14 @@ export type PutMenderPATResponse = {
   pat_last_verified_at: string;
 };
 
+// Returned exactly once when the webhook secret is generated/rotated.
+// Subsequent reads of /system/config never include the secret value;
+// only `mender.webhook_configured` (boolean) leaks.
+export type RotateWebhookSecretResponse = {
+  secret: string;
+  rotated_at: string;
+};
+
 export type DeviceStatus =
   | "pending"
   | "accepted"

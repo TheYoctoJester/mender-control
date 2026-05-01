@@ -7,6 +7,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -22,7 +23,16 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
 	"github.com/TheYoctoJester/mender-control/internal/spa"
+	"github.com/TheYoctoJester/mender-control/internal/worker"
 )
+
+// WorkerInserter is the narrow surface the API uses to enqueue
+// background jobs. The production implementation is *worker.Inserter;
+// tests inject a fake. The API never processes jobs itself — only the
+// worker process does, per docs/planning/02-architecture.md §2.2.
+type WorkerInserter interface {
+	EnqueueDeviceEvent(ctx context.Context, args worker.DeviceEventArgs) error
+}
 
 // Server bundles the dependencies needed by the HTTP handlers.
 type Server struct {
@@ -37,6 +47,7 @@ type Server struct {
 	sysconfigRepo  sysconfig.Repository
 	menderPATs     mender.PATSecretStore
 	devices        device.Repository
+	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
 }
@@ -55,6 +66,7 @@ type ServerDeps struct {
 	SysConfig      sysconfig.Repository
 	MenderPATStore mender.PATSecretStore
 	Devices        device.Repository
+	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
 
@@ -63,19 +75,20 @@ func NewServer(d ServerDeps) *Server {
 		d.MenderProber = LiveProber{}
 	}
 	return &Server{
-		cfg:           d.Config,
-		users:         d.Users,
-		sessions:      d.Sessions,
-		identity:      d.Identity,
-		hasher:        d.Hasher,
-		userSvc:       d.UserSvc,
-		auditSvc:      d.AuditSvc,
-		menderProber:  d.MenderProber,
-		sysconfigRepo: d.SysConfig,
-		menderPATs:    d.MenderPATStore,
-		devices:       d.Devices,
-		validator:     validator.New(validator.WithRequiredStructEnabled()),
-		logger:        d.Logger,
+		cfg:            d.Config,
+		users:          d.Users,
+		sessions:       d.Sessions,
+		identity:       d.Identity,
+		hasher:         d.Hasher,
+		userSvc:        d.UserSvc,
+		auditSvc:       d.AuditSvc,
+		menderProber:   d.MenderProber,
+		sysconfigRepo:  d.SysConfig,
+		menderPATs:     d.MenderPATStore,
+		devices:        d.Devices,
+		workerInserter: d.WorkerInserter,
+		validator:      validator.New(validator.WithRequiredStructEnabled()),
+		logger:         d.Logger,
 	}
 }
 
@@ -104,6 +117,11 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/healthz", s.healthz)
 	r.Get("/readyz", s.readyz)
 	r.Post("/api/v1/auth/login", s.handleLogin)
+	// Mender Server is the caller; signature-authenticated below.
+	// Sits outside the auth-required group on purpose (no session
+	// cookie, no CSRF token) and outside the admin group (Mender's
+	// outbound traffic doesn't have a user identity).
+	r.Post("/api/v1/webhooks/mender", s.handleMenderWebhook)
 
 	// Authenticated routes.
 	resolver := middleware.ResolveWithStore(s.sessions)
@@ -125,6 +143,7 @@ func (s *Server) Routes() http.Handler {
 			a.Patch("/api/v1/system/config", s.handlePatchSystemConfig)
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
+			a.Put("/api/v1/system/mender/webhook-secret", s.handleRotateWebhookSecret)
 			a.Get("/api/v1/devices", s.handleListDevices)
 		})
 	})

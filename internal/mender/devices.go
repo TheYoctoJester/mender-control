@@ -31,6 +31,25 @@ type InventoryAttribute struct {
 	Scope string `json:"scope"`
 }
 
+// GetInventoryDevice fetches the inventory record for a single device.
+// Used by the webhook receiver path (slice 4.4) to refresh just the
+// device that changed, without re-listing the whole fleet.
+//
+// Returns *Error{Cat: CategoryNotFound} if the device is unknown to
+// Mender Server (handler interpretation: drop the cache row).
+func (c *Client) GetInventoryDevice(ctx context.Context, id string) (InventoryDevice, error) {
+	path := "/api/management/v1/inventory/devices/" + id
+	body, err := c.do(ctx, "GET", path, nil)
+	if err != nil {
+		return InventoryDevice{}, err
+	}
+	var d InventoryDevice
+	if err := json.Unmarshal(body, &d); err != nil {
+		return InventoryDevice{}, fmt.Errorf("decoding inventory/devices/%s response: %w", id, err)
+	}
+	return d, nil
+}
+
 // ListInventoryDevices fetches a single page of the inventory device list.
 // Page numbers start at 1; perPage is bounded server-side at 500.
 func (c *Client) ListInventoryDevices(ctx context.Context, page, perPage int) ([]InventoryDevice, error) {

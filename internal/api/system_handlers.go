@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -365,6 +368,71 @@ func (s *Server) recordSystemConfigChange(r *http.Request, changed map[string]an
 		Subject:    audit.Subject{Type: audit.SubjectSystem, ID: "config"},
 		Severity:   audit.SeverityInfo,
 		Metadata:   map[string]any{"changed": changed},
+	})
+}
+
+// PUT /api/v1/system/mender/webhook-secret (admin)
+//
+// Generates a fresh 32-byte random secret, persists it (encrypted via
+// the existing master key), and returns the plaintext value EXACTLY
+// ONCE. The admin pastes this into Mender Server's webhook
+// configuration screen. Subsequent reads of /system/config never
+// return the secret — only the webhook_configured boolean leaks.
+//
+// The previous secret, if any, is replaced. Mender Server retains the
+// old value on its side until the admin updates it; webhooks signed
+// with the old value will fail signature verification (401) until the
+// admin pastes the new value into Mender's UI.
+func (s *Server) handleRotateWebhookSecret(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.sysconfigRepo.Get(r.Context())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		WriteError(w, r, fmt.Errorf("generating webhook secret: %w", err))
+		return
+	}
+	secret := base64.RawURLEncoding.EncodeToString(raw)
+
+	cfg.WebhookSecret = secret
+	cfg.UpdatedAt = time.Now().UTC()
+	if u, ok := userFromContext(r.Context()); ok {
+		id := u.ID
+		cfg.UpdatedBy = &id
+	}
+	if err := s.sysconfigRepo.Update(r.Context(), cfg); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+
+	s.recordWebhookSecretRotated(r)
+
+	writeJSON(w, http.StatusOK, dto.RotateWebhookSecretResponse{
+		Secret:    secret,
+		RotatedAt: cfg.UpdatedAt,
+	})
+}
+
+func (s *Server) recordWebhookSecretRotated(r *http.Request) {
+	if s.auditSvc == nil {
+		return
+	}
+	var actorID *uuid.UUID
+	var actorEmail string
+	if actor, ok := userFromContext(r.Context()); ok {
+		id := actor.ID
+		actorID = &id
+		actorEmail = actor.Email
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
+		Action:     "webhook.secret_rotated",
+		Subject:    audit.Subject{Type: audit.SubjectSystem, ID: "webhook"},
+		Severity:   audit.SeverityInfo,
 	})
 }
 

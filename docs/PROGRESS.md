@@ -1,6 +1,6 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-01 (slice 4.5 complete).
+**Last updated:** 2026-05-01 (slice 4.4 complete).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -13,10 +13,11 @@ Slice 1 (auth + users + sessions), slice 2 (audit log), slice 3 (crypto
 + system_config + Mender HTTP client + bootstrap probe + PAT persist +
 system config read/write), slice 4.1–4.2 (device cache + Mender
 device-list + `SyncDevices` function), slice 4.3 (River queue + real
-worker binary + recurring `device_sync` job), and **slice 4.5 (React
-SPA admin shell + `internal/spa` static serving + `07-ux-flows` admin
-section + `09-conventions` §14 frontend conventions)** are done, all
-GPG-signed, all CI-green.
+worker binary + recurring `device_sync` job), slice 4.5 (React SPA
+admin shell + `internal/spa` static serving + `07-ux-flows` admin
+section + `09-conventions` §14 frontend conventions), and **slice 4.4
+(Mender webhook receiver + `device_event` worker + secret rotation
+endpoint and UI)** are done, all GPG-signed, all CI-green.
 
 The customer admin can, **in a browser at `http://<host>:8080`**:
 1. Sign in, see "Mender Control" app shell, sign out.
@@ -256,8 +257,8 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 4.2 | Mender inventory device-list endpoint + `SyncDevices` function + VCR | ✅ done |
 | 4.3 | River queue + worker binary running jobs + `device_sync` recurring job | ✅ done |
 | 4.5 | Frontend admin shell + SPA static serving + `07-ux-flows` admin section | ✅ done |
-| **4.4** | **Webhook receiver (`POST /api/v1/webhooks/mender`) for event-driven sync** | **next** |
-| 5 | Ownership entity + `POST /ownerships` + end-user device view (backend) | future |
+| 4.4 | Webhook receiver (`POST /api/v1/webhooks/mender`) for event-driven sync | ✅ done |
+| **5** | **Ownership entity + `POST /ownerships` + end-user device view (backend)** | **next** |
 | 6 | Catalog (release curation) | future |
 | 7 | Deployments — chunking + status polling + abort | future |
 | 8 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | future |
@@ -370,51 +371,51 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 4.4 — Mender webhook receiver
+### Slice 5 — ownership entity (backend) + end-user device-list endpoint
 
-Goal: event-driven device-status sync via `POST /api/v1/webhooks/mender`,
-complementing the polling worker (slice 4.3). Mender Server fires
-webhooks on device state changes; the receiver verifies the signature
-against the configured webhook secret and enqueues a small River job
-that updates the affected device row instead of waiting for the next
-poll cycle.
+Goal: introduce `ownerships` so end users can see only the devices
+assigned to them. This unblocks slice 9 (the end-user SPA shell)
+which is the chosen destination of this iteration sequence.
 
-Outline (verify against `02-architecture.md` §6 and
-`03-mender-server-integration.md` before locking in):
+Outline (verify against `04-domain-model.md` and `06-database-schema.md`
+before locking in):
 
-1. Webhook secret is already in `system_config.mender_webhook_secret`
-   (encrypted at rest); add an admin endpoint to rotate it and a UI
-   surface on `/system/mender` to copy the value out (only shown
-   once, at creation time).
-2. New `POST /api/v1/webhooks/mender` — public, but signature-verified
-   with HMAC-SHA256 over the raw body. Reject on:
-   - missing/wrong signature
-   - body older than the replay-protection window (30s default)
-   - unknown event type
-3. Enqueue a `device_event` River job with the parsed event payload.
-   Worker handler in `internal/worker/device_event.go` upserts the
-   one device. Existing `device_sync` recurring job remains.
-4. Audit each handled event (`device.event_received`) and each
-   signature-rejected event (`device.event_rejected`).
-5. Tests: signature verification, replay rejection, unknown-event
-   handling, full enqueue+handle cycle.
+1. New table `ownerships` (`device_id`, `user_id`, `created_by`,
+   `created_at`, primary key on `(device_id, user_id)`). A user may
+   own many devices; a device may have at most one owner per the
+   product framing in `01-overview.md`. Decision point: enforce
+   single-owner via a unique index on `device_id`, or allow multiple
+   owners per device with the SPA picking the first-listed?
+2. `internal/domain/ownership/` — `Ownership` entity, `Repository`
+   interface, fakes.
+3. Postgres impl + sqlc queries.
+4. New endpoints:
+   - `POST /api/v1/ownerships` (admin): assign a device to a user.
+   - `DELETE /api/v1/ownerships/{device_id}/{user_id}` (admin).
+   - `GET /api/v1/me/devices` (any authenticated user): list devices
+     I own. Filters mirror `GET /api/v1/devices` so the end-user
+     SPA reuses the same query shape.
+5. Update `device.Repository.List` so the admin `GET /devices`
+   gains a `has_owner` filter (true | false | nil) backed by a
+   join — the Fake already accepts the parameter; the Postgres
+   side just needs the SQL.
+6. Audit codes: `ownership.assign`, `ownership.revoke`.
+7. Tests: postgres-backed integration; happy/dupe/missing cases.
 
-The `02-architecture.md` §2.2 boundary still applies: only the worker
-calls Mender Server in non-bootstrap contexts; the API only receives
-webhooks (no callbacks).
+Slice 5 is backend-only; the end-user UI lands in the renamed slice 9
+once at least slices 6+7 (catalog + deployments) ship the additional
+endpoints the end user needs to do anything beyond viewing.
 
 ### How to start the next session productively
 
 1. Read this file end-to-end.
 2. `git log --oneline | head -20` — confirm where the tree is.
 3. `make ci` — Go + frontend lint, typecheck, unit tests, integration.
-4. Read `docs/planning/02-architecture.md` §6.2 (webhooks) and
-   `docs/planning/03-mender-server-integration.md` for the Mender
-   webhook contract.
+4. Read `docs/planning/04-domain-model.md` (ownership relation) and
+   `06-database-schema.md` (`ownerships` table) for the slice 5 design.
 5. Bring the LAN setup up: `make dev-up`, `bin/admin user create-admin`
-   (the volume from this session is gone), `bin/api`, then load
-   `http://<host>:8080` in a browser to confirm slices 1-4.5 still
-   work end-to-end.
+   (the volume gets nuked by `make dev-down`), `bin/api`, optionally
+   `bin/worker`, then load `http://<host>:8080` in a browser.
 
 If the master key in `.env.local` was lost between sessions, the
 encrypted PAT row in `mender_pat_secret` becomes unreadable. Recover

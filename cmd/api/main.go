@@ -23,6 +23,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/observability"
 	"github.com/TheYoctoJester/mender-control/internal/store/postgres"
+	"github.com/TheYoctoJester/mender-control/internal/worker"
 )
 
 var version = "dev"
@@ -84,6 +85,11 @@ func run(configFile string) error {
 	patStore := postgres.NewMenderPATSecretRepository(pool, masterKey)
 	deviceRepo := postgres.NewDeviceRepository(pool)
 
+	workerInserter, err := worker.NewInserter(pool)
+	if err != nil {
+		return fmt.Errorf("constructing worker inserter: %w", err)
+	}
+
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
 	sessionStore := auth.NewSessionStore(sessions, users, auth.SessionStoreConfig{
 		DefaultTTL:    cfg.Auth.SessionDuration,
@@ -107,6 +113,7 @@ func run(configFile string) error {
 		SysConfig:      sysconfigRepo,
 		MenderPATStore: patStore,
 		Devices:        deviceRepo,
+		WorkerInserter: workerInserter,
 		Logger:         logger,
 	})
 

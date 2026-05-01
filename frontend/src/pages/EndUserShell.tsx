@@ -4,7 +4,10 @@ import { BrandLogo } from "../lib/ui/Branding";
 import { Button } from "../lib/ui/Button";
 import { cn } from "../lib/ui/cn";
 
-const nav = [{ to: "/me/devices", label: "Devices" }];
+const nav = [
+  { to: "/me/devices", label: "Devices" },
+  { to: "/me/catalog", label: "Releases" },
+];
 
 export function EndUserShell() {
   const { user, logout } = useAuth();

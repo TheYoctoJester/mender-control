@@ -7,8 +7,10 @@ import { UsersPage } from "./pages/UsersPage";
 import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
+import { CatalogPage } from "./pages/CatalogPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { MyDeviceDetailPage } from "./pages/MyDeviceDetailPage";
+import { MyCatalogPage } from "./pages/MyCatalogPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
@@ -75,6 +77,7 @@ export function App() {
         <Route path="audit" element={<AuditPage />} />
         <Route path="system" element={<SystemConfigPage />} />
         <Route path="system/mender" element={<MenderBootstrapPage />} />
+        <Route path="catalog" element={<CatalogPage />} />
       </Route>
 
       {/* End-user shell. Admins are also allowed in (the "View as
@@ -92,6 +95,7 @@ export function App() {
         <Route index element={<Navigate to="/me/devices" replace />} />
         <Route path="devices" element={<MyDevicesPage />} />
         <Route path="devices/:id" element={<MyDeviceDetailPage />} />
+        <Route path="catalog" element={<MyCatalogPage />} />
       </Route>
 
       {/* Bare "/" and any other path — bounce to whichever home

@@ -205,3 +205,51 @@ export type OwnershipResponse = {
   unassigned_by: string | null;
   notes: string;
 };
+
+// --- Catalog (slice 6) ---------------------------------------------------
+
+export type CatalogChannel = "stable" | "beta" | "internal";
+
+export type CatalogEntry = {
+  id: string;
+  name: string;
+  mender_release_name: string;
+  description: string;
+  changelog: string;
+  channel: CatalogChannel;
+  visible: boolean;
+  device_types: string[];
+  published_at: string | null;
+  published_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ListCatalogParams = {
+  q?: string;
+  channel?: CatalogChannel;
+  visible?: boolean;
+  page_size?: number;
+  cursor?: string;
+};
+
+export type CreateCatalogEntryRequest = {
+  name: string;
+  mender_release_name: string;
+  description?: string;
+  changelog?: string;
+  channel: CatalogChannel;
+  visible: boolean;
+  device_types: string[];
+  publish: boolean;
+};
+
+export type UpdateCatalogEntryRequest = {
+  name?: string;
+  description?: string;
+  changelog?: string;
+  channel?: CatalogChannel;
+  visible?: boolean;
+  device_types?: string[];
+  publish?: boolean;
+};

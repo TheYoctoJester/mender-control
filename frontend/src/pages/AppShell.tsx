@@ -7,6 +7,7 @@ import { cn } from "../lib/ui/cn";
 const nav = [
   { to: "/devices", label: "Devices" },
   { to: "/users", label: "Users" },
+  { to: "/catalog", label: "Catalog" },
   { to: "/audit", label: "Audit log" },
   { to: "/system", label: "System config" },
   { to: "/system/mender", label: "Mender bootstrap" },

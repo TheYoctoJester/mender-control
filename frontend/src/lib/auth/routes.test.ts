@@ -22,6 +22,7 @@ describe("isAccessible", () => {
     expect(isAccessible("/users", "customer_admin")).toBe(true);
     expect(isAccessible("/system/mender", "customer_admin")).toBe(true);
     expect(isAccessible("/audit", "customer_admin")).toBe(true);
+    expect(isAccessible("/catalog", "customer_admin")).toBe(true);
   });
 
   it("admin can visit /me/* (the View-as-end-user affordance)", () => {

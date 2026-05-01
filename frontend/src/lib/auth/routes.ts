@@ -8,7 +8,7 @@ import type { UserRole } from "../api/types";
 // /me/* is the end-user namespace. Admins are allowed to visit it
 // (the "View as end user" affordance), but the data they see is
 // scoped to their own ownerships, which is normally empty.
-const ADMIN_PREFIXES = ["/devices", "/users", "/audit", "/system"];
+const ADMIN_PREFIXES = ["/devices", "/users", "/audit", "/system", "/catalog"];
 
 const END_USER_PREFIXES = ["/me"];
 

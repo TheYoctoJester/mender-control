@@ -8,6 +8,14 @@ import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Select } from "../lib/ui/Input";
 import { ImpersonationBanner } from "../lib/ui/ImpersonationBanner";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuTrigger,
+} from "../lib/ui/Menu";
 import { cn } from "../lib/ui/cn";
 import { ApiError } from "../lib/api/client";
 
@@ -64,18 +72,32 @@ export function AppShell() {
             </nav>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-slate-500 sm:inline dark:text-slate-400">
-              {user?.email}
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => navigate("/me/devices")}>
-              View as end user
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setImpersonateOpen(true)}>
-              Impersonate user
-            </Button>
-            <Button variant="secondary" size="sm" onClick={onLogout}>
-              Sign out
-            </Button>
+            <Menu>
+              <MenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <span className="max-w-[14rem] truncate">{user?.email}</span>
+                  <span aria-hidden className="text-slate-400">
+                    ▾
+                  </span>
+                </button>
+              </MenuTrigger>
+              <MenuContent>
+                <MenuLabel>Signed in</MenuLabel>
+                <MenuItem onSelect={() => navigate("/me/devices")}>
+                  View as end user
+                </MenuItem>
+                <MenuItem onSelect={() => setImpersonateOpen(true)}>
+                  Impersonate user…
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem destructive onSelect={() => void onLogout()}>
+                  Sign out
+                </MenuItem>
+              </MenuContent>
+            </Menu>
           </div>
         </div>
         <nav className="mx-auto flex max-w-6xl flex-wrap gap-1 px-4 pb-2 md:hidden">

@@ -19,15 +19,35 @@ import {
 import { cn } from "../lib/ui/cn";
 import { ApiError } from "../lib/api/client";
 
-const nav = [
-  { to: "/devices", label: "Devices" },
-  { to: "/users", label: "Users" },
-  { to: "/catalog", label: "Catalog" },
-  { to: "/deployments", label: "Deployments" },
-  { to: "/audit", label: "Audit log" },
-  { to: "/system", label: "System config" },
-  { to: "/system/mender", label: "Mender bootstrap" },
-  { to: "/system/mender/releases", label: "Mender releases" },
+// Admin nav grouped by user task. The sidebar renders sections in
+// order; the mobile top-bar flattens them into one wrapping list.
+type NavItem = { to: string; label: string; end?: boolean };
+type NavSection = { label: string; items: NavItem[] };
+
+const sections: NavSection[] = [
+  {
+    label: "Fleet",
+    items: [
+      { to: "/devices", label: "Devices" },
+      { to: "/users", label: "Users" },
+      { to: "/audit", label: "Audit log" },
+    ],
+  },
+  {
+    label: "Releases",
+    items: [
+      { to: "/catalog", label: "Catalog" },
+      { to: "/system/mender/releases", label: "Mender releases" },
+      { to: "/deployments", label: "Deployments" },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      { to: "/system", label: "System config", end: true },
+      { to: "/system/mender", label: "Mender bootstrap", end: true },
+    ],
+  },
 ];
 
 export function AppShell() {
@@ -49,19 +69,63 @@ export function AppShell() {
   return (
     <div className="flex min-h-screen flex-col">
       <ImpersonationBanner />
-      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-6">
+      <div className="flex flex-1">
+        {/* Desktop sidebar. Hidden on small viewports; the top bar
+            below carries a flat nav strip in its place. */}
+        <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
             <BrandLogo />
-            <nav className="hidden items-center gap-1 md:flex">
-              {nav.map((item) => (
+          </div>
+          <nav className="flex-1 overflow-y-auto px-3 py-4">
+            {sections.map((section) => (
+              <div key={section.label} className="mb-4">
+                <div className="px-2 pb-1 text-[0.65rem] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {section.label}
+                </div>
+                <ul className="flex flex-col gap-0.5">
+                  {section.items.map((item) => (
+                    <li key={item.to}>
+                      <SidebarLink to={item.to} end={item.end}>
+                        {item.label}
+                      </SidebarLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+          <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+            <UserMenu
+              email={user?.email}
+              onViewAsEndUser={() => navigate("/me/devices")}
+              onImpersonate={() => setImpersonateOpen(true)}
+              onLogout={() => void onLogout()}
+            />
+          </div>
+        </aside>
+
+        {/* Main column. On mobile the sidebar collapses into a top
+            strip with brand + user dropdown above a flat nav. */}
+        <div className="flex flex-1 flex-col">
+          <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
+            <BrandLogo />
+            <UserMenu
+              email={user?.email}
+              onViewAsEndUser={() => navigate("/me/devices")}
+              onImpersonate={() => setImpersonateOpen(true)}
+              onLogout={() => void onLogout()}
+            />
+          </header>
+          <nav className="flex flex-wrap gap-1 border-b border-slate-200 bg-white px-4 py-2 md:hidden dark:border-slate-800 dark:bg-slate-900">
+            {sections.flatMap((s) =>
+              s.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.to === "/system"}
+                  end={item.end}
                   className={({ isActive }) =>
                     cn(
-                      "rounded-md px-3 py-1.5 text-sm",
+                      "rounded-md px-2 py-1 text-xs",
                       isActive
                         ? "bg-brand text-brand-fg"
                         : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
@@ -70,67 +134,84 @@ export function AppShell() {
                 >
                   {item.label}
                 </NavLink>
-              ))}
-            </nav>
-          </div>
-          <div className="flex items-center gap-3">
-            <Menu>
-              <MenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <span className="max-w-[14rem] truncate">{user?.email}</span>
-                  <span aria-hidden className="text-slate-400">
-                    ▾
-                  </span>
-                </button>
-              </MenuTrigger>
-              <MenuContent>
-                <MenuLabel>Signed in</MenuLabel>
-                <MenuItem onSelect={() => navigate("/me/devices")}>
-                  View as end user
-                </MenuItem>
-                <MenuItem onSelect={() => setImpersonateOpen(true)}>
-                  Impersonate user…
-                </MenuItem>
-                <MenuSeparator />
-                <MenuItem destructive onSelect={() => void onLogout()}>
-                  Sign out
-                </MenuItem>
-              </MenuContent>
-            </Menu>
-          </div>
+              )),
+            )}
+          </nav>
+          <main className="mx-auto w-full max-w-6xl flex-1 p-4">
+            <Outlet />
+          </main>
         </div>
-        <nav className="mx-auto flex max-w-6xl flex-wrap gap-1 px-4 pb-2 md:hidden">
-          {nav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === "/system"}
-              className={({ isActive }) =>
-                cn(
-                  "rounded-md px-2 py-1 text-xs",
-                  isActive
-                    ? "bg-brand text-brand-fg"
-                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
-                )
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-      </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 p-4">
-        <Outlet />
-      </main>
+      </div>
       <ImpersonateDialog
         open={impersonateOpen}
         onClose={() => setImpersonateOpen(false)}
         onSelect={onImpersonate}
       />
     </div>
+  );
+}
+
+function SidebarLink({
+  to,
+  end,
+  children,
+}: {
+  to: string;
+  end?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        cn(
+          "block rounded-md px-3 py-2 text-sm",
+          isActive
+            ? "bg-brand text-brand-fg"
+            : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
+        )
+      }
+    >
+      {children}
+    </NavLink>
+  );
+}
+
+function UserMenu({
+  email,
+  onViewAsEndUser,
+  onImpersonate,
+  onLogout,
+}: {
+  email: string | undefined;
+  onViewAsEndUser: () => void;
+  onImpersonate: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-1 rounded-md px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <span className="truncate">{email}</span>
+          <span aria-hidden className="shrink-0 text-slate-400">
+            ▾
+          </span>
+        </button>
+      </MenuTrigger>
+      <MenuContent>
+        <MenuLabel>Signed in</MenuLabel>
+        <MenuItem onSelect={onViewAsEndUser}>View as end user</MenuItem>
+        <MenuItem onSelect={onImpersonate}>Impersonate user…</MenuItem>
+        <MenuSeparator />
+        <MenuItem destructive onSelect={onLogout}>
+          Sign out
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }
 

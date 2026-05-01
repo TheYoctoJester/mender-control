@@ -56,16 +56,25 @@ export type CreateUserRequest = {
   initial_password: string;
 };
 
+export type AuditActor = {
+  id: string;
+  email: string;
+  display_name: string;
+};
+
+export type AuditSubject = {
+  type: string;
+  id: string;
+};
+
 export type AuditEvent = {
   id: string;
-  ts: string;
-  actor_id?: string | null;
-  actor_email?: string | null;
+  occurred_at: string;
+  actor: AuditActor | null;
   action: string;
-  subject_type?: string | null;
-  subject_id?: string | null;
+  subject: AuditSubject;
   severity: "info" | "warning" | "error";
-  details?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
 };
 
 export type ListAuditParams = {

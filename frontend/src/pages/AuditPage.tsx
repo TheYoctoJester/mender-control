@@ -4,6 +4,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import type { ListAuditParams } from "../lib/api/types";
+import { formatTimestamp } from "../lib/format";
 
 const severityTone = {
   info: "neutral",
@@ -100,21 +101,27 @@ export function AuditPage() {
                     <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
                       <Td>
                         <span className="font-mono text-xs">
-                          {new Date(e.ts).toLocaleString()}
+                          {formatTimestamp(e.occurred_at)}
                         </span>
                       </Td>
                       <Td>
                         <Pill tone={severityTone[e.severity] ?? "neutral"}>{e.severity}</Pill>
                       </Td>
-                      <Td>{e.actor_email ?? <span className="text-slate-400">system</span>}</Td>
+                      <Td>
+                        {e.actor ? (
+                          e.actor.email
+                        ) : (
+                          <span className="text-slate-400">system</span>
+                        )}
+                      </Td>
                       <Td>
                         <code className="text-xs">{e.action}</code>
                       </Td>
                       <Td>
-                        {e.subject_type ? (
+                        {e.subject.type ? (
                           <span className="text-xs text-slate-600 dark:text-slate-400">
-                            {e.subject_type}
-                            {e.subject_id ? ` ${e.subject_id.slice(0, 8)}…` : ""}
+                            {e.subject.type}
+                            {e.subject.id ? ` ${e.subject.id.slice(0, 8)}…` : ""}
                           </span>
                         ) : (
                           "—"

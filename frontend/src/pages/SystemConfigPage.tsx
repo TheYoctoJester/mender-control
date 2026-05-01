@@ -7,6 +7,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
+import { formatTimestamp } from "../lib/format";
 
 const schema = z.object({
   branding: z.object({
@@ -167,7 +168,7 @@ export function SystemConfigPage() {
 
             <div className="col-span-full flex items-center justify-between gap-3 pt-2">
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                {savedAt ? `Saved at ${savedAt.toLocaleTimeString()}.` : null}
+                {savedAt ? `Saved at ${formatTimestamp(savedAt)}.` : null}
                 {serverError ? <span className="text-red-600">{serverError}</span> : null}
               </div>
               <Button type="submit" disabled={form.formState.isSubmitting || patch.isPending}>
@@ -192,21 +193,11 @@ export function SystemConfigPage() {
               </Pill>
             }
           />
-          <Row
-            label="PAT expires at"
-            value={
-              data.mender.pat_expires_at
-                ? new Date(data.mender.pat_expires_at).toLocaleString()
-                : "—"
-            }
-          />
+          <Row label="PAT expires at" value={formatTimestamp(data.mender.pat_expires_at)} mono />
           <Row
             label="Last verified"
-            value={
-              data.mender.pat_last_verified_at
-                ? new Date(data.mender.pat_last_verified_at).toLocaleString()
-                : "—"
-            }
+            value={formatTimestamp(data.mender.pat_last_verified_at)}
+            mono
           />
           <Row
             label="Webhook secret"

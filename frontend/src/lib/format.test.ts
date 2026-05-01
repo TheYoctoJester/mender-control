@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { formatDate, formatTimestamp } from "./format";
+
+// We pin the timezone via TZ at the test runner level if needed, but
+// for these assertions we feed timestamps that survive timezone drift
+// because they include explicit offset information; we then verify
+// only the date prefix to avoid coupling to the host timezone.
+
+describe("formatTimestamp", () => {
+  it("uses YYYY-MM-DD HH:MM:SS layout", () => {
+    const out = formatTimestamp("2026-05-01T08:59:23Z");
+    // The exact hour depends on the runner's timezone; assert the
+    // shape rather than the literal hour.
+    expect(out).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+  });
+
+  it("preserves the date in UTC even if the runner is in UTC", () => {
+    process.env.TZ = "UTC";
+    expect(formatTimestamp("2026-05-01T08:59:23Z")).toBe("2026-05-01 08:59:23");
+  });
+
+  it("returns the dash placeholder for null, undefined, empty, invalid", () => {
+    expect(formatTimestamp(null)).toBe("—");
+    expect(formatTimestamp(undefined)).toBe("—");
+    expect(formatTimestamp("")).toBe("—");
+    expect(formatTimestamp("not-a-date")).toBe("—");
+  });
+
+  it("accepts a Date instance", () => {
+    process.env.TZ = "UTC";
+    const out = formatTimestamp(new Date("2026-05-01T08:59:23Z"));
+    expect(out).toBe("2026-05-01 08:59:23");
+  });
+});
+
+describe("formatDate", () => {
+  it("returns just the YYYY-MM-DD part", () => {
+    process.env.TZ = "UTC";
+    expect(formatDate("2026-05-01T23:00:00Z")).toBe("2026-05-01");
+  });
+
+  it("falls back to dash on invalid input", () => {
+    expect(formatDate("nope")).toBe("—");
+  });
+});

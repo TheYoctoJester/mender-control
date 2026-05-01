@@ -4,6 +4,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import type { DeviceStatus } from "../lib/api/types";
+import { formatTimestamp } from "../lib/format";
 
 const statusTone = {
   accepted: "success",
@@ -118,7 +119,9 @@ export function DevicesPage() {
                       </Td>
                       <Td>{d.device_type || "—"}</Td>
                       <Td>{d.installed_artifact || "—"}</Td>
-                      <Td>{d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : "—"}</Td>
+                      <Td>
+                        <span className="font-mono text-xs">{formatTimestamp(d.last_seen_at)}</span>
+                      </Td>
                     </tr>
                   ))}
                 </tbody>

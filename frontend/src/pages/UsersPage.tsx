@@ -9,6 +9,7 @@ import { Field, Input, Select } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
 import type { UserRole } from "../lib/api/types";
+import { formatTimestamp } from "../lib/format";
 
 const createSchema = z.object({
   email: z.string().email("Enter a valid email"),
@@ -132,9 +133,9 @@ export function UsersPage() {
                           </Pill>
                         </Td>
                         <Td>
-                          {u.last_login_at
-                            ? new Date(u.last_login_at).toLocaleString()
-                            : "Never"}
+                          <span className="font-mono text-xs">
+                            {u.last_login_at ? formatTimestamp(u.last_login_at) : "Never"}
+                          </span>
                         </Td>
                       </tr>
                     ))}

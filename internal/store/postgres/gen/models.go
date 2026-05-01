@@ -23,6 +23,21 @@ type AuditEvent struct {
 	Metadata    []byte
 }
 
+type CatalogEntry struct {
+	ID                uuid.UUID
+	Name              string
+	MenderReleaseName string
+	Description       string
+	Changelog         string
+	Channel           string
+	Visible           bool
+	DeviceTypes       []byte
+	PublishedAt       pgtype.Timestamptz
+	PublishedBy       *uuid.UUID
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type Device struct {
 	ID                uuid.UUID
 	Name              string

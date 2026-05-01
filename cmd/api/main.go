@@ -85,6 +85,7 @@ func run(configFile string) error {
 	patStore := postgres.NewMenderPATSecretRepository(pool, masterKey)
 	deviceRepo := postgres.NewDeviceRepository(pool)
 	ownershipRepo := postgres.NewOwnershipRepository(pool)
+	catalogRepo := postgres.NewCatalogRepository(pool)
 
 	workerInserter, err := worker.NewInserter(pool)
 	if err != nil {
@@ -115,6 +116,7 @@ func run(configFile string) error {
 		MenderPATStore: patStore,
 		Devices:        deviceRepo,
 		Ownerships:     ownershipRepo,
+		Catalog:        catalogRepo,
 		WorkerInserter: workerInserter,
 		Logger:         logger,
 	})

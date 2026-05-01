@@ -322,3 +322,52 @@ type OwnershipResponse struct {
 	UnassignedBy *uuid.UUID `json:"unassigned_by"`
 	Notes        string     `json:"notes"`
 }
+
+// --- Catalog (slice 6) -----------------------------------------------------
+
+type CatalogEntryResponse struct {
+	ID                uuid.UUID  `json:"id"`
+	Name              string     `json:"name"`
+	MenderReleaseName string     `json:"mender_release_name"`
+	Description       string     `json:"description"`
+	Changelog         string     `json:"changelog"`
+	Channel           string     `json:"channel"`
+	Visible           bool       `json:"visible"`
+	DeviceTypes       []string   `json:"device_types"`
+	PublishedAt       *time.Time `json:"published_at"`
+	PublishedBy       *uuid.UUID `json:"published_by"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+type ListCatalogResponse struct {
+	Items      []CatalogEntryResponse `json:"items"`
+	NextCursor string                 `json:"next_cursor"`
+	Total      *int                   `json:"total"`
+}
+
+type CreateCatalogEntryRequest struct {
+	Name              string   `json:"name"                validate:"required,min=1,max=256"`
+	MenderReleaseName string   `json:"mender_release_name" validate:"required,min=1,max=256"`
+	Description       string   `json:"description"         validate:"omitempty,max=8192"`
+	Changelog         string   `json:"changelog"           validate:"omitempty,max=8192"`
+	Channel           string   `json:"channel"             validate:"required,oneof=stable beta internal"`
+	Visible           bool     `json:"visible"`
+	DeviceTypes       []string `json:"device_types"        validate:"omitempty,dive,min=1,max=256"`
+	// Publish flips published_at/_by to now / the caller in one go;
+	// admins can leave it false to keep the row as a draft.
+	Publish bool `json:"publish"`
+}
+
+type UpdateCatalogEntryRequest struct {
+	Name        *string   `json:"name"         validate:"omitempty,min=1,max=256"`
+	Description *string   `json:"description"  validate:"omitempty,max=8192"`
+	Changelog   *string   `json:"changelog"    validate:"omitempty,max=8192"`
+	Channel     *string   `json:"channel"      validate:"omitempty,oneof=stable beta internal"`
+	Visible     *bool     `json:"visible"`
+	DeviceTypes *[]string `json:"device_types" validate:"omitempty,dive,min=1,max=256"`
+	// Publish toggles the draft state. true → set published_at to
+	// now and published_by to the caller; false → unpublish (set
+	// both to nil). Omitted → leave alone.
+	Publish *bool `json:"publish"`
+}

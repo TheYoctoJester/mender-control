@@ -18,6 +18,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
@@ -49,6 +50,7 @@ type Server struct {
 	menderPATs     mender.PATSecretStore
 	devices        device.Repository
 	ownerships     ownership.Repository
+	catalog        catalog.Repository
 	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
@@ -69,6 +71,7 @@ type ServerDeps struct {
 	MenderPATStore mender.PATSecretStore
 	Devices        device.Repository
 	Ownerships     ownership.Repository
+	Catalog        catalog.Repository
 	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
@@ -90,6 +93,7 @@ func NewServer(d ServerDeps) *Server {
 		menderPATs:     d.MenderPATStore,
 		devices:        d.Devices,
 		ownerships:     d.Ownerships,
+		catalog:        d.Catalog,
 		workerInserter: d.WorkerInserter,
 		validator:      validator.New(validator.WithRequiredStructEnabled()),
 		logger:         d.Logger,
@@ -138,6 +142,7 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/auth/me", s.handleMe)
 		g.Get("/api/v1/auth/csrf", s.handleCSRF)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
+		g.Get("/api/v1/me/catalog", s.handleListMyCatalog)
 
 		// Admin-only routes.
 		g.Group(func(a chi.Router) {
@@ -153,6 +158,11 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/devices", s.handleListDevices)
 			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
 			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
+			a.Get("/api/v1/catalog", s.handleListCatalog)
+			a.Post("/api/v1/catalog", s.handleCreateCatalogEntry)
+			a.Get("/api/v1/catalog/{id}", s.handleGetCatalogEntry)
+			a.Patch("/api/v1/catalog/{id}", s.handleUpdateCatalogEntry)
+			a.Delete("/api/v1/catalog/{id}", s.handleDeleteCatalogEntry)
 		})
 	})
 

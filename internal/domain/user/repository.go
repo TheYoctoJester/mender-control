@@ -38,4 +38,9 @@ type SessionRepository interface {
 	Delete(ctx context.Context, id string) error
 	DeleteForUser(ctx context.Context, userID uuid.UUID) error
 	DeleteExpired(ctx context.Context) (int64, error)
+
+	// SetImpersonation flips the impersonated_user_id on a single
+	// session row. Pass nil to stop impersonating. Returns
+	// ErrSessionNotFound if the row is missing.
+	SetImpersonation(ctx context.Context, sessionID string, impersonated *uuid.UUID) error
 }

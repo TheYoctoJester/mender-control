@@ -70,7 +70,20 @@ type Session struct {
 	ExpiresAt time.Time
 	IPAddr    net.IP
 	UserAgent string
+
+	// ImpersonatedUserID, when non-nil, is the user the session is
+	// currently acting as. UserID is the session owner (the admin
+	// who originally logged in); ImpersonatedUserID is set by
+	// POST /api/v1/admin/impersonate/{id} and cleared by
+	// POST /api/v1/auth/stop-impersonation. The auth layer resolves
+	// the request's effective identity from this column, so the
+	// rest of the API treats the request as if the impersonated
+	// user had logged in.
+	ImpersonatedUserID *uuid.UUID
 }
+
+// IsImpersonating reports whether ImpersonatedUserID is set.
+func (s Session) IsImpersonating() bool { return s.ImpersonatedUserID != nil }
 
 // MaxUserAgentLength matches the column width on sessions.user_agent. Callers
 // must truncate user agents before storage.

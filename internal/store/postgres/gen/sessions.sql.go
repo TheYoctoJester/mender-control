@@ -73,7 +73,8 @@ func (q *Queries) DeleteSessionsForUser(ctx context.Context, userID uuid.UUID) e
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, created_at, expires_at, ip_addr, user_agent
+SELECT id, user_id, created_at, expires_at, ip_addr, user_agent,
+       impersonated_user_id
 FROM sessions
 WHERE id = $1
 `
@@ -88,6 +89,26 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.ExpiresAt,
 		&i.IpAddr,
 		&i.UserAgent,
+		&i.ImpersonatedUserID,
 	)
 	return i, err
+}
+
+const setSessionImpersonation = `-- name: SetSessionImpersonation :execrows
+UPDATE sessions
+SET impersonated_user_id = $2
+WHERE id = $1
+`
+
+type SetSessionImpersonationParams struct {
+	ID                 string
+	ImpersonatedUserID *uuid.UUID
+}
+
+func (q *Queries) SetSessionImpersonation(ctx context.Context, arg SetSessionImpersonationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSessionImpersonation, arg.ID, arg.ImpersonatedUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

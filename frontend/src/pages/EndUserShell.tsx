@@ -2,6 +2,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
 import { BrandLogo } from "../lib/ui/Branding";
 import { Button } from "../lib/ui/Button";
+import { ImpersonationBanner } from "../lib/ui/ImpersonationBanner";
 import { cn } from "../lib/ui/cn";
 
 const nav = [
@@ -21,6 +22,7 @@ export function EndUserShell() {
 
   return (
     <div className="flex min-h-screen flex-col">
+      <ImpersonationBanner />
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
           <div className="flex items-center gap-6">

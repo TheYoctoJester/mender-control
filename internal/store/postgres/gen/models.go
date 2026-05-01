@@ -65,12 +65,13 @@ type Ownership struct {
 }
 
 type Session struct {
-	ID        string
-	UserID    uuid.UUID
-	CreatedAt pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
-	IpAddr    *netip.Addr
-	UserAgent *string
+	ID                 string
+	UserID             uuid.UUID
+	CreatedAt          pgtype.Timestamptz
+	ExpiresAt          pgtype.Timestamptz
+	IpAddr             *netip.Addr
+	UserAgent          *string
+	ImpersonatedUserID *uuid.UUID
 }
 
 type User struct {

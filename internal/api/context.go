@@ -18,3 +18,7 @@ func userFromContext(ctx context.Context) (user.User, bool) {
 func sessionFromContext(ctx context.Context) (user.Session, bool) {
 	return middleware.Session[user.Session](ctx)
 }
+
+func impersonatorFromContext(ctx context.Context) (user.User, bool) {
+	return middleware.Impersonator[user.User](ctx)
+}

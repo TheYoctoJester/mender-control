@@ -6,7 +6,8 @@ INSERT INTO sessions (
 );
 
 -- name: GetSession :one
-SELECT id, user_id, created_at, expires_at, ip_addr, user_agent
+SELECT id, user_id, created_at, expires_at, ip_addr, user_agent,
+       impersonated_user_id
 FROM sessions
 WHERE id = $1;
 
@@ -18,3 +19,8 @@ DELETE FROM sessions WHERE user_id = $1;
 
 -- name: DeleteExpiredSessions :execrows
 DELETE FROM sessions WHERE expires_at < now();
+
+-- name: SetSessionImpersonation :execrows
+UPDATE sessions
+SET impersonated_user_id = $2
+WHERE id = $1;

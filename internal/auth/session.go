@@ -101,26 +101,88 @@ func (s *SessionStore) Issue(ctx context.Context, userID uuid.UUID, opts IssueOp
 	return sess, nil
 }
 
-// Resolve loads a session by ID and verifies it has not expired. ErrSessionExpired
-// is returned for expired sessions; callers must treat them as logged out.
-func (s *SessionStore) Resolve(ctx context.Context, id string) (user.Session, user.User, error) {
+// ResolvedSession carries the result of validating a session cookie:
+// the session row itself, the effective user the request acts as,
+// and (when impersonation is active) the original session owner.
+type ResolvedSession struct {
+	Session      user.Session
+	EffectiveUser user.User
+	// Impersonator is non-nil when Session.ImpersonatedUserID is set;
+	// it holds the session-owner user (the admin). The middleware
+	// uses this to surface the impersonator on the request context
+	// so /auth/me can show "you're acting as X" and the audit
+	// codes for start/stop have the real human as actor.
+	Impersonator *user.User
+}
+
+// Resolve loads a session by ID, validates it has not expired, and
+// resolves the effective user the request will act as. When the
+// session has impersonated_user_id set, the effective user is the
+// impersonated one and Impersonator is filled with the session
+// owner; the rest of the API treats the request as if the
+// impersonated user had logged in directly.
+//
+// ErrSessionExpired is returned for expired sessions, ErrDisabled
+// for disabled users (either side of impersonation), and the
+// session is dropped before returning.
+func (s *SessionStore) Resolve(ctx context.Context, id string) (ResolvedSession, error) {
 	sess, err := s.sessions.Get(ctx, id)
 	if err != nil {
-		return user.Session{}, user.User{}, err
+		return ResolvedSession{}, err
 	}
 	if !sess.ExpiresAt.After(s.now()) {
 		_ = s.sessions.Delete(ctx, id)
-		return user.Session{}, user.User{}, user.ErrSessionExpired
+		return ResolvedSession{}, user.ErrSessionExpired
 	}
-	u, err := s.users.Get(ctx, sess.UserID)
+	owner, err := s.users.Get(ctx, sess.UserID)
 	if err != nil {
-		return user.Session{}, user.User{}, err
+		return ResolvedSession{}, err
 	}
-	if u.Status == user.StatusDisabled {
-		_ = s.sessions.DeleteForUser(ctx, u.ID)
-		return user.Session{}, user.User{}, user.ErrDisabled
+	if owner.Status == user.StatusDisabled {
+		_ = s.sessions.DeleteForUser(ctx, owner.ID)
+		return ResolvedSession{}, user.ErrDisabled
 	}
-	return sess, u, nil
+
+	if sess.ImpersonatedUserID == nil {
+		return ResolvedSession{Session: sess, EffectiveUser: owner}, nil
+	}
+
+	// Impersonation in progress: the effective identity is the
+	// impersonated user; the session owner becomes the
+	// impersonator, surfaced to handlers but not used as the
+	// effective identity.
+	impersonated, err := s.users.Get(ctx, *sess.ImpersonatedUserID)
+	if err != nil {
+		// The target user was deleted (FK is ON DELETE CASCADE on
+		// the impersonated_user_id column, so we shouldn't see
+		// this in practice). Clear impersonation and fall back to
+		// the admin's identity.
+		_ = s.sessions.SetImpersonation(ctx, sess.ID, nil)
+		sess.ImpersonatedUserID = nil
+		return ResolvedSession{Session: sess, EffectiveUser: owner}, nil
+	}
+	if impersonated.Status == user.StatusDisabled {
+		// Refuse to impersonate a disabled user; clear and act as
+		// the admin until a fresh impersonation is started.
+		_ = s.sessions.SetImpersonation(ctx, sess.ID, nil)
+		sess.ImpersonatedUserID = nil
+		return ResolvedSession{Session: sess, EffectiveUser: owner}, nil
+	}
+
+	imp := owner
+	return ResolvedSession{
+		Session:       sess,
+		EffectiveUser: impersonated,
+		Impersonator:  &imp,
+	}, nil
+}
+
+// SetImpersonation flips the impersonated_user_id column on a session
+// row. Callers (the impersonate / stop handlers) construct the
+// userID; pass nil to stop. This wraps the SessionRepository so the
+// rest of the codebase doesn't reach into it directly.
+func (s *SessionStore) SetImpersonation(ctx context.Context, sessionID string, impersonated *uuid.UUID) error {
+	return s.sessions.SetImpersonation(ctx, sessionID, impersonated)
 }
 
 // Revoke deletes a single session. Idempotent.

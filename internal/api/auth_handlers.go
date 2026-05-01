@@ -80,7 +80,12 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "no session")
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.MeResponseFromDomain(u))
+	resp := dto.MeResponseFromDomain(u)
+	if imp, ok := impersonatorFromContext(r.Context()); ok {
+		brief := dto.UserBriefFromDomain(imp)
+		resp.Impersonator = &brief
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // GET /api/v1/auth/csrf (user)

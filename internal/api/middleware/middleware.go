@@ -20,6 +20,7 @@ const (
 	ctxKeyLogger
 	ctxKeySession
 	ctxKeyUser
+	ctxKeyImpersonator
 )
 
 const (
@@ -126,6 +127,23 @@ func SetSession[S any](ctx context.Context, s S) context.Context {
 // of S if none is set.
 func Session[S any](ctx context.Context) (S, bool) {
 	v, ok := ctx.Value(ctxKeySession).(S)
+	return v, ok
+}
+
+// SetImpersonator places the session-owner user on the context when
+// the resolved session is impersonating someone. The User on the
+// context is the EFFECTIVE user (the impersonated one); handlers
+// that need to know who is really behind the request — primarily
+// /auth/me and the audit emitters for impersonation start/stop —
+// pull the impersonator via Impersonator[U]().
+func SetImpersonator[U any](ctx context.Context, u U) context.Context {
+	return context.WithValue(ctx, ctxKeyImpersonator, u)
+}
+
+// Impersonator returns the session-owner user when the request is
+// running under impersonation; the zero value + false otherwise.
+func Impersonator[U any](ctx context.Context) (U, bool) {
+	v, ok := ctx.Value(ctxKeyImpersonator).(U)
 	return v, ok
 }
 

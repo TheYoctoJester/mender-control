@@ -8,14 +8,20 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
-// ResolveFunc resolves a session ID into the session and the owning user.
-// The auth package's SessionStore is wrapped with ResolveWithStore.
-type ResolveFunc func(r *http.Request, sessionID string) (user.Session, user.User, error)
+// ResolveFunc resolves a session ID into the session, the EFFECTIVE
+// user the request acts as, and (when impersonation is in flight)
+// the session-owner user. The auth package's SessionStore is wrapped
+// with ResolveWithStore.
+type ResolveFunc func(r *http.Request, sessionID string) (user.Session, user.User, *user.User, error)
 
 // ResolveWithStore adapts an *auth.SessionStore into a ResolveFunc.
 func ResolveWithStore(store *auth.SessionStore) ResolveFunc {
-	return func(r *http.Request, id string) (user.Session, user.User, error) {
-		return store.Resolve(r.Context(), id)
+	return func(r *http.Request, id string) (user.Session, user.User, *user.User, error) {
+		got, err := store.Resolve(r.Context(), id)
+		if err != nil {
+			return user.Session{}, user.User{}, nil, err
+		}
+		return got.Session, got.EffectiveUser, got.Impersonator, nil
 	}
 }
 
@@ -31,7 +37,7 @@ func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.
 				write401(w, r)
 				return
 			}
-			sess, u, err := resolve(r, c.Value)
+			sess, u, imp, err := resolve(r, c.Value)
 			if err != nil {
 				if errors.Is(err, user.ErrSessionNotFound) ||
 					errors.Is(err, user.ErrSessionExpired) ||
@@ -46,6 +52,9 @@ func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.
 			}
 			ctx := SetSession(r.Context(), sess)
 			ctx = SetUser(ctx, u)
+			if imp != nil {
+				ctx = SetImpersonator(ctx, *imp)
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

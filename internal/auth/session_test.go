@@ -53,12 +53,15 @@ func TestSessionStore_IssueAndResolve(t *testing.T) {
 		t.Errorf("expires_at not after created_at: %v vs %v", sess.ExpiresAt, sess.CreatedAt)
 	}
 
-	gotSess, gotUser, err := store.Resolve(ctx, sess.ID)
+	got, err := store.Resolve(ctx, sess.ID)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if gotSess.ID != sess.ID || gotUser.ID != u.ID {
-		t.Errorf("resolve mismatch: %+v %+v", gotSess, gotUser)
+	if got.Session.ID != sess.ID || got.EffectiveUser.ID != u.ID {
+		t.Errorf("resolve mismatch: %+v %+v", got.Session, got.EffectiveUser)
+	}
+	if got.Impersonator != nil {
+		t.Errorf("non-impersonating session should leave Impersonator nil; got %+v", got.Impersonator)
 	}
 }
 
@@ -103,7 +106,7 @@ func TestSessionStore_ResolveExpired(t *testing.T) {
 		t.Fatalf("seed expired session: %v", err)
 	}
 
-	_, _, err := store.Resolve(ctx, expired.ID)
+	_, err := store.Resolve(ctx, expired.ID)
 	if !errors.Is(err, user.ErrSessionExpired) {
 		t.Errorf("expected ErrSessionExpired, got %v", err)
 	}
@@ -117,7 +120,7 @@ func TestSessionStore_ResolveDisabledUser(t *testing.T) {
 	if err := repo.SetStatus(ctx, u.ID, user.StatusDisabled); err != nil {
 		t.Fatalf("disable user: %v", err)
 	}
-	_, _, err := store.Resolve(ctx, sess.ID)
+	_, err := store.Resolve(ctx, sess.ID)
 	if !errors.Is(err, user.ErrDisabled) {
 		t.Errorf("expected ErrDisabled, got %v", err)
 	}

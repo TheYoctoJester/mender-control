@@ -210,6 +210,23 @@ func (f *Fake) DeleteExpiredSessions(_ context.Context) (int64, error) {
 	return n, nil
 }
 
+func (f *Fake) SetSessionImpersonation(_ context.Context, sessionID string, impersonated *uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.sessions[sessionID]
+	if !ok {
+		return ErrSessionNotFound
+	}
+	if impersonated == nil {
+		s.ImpersonatedUserID = nil
+	} else {
+		v := *impersonated
+		s.ImpersonatedUserID = &v
+	}
+	f.sessions[sessionID] = s
+	return nil
+}
+
 // FakeSession exposes the Fake as a SessionRepository under the
 // SessionRepository interface name. It returns the receiver wrapped to
 // expose the session methods under the SessionRepository interface — useful
@@ -237,4 +254,8 @@ func (s *sessionFacade) DeleteForUser(ctx context.Context, userID uuid.UUID) err
 
 func (s *sessionFacade) DeleteExpired(ctx context.Context) (int64, error) {
 	return (*Fake)(s).DeleteExpiredSessions(ctx)
+}
+
+func (s *sessionFacade) SetImpersonation(ctx context.Context, sessionID string, impersonated *uuid.UUID) error {
+	return (*Fake)(s).SetSessionImpersonation(ctx, sessionID, impersonated)
 }

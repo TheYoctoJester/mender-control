@@ -141,6 +141,10 @@ func (s *Server) Routes() http.Handler {
 		g.Post("/api/v1/auth/logout", s.handleLogout)
 		g.Get("/api/v1/auth/me", s.handleMe)
 		g.Get("/api/v1/auth/csrf", s.handleCSRF)
+		// stop-impersonation must be reachable while the effective
+		// role is the impersonated end_user, so it sits OUTSIDE
+		// the AdminOnly subgroup below.
+		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
 		g.Get("/api/v1/me/catalog", s.handleListMyCatalog)
 
@@ -163,6 +167,7 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/catalog/{id}", s.handleGetCatalogEntry)
 			a.Patch("/api/v1/catalog/{id}", s.handleUpdateCatalogEntry)
 			a.Delete("/api/v1/catalog/{id}", s.handleDeleteCatalogEntry)
+			a.Post("/api/v1/admin/impersonate/{user_id}", s.handleImpersonate)
 		})
 	})
 

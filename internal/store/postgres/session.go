@@ -62,6 +62,10 @@ func (r *SessionRepository) Get(ctx context.Context, id string) (user.Session, e
 	if row.IpAddr != nil && row.IpAddr.IsValid() {
 		s.IPAddr = row.IpAddr.AsSlice()
 	}
+	if row.ImpersonatedUserID != nil {
+		v := *row.ImpersonatedUserID
+		s.ImpersonatedUserID = &v
+	}
 	return s, nil
 }
 
@@ -75,6 +79,23 @@ func (r *SessionRepository) DeleteForUser(ctx context.Context, userID uuid.UUID)
 
 func (r *SessionRepository) DeleteExpired(ctx context.Context) (int64, error) {
 	return r.q().DeleteExpiredSessions(ctx)
+}
+
+// SetImpersonation flips the impersonated_user_id on the row whose
+// id is sessionID. Pass nil to stop impersonating. Returns
+// user.ErrSessionNotFound when the row is missing.
+func (r *SessionRepository) SetImpersonation(ctx context.Context, sessionID string, impersonated *uuid.UUID) error {
+	rows, err := r.q().SetSessionImpersonation(ctx, gen.SetSessionImpersonationParams{
+		ID:                 sessionID,
+		ImpersonatedUserID: impersonated,
+	})
+	if err != nil {
+		return fmt.Errorf("setting session impersonation: %w", err)
+	}
+	if rows == 0 {
+		return user.ErrSessionNotFound
+	}
+	return nil
 }
 
 func ipToAddr(ip []byte) *netip.Addr {

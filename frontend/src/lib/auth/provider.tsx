@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { apiRequest, ApiError } from "../api/client";
-import type { AuthMeResponse, LoginRequest, UserBrief } from "../api/types";
+import type {
+  AuthMeResponse,
+  ImpersonationStateResponse,
+  LoginRequest,
+  UserBrief,
+} from "../api/types";
 import { AuthContext, type AuthContextValue, type AuthStatus } from "./context";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserBrief | null>(null);
+  const [impersonator, setImpersonator] = useState<UserBrief | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
   const inFlight = useRef<Promise<void> | null>(null);
 
@@ -18,10 +24,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const me = await apiRequest<AuthMeResponse>("/api/v1/auth/me");
         setUser(me);
+        setImpersonator(me.impersonator ?? null);
         setStatus("authenticated");
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setUser(null);
+          setImpersonator(null);
           setStatus("anonymous");
           return;
         }
@@ -29,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // login page; for the bootstrap, treat as anonymous so the
         // login page renders.
         setUser(null);
+        setImpersonator(null);
         setStatus("anonymous");
       }
     })();
@@ -47,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onUnauth = () => {
       setUser(null);
+      setImpersonator(null);
       setStatus("anonymous");
     };
     window.addEventListener("mc:unauthorized", onUnauth);
@@ -59,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: req,
     });
     setUser(res.user);
+    setImpersonator(null);
     setStatus("authenticated");
     return res.user;
   }, []);
@@ -71,12 +82,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // clear local state — the user clicked Log out for a reason.
     }
     setUser(null);
+    setImpersonator(null);
     setStatus("anonymous");
   }, []);
 
+  const impersonate = useCallback(async (userID: string) => {
+    const res = await apiRequest<ImpersonationStateResponse>(
+      `/api/v1/admin/impersonate/${userID}`,
+      { method: "POST" },
+    );
+    setUser(res.user);
+    setImpersonator(res.impersonator ?? null);
+    setStatus("authenticated");
+    return res.user;
+  }, []);
+
+  const stopImpersonating = useCallback(async () => {
+    const res = await apiRequest<ImpersonationStateResponse>(
+      "/api/v1/auth/stop-impersonation",
+      { method: "POST" },
+    );
+    setUser(res.user);
+    setImpersonator(null);
+    setStatus("authenticated");
+    return res.user;
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, login, logout, refresh }),
-    [user, status, login, logout, refresh],
+    () => ({
+      user,
+      impersonator,
+      status,
+      login,
+      logout,
+      refresh,
+      impersonate,
+      stopImpersonating,
+    }),
+    [user, impersonator, status, login, logout, refresh, impersonate, stopImpersonating],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -21,7 +21,20 @@ export type User = UserBrief & {
   device_count?: number;
 };
 
-export type AuthMeResponse = UserBrief;
+// /auth/me grew an `impersonator` field in the impersonation
+// slice: when set, the request is operating as the user in the
+// body, while the session was originally opened by the
+// impersonator (the admin). The SPA reads it to render the
+// impersonation banner.
+export type AuthMeResponse = UserBrief & {
+  impersonator?: UserBrief;
+};
+
+export type ImpersonationStateResponse = {
+  impersonating: boolean;
+  user: UserBrief;
+  impersonator?: UserBrief;
+};
 
 export type LoginRequest = {
   email: string;

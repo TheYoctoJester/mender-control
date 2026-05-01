@@ -47,6 +47,10 @@ type MeResponse struct {
 	DisplayName string     `json:"display_name"`
 	Role        string     `json:"role"`
 	LastLoginAt *time.Time `json:"last_login_at"`
+	// Impersonator is non-nil when the request is operating under
+	// impersonation. The SPA reads it to render a "you are
+	// impersonating X — stop" banner across both shells.
+	Impersonator *UserBrief `json:"impersonator,omitempty"`
 }
 
 func MeResponseFromDomain(u user.User) MeResponse {
@@ -61,6 +65,21 @@ func MeResponseFromDomain(u user.User) MeResponse {
 
 type CSRFResponse struct {
 	CSRFToken string `json:"csrf_token"`
+}
+
+// ImpersonationStateResponse is returned by both
+// POST /api/v1/admin/impersonate/{user_id} and
+// POST /api/v1/auth/stop-impersonation. The SPA refetches
+// /auth/me after either call, so the response shape only needs
+// to carry enough for an immediate UI update.
+type ImpersonationStateResponse struct {
+	Impersonating bool       `json:"impersonating"`
+	// User is the EFFECTIVE identity after the call: the target on
+	// start, the admin on stop.
+	User UserBrief `json:"user"`
+	// Impersonator is the session owner on a start call; nil on a
+	// stop call.
+	Impersonator *UserBrief `json:"impersonator,omitempty"`
 }
 
 // --- Users (admin) ----------------------------------------------------------

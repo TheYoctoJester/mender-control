@@ -53,14 +53,19 @@ unmatched non-API path; `/assets/*` carries the immutable cache
 header; missing assets 404 (no SPA-shell fallback for asset URLs to
 avoid masking stale-bundle issues).
 
-The next slice is **7 — Deployments**. The end-user shell already
-has the Devices and Releases views (slice 5.5 + slice 6); slice 7
-adds the deploy action and per-deployment status polling. After
-that, only PAT rotation (slice 8) and the Helm chart (slice 10)
-remain.
+Slice 7 (Deployments) shipped on 2026-05-01: admin and end-user
+both have a Deploy button on every published catalog entry, the
+deployment list / detail pages live under `/deployments` and
+`/me/deployments`, and the worker creates each chunk against
+Mender Server, polls per-chunk status with the §6.2 adaptive
+interval, and rolls per-chunk stats up to the parent. Abort fans
+out per-chunk through a background job.
 
-Other future slices: deployments (7), PAT rotation (8), Helm
-chart (10).
+The next slice is **8 — PAT rotation**: automatic 60–30 day
+rotation, manual recovery for plan-change-induced revocation, and
+a visible PAT-health surface (`00-research-findings.md` §2.1,
+`03-mender-server-integration.md` §3). After that, only the Helm
+chart (slice 10) remains.
 
 ---
 
@@ -281,8 +286,8 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 5 | Ownership entity + `POST/DELETE /ownerships` + `GET /me/devices` (backend) | ✅ done |
 | 5.5 | End-user SPA shell at `/me/devices` + role-aware routing + admin "View as end user" | ✅ done |
 | 6 | Catalog (release curation) — backend + admin SPA + end-user Releases page | ✅ done |
-| **7** | **Deployments — chunking + status polling + abort** | **next** |
-| 8 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | future |
+| 7 | Deployments — chunking + status polling + abort (backend + admin/end-user UI) | ✅ done |
+| **8** | **PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`)** | **next** |
 | 9 | Frontend end-user shell + ownership/catalog/deployment UI | future |
 | 10 | Helm chart | future |
 
@@ -392,50 +397,47 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 7 — Deployments (chunking + status polling + abort)
+### Slice 8 — PAT rotation flow
 
-Goal: end users (and admins) can deploy a catalog release to a chosen
-subset of owned devices. The deployment is chunked at the
-configured chunk size (default 5000 devices/chunk per
-`03-mender-server-integration.md` §5), polled by a worker job for
-status updates, and abortable from the admin UI.
+Goal: keep the Mender Server PAT alive without operator
+intervention. The product requires Enterprise; an Enterprise PAT
+expires after 90 days (`00-research-findings.md` §2.1). v1 needs
+to rotate automatically 60–30 days before expiry, recover
+gracefully when a plan change revokes the PAT, and expose a
+PAT-health surface in the admin UI.
 
-This is the largest single slice in the v1 plan. The high-level
-shape:
+The high-level shape:
 
-1. Migration: `deployments` and `mender_deployments` tables per
-   `06-database-schema.md` §4.7–§4.8.
-2. `internal/domain/deployment/` — entity, repository interface,
-   fakes.
-3. Postgres impl + sqlc queries.
-4. Mender client: `POST /deployments/deployments` per
-   `03-mender-server-integration.md` §5. Parse the deployment ID
-   from the `Location` header, NOT the body. Per-deployment
-   status fetch.
-5. River jobs: `deployment_chunk_create`, `deployment_status_poll`
-   (adaptive interval per `03` §6), `deployment_abort_one`.
-6. API endpoints:
-   - `POST /api/v1/deployments` (any auth): create — body has
-     `catalog_entry_id` + `device_ids`. End users restricted to
-     their own devices; admins can target any.
-   - `GET /api/v1/deployments` (admin) and
-     `GET /api/v1/me/deployments` (end user, scoped to deployments
-     they initiated).
-   - `GET /api/v1/deployments/{id}` (auth-aware: end users see
-     only their own).
-   - `POST /api/v1/deployments/{id}/abort`.
-7. Audit codes: `deployment.create`, `deployment.abort`.
-8. SPA: end-user "Deploy" wizard from `/me/catalog/{id}` flowing
-   into a `/me/deployments` progress page; admin equivalents.
-9. Tests: chunking math, polling-cadence transitions, abort
-   semantics; postgres-backed integration; live e2e against the
-   Hosted Mender tenant.
+1. Migration: `mender_pat_pending` (a freshly-minted, not-yet-active
+   PAT) and `mender_pat_revoking` (the previous PAT, kept around
+   long enough to revoke on success). Both AES-256-GCM encrypted
+   under the master key, same scheme as `mender_pat_secret`.
+2. Worker job `mender_pat_rotate` (recurring): when the active PAT
+   is within the rotation window, mint a new one via the Mender
+   useradm API, persist into `mender_pat_pending`, swap into
+   `mender_pat_secret`, then revoke the old one (best-effort) and
+   drop it from `mender_pat_revoking`.
+3. `system_config.pat_state` widens from the slice-3 set to also
+   include `rotating` (a rotation is in flight) and a `rotation_failed`
+   sticky state with the underlying error.
+4. Admin UI: extend the System config / Mender bootstrap pages to
+   show next-rotation timestamp, rotation history, and a "Rotate
+   now" button that just enqueues the job out-of-cadence.
+5. Recovery: when the active PAT 401s with a Mender-categorised
+   `pat_revoked` error (e.g. plan change), the worker flips
+   `pat_state` to `invalid` and surfaces a banner on every admin
+   page asking the operator to re-bootstrap. End users see no
+   change other than stale device data.
+6. Tests: cassette-backed unit tests for the rotation client call,
+   integration tests for the state machine in
+   `internal/store/postgres`, e2e dry-run against Hosted Mender
+   under `MENDER_TEST_*`.
 
-After slice 7, slices 8 (PAT rotation) and 10 (Helm) are all
-that's left of v1. The originally-numbered slice 9 (full end-user
-SPA buildout) is mostly absorbed into 5.5 + 6 + 7 — only an
-end-user audit-trail page (`GET /me/audit`) and per-device
-detail-page polish remain from its scope.
+After slice 8, only the Helm chart (slice 10) remains. The
+originally-numbered slice 9 (full end-user SPA buildout) is
+already absorbed into 5.5 + 6 + 7 — only an end-user audit-trail
+page (`GET /me/audit`) and per-device detail-page polish remain
+from its scope.
 
 ### How to start the next session productively
 

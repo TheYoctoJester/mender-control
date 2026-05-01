@@ -209,6 +209,16 @@ type RotateWebhookSecretResponse struct {
 	RotatedAt time.Time `json:"rotated_at"`
 }
 
+// BrandingResponse is the public-safe subset of system_config used by
+// the SPA to whitelabel the chrome (product name, primary color, logo).
+// Served without auth so the LoginPage can render before a session
+// exists. No PAT, webhook, or operational tunables leak.
+type BrandingResponse struct {
+	ProductName  string `json:"product_name"`
+	PrimaryColor string `json:"primary_color"`
+	LogoURL      string `json:"logo_url"`
+}
+
 // --- System config (admin) -------------------------------------------------
 
 type SystemConfigMender struct {

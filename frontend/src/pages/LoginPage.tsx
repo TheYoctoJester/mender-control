@@ -7,6 +7,7 @@ import { useAuth } from "../lib/auth/hooks";
 import { isAccessible, roleHome } from "../lib/auth/routes";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useBranding } from "../lib/queries/branding";
 import { Field, Input } from "../lib/ui/Input";
 import { ApiError } from "../lib/api/client";
 
@@ -19,6 +20,7 @@ type FormValues = z.infer<typeof schema>;
 
 export function LoginPage() {
   const { login, status, user } = useAuth();
+  const { branding } = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -66,7 +68,20 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Mender Control</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            {branding.logo_url ? (
+              <img
+                src={branding.logo_url}
+                alt=""
+                aria-hidden
+                className="h-6 w-auto"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                }}
+              />
+            ) : null}
+            <span>{branding.product_name}</span>
+          </CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">Sign in to continue.</p>
         </CardHeader>
         <CardBody>

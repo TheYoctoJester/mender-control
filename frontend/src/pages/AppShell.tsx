@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
+import { BrandLogo } from "../lib/ui/Branding";
 import { Button } from "../lib/ui/Button";
 import { cn } from "../lib/ui/cn";
 
@@ -25,9 +26,7 @@ export function AppShell() {
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
           <div className="flex items-center gap-6">
-            <span className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              Mender Control
-            </span>
+            <BrandLogo />
             <nav className="hidden items-center gap-1 md:flex">
               {nav.map((item) => (
                 <NavLink

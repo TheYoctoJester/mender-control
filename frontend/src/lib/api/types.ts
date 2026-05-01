@@ -150,6 +150,14 @@ export type RotateWebhookSecretResponse = {
   rotated_at: string;
 };
 
+// Public-safe branding shape served at GET /api/v1/branding (no auth).
+// Used by the SPA to whitelabel chrome before a session exists.
+export type Branding = {
+  product_name: string;
+  primary_color: string;
+  logo_url: string;
+};
+
 export type DeviceStatus =
   | "pending"
   | "accepted"

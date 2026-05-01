@@ -371,6 +371,26 @@ func (s *Server) recordSystemConfigChange(r *http.Request, changed map[string]an
 	})
 }
 
+// GET /api/v1/branding (public)
+//
+// Returns the public-safe subset of system_config used by the SPA to
+// whitelabel the chrome. Served without auth because the login page
+// renders before a session exists. Only product_name, primary_color,
+// and logo_url leak — never the PAT, webhook secret, or operational
+// tunables.
+func (s *Server) handleGetBranding(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.sysconfigRepo.Get(r.Context())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.BrandingResponse{
+		ProductName:  cfg.BrandingProductName,
+		PrimaryColor: cfg.BrandingPrimaryColor,
+		LogoURL:      cfg.BrandingLogoURL,
+	})
+}
+
 // PUT /api/v1/system/mender/webhook-secret (admin)
 //
 // Generates a fresh 32-byte random secret, persists it (encrypted via

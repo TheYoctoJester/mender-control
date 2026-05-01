@@ -10,6 +10,7 @@ import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
+import { useBrandedTitle } from "./lib/ui/Branding";
 import type { UserRole } from "./lib/api/types";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -50,6 +51,7 @@ function RoleHomeRedirect() {
 }
 
 export function App() {
+  useBrandedTitle();
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

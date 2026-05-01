@@ -121,6 +121,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/healthz", s.healthz)
 	r.Get("/readyz", s.readyz)
 	r.Post("/api/v1/auth/login", s.handleLogin)
+	r.Get("/api/v1/branding", s.handleGetBranding)
 	// Mender Server is the caller; signature-authenticated below.
 	// Sits outside the auth-required group on purpose (no session
 	// cookie, no CSRF token) and outside the admin group (Mender's

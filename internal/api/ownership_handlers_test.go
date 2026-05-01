@@ -67,7 +67,11 @@ func TestAssignOwnership_HappyPath(t *testing.T) {
 	}
 }
 
-func TestAssignOwnership_RejectsNonEndUser(t *testing.T) {
+func TestAssignOwnership_AdminTargetIsAllowed(t *testing.T) {
+	// 04-domain-model.md §4.2 (revised 2026-05-01): admins can own
+	// devices, intentionally. The handler still rejects disabled
+	// users, exercised in TestAssignOwnership_RejectsDisabledTarget
+	// below.
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	otherAdmin := seedUser(t, repo, "admin2@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
@@ -87,8 +91,38 @@ func TestAssignOwnership_RejectsNonEndUser(t *testing.T) {
 		t.Fatalf("POST /ownerships: %v", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Errorf("status = %d, want 201", resp.StatusCode)
+	}
+}
+
+func TestAssignOwnership_RejectsDisabledTarget(t *testing.T) {
+	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	disabled := seedUser(t, repo, "disabled@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	// Flip the seeded user into the disabled state on the repo so
+	// the handler's status check fires.
+	if err := repo.SetStatus(t.Context(), disabled.ID, user.StatusDisabled); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	dev := seedFakeDevice(t, df, device.StatusAccepted)
+
+	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
+
+	req := dto.AssignOwnershipRequest{DeviceID: dev.ID, OwnerID: disabled.ID}
+	body, _ := json.Marshal(req)
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/ownerships", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	r.Header.Set("X-CSRF-Token", csrf)
+
+	resp, err := srv.Client().Do(r)
+	if err != nil {
+		t.Fatalf("POST /ownerships: %v", err)
+	}
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want 422 (admin can't be device owner)", resp.StatusCode)
+		t.Errorf("status = %d, want 422 (disabled target refused)", resp.StatusCode)
 	}
 }
 

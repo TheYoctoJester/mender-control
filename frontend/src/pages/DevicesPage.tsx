@@ -43,10 +43,11 @@ export function DevicesPage() {
     page_size: 50,
   });
 
-  // End-users list, used both for the dialog dropdown and for
-  // resolving owner_id → email in the table. We fetch enough rows for
-  // the typical small-tenant case; pagination is a slice-9 concern.
-  const usersQ = useListUsers({ role: "end_user", page_size: 200 });
+  // Full users list — both end_users and admins are valid owners
+  // per 04-domain-model.md §4.2 (revised 2026-05-01). Used both
+  // for the dialog dropdown and for resolving owner_id → email in
+  // the table. Pagination is a later-slice concern.
+  const usersQ = useListUsers({ page_size: 200 });
 
   const userByID = useMemo(() => {
     const map = new Map<string, { email: string; display_name: string }>();
@@ -157,7 +158,7 @@ export function DevicesPage() {
 
       <AssignDialog
         device={assignTarget}
-        endUsers={usersQ.data?.items ?? []}
+        candidates={usersQ.data?.items ?? []}
         onClose={() => setAssignTarget(null)}
       />
     </div>
@@ -232,11 +233,14 @@ function DeviceRow({
 
 function AssignDialog({
   device,
-  endUsers,
+  candidates,
   onClose,
 }: {
   device: DeviceListItem | null;
-  endUsers: { id: string; email: string; display_name: string }[];
+  // Every assignable user (admins + end_users). The dialog
+  // optgroups them so admin targets are visually distinct from
+  // end_user targets without hiding either.
+  candidates: { id: string; email: string; display_name: string; role: string }[];
   onClose: () => void;
 }) {
   const assign = useAssignOwnership();
@@ -300,17 +304,20 @@ function AssignDialog({
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>
         <Field
-          label="End user"
+          label="Owner"
           htmlFor="ao-user"
           error={form.formState.errors.owner_id?.message}
         >
           <Select id="ao-user" {...form.register("owner_id")}>
-            <option value="">Select an end user…</option>
-            {endUsers.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.email} — {u.display_name}
-              </option>
-            ))}
+            <option value="">Select an owner…</option>
+            <OwnerOptgroup
+              label="End users"
+              users={candidates.filter((u) => u.role === "end_user")}
+            />
+            <OwnerOptgroup
+              label="Admins"
+              users={candidates.filter((u) => u.role === "customer_admin")}
+            />
           </Select>
         </Field>
         <Field label="Notes (optional)" htmlFor="ao-notes" hint="Visible to admins.">
@@ -329,17 +336,36 @@ function AssignDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={assign.isPending || !endUsers.length}>
+          <Button type="submit" disabled={assign.isPending || !candidates.length}>
             {assign.isPending ? "Saving…" : "Save"}
           </Button>
         </div>
-        {!endUsers.length ? (
+        {!candidates.length ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            No end users yet. Create one on the Users page first.
+            No users to assign yet. Create one on the Users page first.
           </p>
         ) : null}
       </form>
     </Dialog>
+  );
+}
+
+function OwnerOptgroup({
+  label,
+  users,
+}: {
+  label: string;
+  users: { id: string; email: string; display_name: string }[];
+}) {
+  if (users.length === 0) return null;
+  return (
+    <optgroup label={label}>
+      {users.map((u) => (
+        <option key={u.id} value={u.id}>
+          {u.email} — {u.display_name}
+        </option>
+      ))}
+    </optgroup>
   );
 }
 

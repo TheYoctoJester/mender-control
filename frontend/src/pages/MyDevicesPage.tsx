@@ -31,8 +31,11 @@ export function MyDevicesPage() {
 
   const isAdminPreview = user?.role === "customer_admin";
 
+  // Admins can own devices too, so the empty state isn't a "wrong
+  // role" hint anymore — it's just "you don't have any". The
+  // admin-preview banner higher up explains the data scope.
   const emptyMessage = isAdminPreview
-    ? "An admin account does not own devices directly. To preview a real end-user view, sign in as that user."
+    ? "No devices are currently assigned to your admin account. To preview a different user's view, use Impersonate user from the header dropdown."
     : "No devices have been assigned to you yet. Contact your admin if you expect to see one here.";
 
   return (

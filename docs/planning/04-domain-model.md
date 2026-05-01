@@ -329,7 +329,17 @@ type Ownership struct {
 
 - A device has **at most one active** ownership at any time. Active means `unassigned_at IS NULL`.
 - Reassigning a device unassigns the previous active ownership (sets `unassigned_at = now()`) and creates a new active row, in a single database transaction.
-- Owner must have `Role = end_user`. Enforced at the service layer; the repository performs the integrity check.
+- Owner must be an active user (`Status = active`).
+  > **Revised on 2026-05-01:** The constraint previously read "Owner
+  > must have `Role = end_user`". Operational reality is that an
+  > admin running their own devices for testing or private use should
+  > not be forced to create a parallel end_user account. Both roles
+  > are now valid owners; the FK in the ownerships table never cared
+  > about role. End-user-scoped views (`/me/devices`, `/me/catalog`)
+  > still work for admin-as-owner because they filter on
+  > `owner_id = caller`, not on role. Impersonation, by contrast,
+  > still refuses customer_admin targets — that's a security stance,
+  > not an ownership one.
 - Notes is plain text, max 1000 chars.
 
 ### 4.3 Repository

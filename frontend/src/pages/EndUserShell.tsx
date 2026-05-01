@@ -64,8 +64,8 @@ export function EndUserShell() {
       {isAdminPreview ? (
         <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
           You're viewing the end-user portal as an admin. The data shown is scoped to{" "}
-          <em>your</em> ownerships; an admin account does not normally own devices, so this list
-          is usually empty.
+          <em>your</em> ownerships. To preview a specific end user, use{" "}
+          <strong>Impersonate user</strong> from the header dropdown.
         </div>
       ) : null}
       <main className="mx-auto w-full max-w-6xl flex-1 p-4">

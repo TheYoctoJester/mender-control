@@ -41,11 +41,11 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if owner.Role != user.RoleEndUser {
-		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-			"owner_id: user must have role end_user")
-		return
-	}
+	// Both customer_admin and end_user roles are valid owners — see
+	// the 04-domain-model.md §4.2 inline revision dated 2026-05-01.
+	// We still bounce disabled accounts; the FK on the ownerships
+	// table doesn't care about role, so the only operational check
+	// left here is "is this user actually allowed to act?".
 	if owner.Status != user.StatusActive {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"owner_id: user is disabled")

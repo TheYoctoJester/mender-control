@@ -1,0 +1,148 @@
+import { Link, Navigate, useParams } from "react-router-dom";
+import { useListMyDevices } from "../lib/queries/myDevices";
+import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { Pill } from "../lib/ui/Status";
+import { formatTimestamp } from "../lib/format";
+import type { DeviceListItem } from "../lib/api/types";
+
+const statusTone = {
+  accepted: "success",
+  pending: "warning",
+  preauthorized: "neutral",
+  rejected: "danger",
+  noauth: "danger",
+} as const;
+
+// Read-only detail page for a single device. The end-user view
+// doesn't need a backend GET /me/devices/{id} for slice 5.5 — the
+// list endpoint returns the same DeviceListItem shape, and an end
+// user owns at most a handful of devices, so reusing the list
+// query and filtering by id is cheap and avoids new API surface.
+export function MyDeviceDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  // Use a generous page_size: the list query is cached by params,
+  // so the same call shape MyDevicesPage uses (page_size 50) wins
+  // the cache. Fetching with a different page_size would refetch.
+  const { data, isLoading, isError, error } = useListMyDevices({ page_size: 50 });
+
+  if (!id) return <Navigate to="/me/devices" replace />;
+
+  if (isLoading) {
+    return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
+  }
+  if (isError) {
+    return (
+      <div className="p-8 text-center text-sm text-red-600">
+        {(error as Error)?.message ?? "Failed to load device."}
+      </div>
+    );
+  }
+
+  const device = data?.items.find((d) => d.id === id);
+  if (!device) {
+    // The id either belongs to a device the user no longer owns
+    // or never owned. The list view's empty-state copy is more
+    // useful than a "not found" page; bounce there.
+    return <Navigate to="/me/devices" replace />;
+  }
+
+  return <DeviceDetail device={device} />;
+}
+
+function DeviceDetail({ device }: { device: DeviceListItem }) {
+  const inventory = Object.entries(device.inventory_attrs ?? {});
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <Link
+          to="/me/devices"
+          className="text-xs text-slate-500 hover:text-slate-700 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+        >
+          ← All devices
+        </Link>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-3">
+            <span className="font-mono text-sm">{device.id}</span>
+            <Pill tone={statusTone[device.status] ?? "neutral"}>{device.status}</Pill>
+          </CardTitle>
+          {device.name ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">{device.name}</p>
+          ) : null}
+        </CardHeader>
+        <CardBody className="grid gap-3 md:grid-cols-2">
+          <Field label="Device type" value={device.device_type || "—"} />
+          <Field label="Installed artifact" value={device.installed_artifact || "—"} mono />
+          <Field label="Last seen" value={formatTimestamp(device.last_seen_at)} mono />
+          <Field
+            label="Last inventory sync"
+            value={formatTimestamp(device.last_inventory_sync)}
+            mono
+          />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Inventory</CardTitle>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Reported by the device on its last check-in. Read-only.
+          </p>
+        </CardHeader>
+        <CardBody className="p-0">
+          {inventory.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">
+              No inventory attributes yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {inventory
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([name, value]) => (
+                      <tr key={name} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                        <td className="w-1/3 px-4 py-2 align-top font-mono text-xs text-slate-600 dark:text-slate-400">
+                          {name}
+                        </td>
+                        <td className="px-4 py-2 align-top font-mono text-xs">
+                          {formatValue(value)}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: React.ReactNode;
+  mono?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs uppercase tracking-wide text-slate-500">{label}</span>
+      <span className={mono ? "font-mono text-xs" : "text-sm"}>{value}</span>
+    </div>
+  );
+}
+
+function formatValue(v: unknown): string {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return JSON.stringify(v);
+}

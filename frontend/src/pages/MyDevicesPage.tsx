@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useListMyDevices } from "../lib/queries/myDevices";
 import { useAuth } from "../lib/auth/hooks";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -109,11 +110,17 @@ export function MyDevicesPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.items.map((d) => (
-                    <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                    <tr
+                      key={d.id}
+                      className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900"
+                    >
                       <Td>
-                        <div className="font-mono text-xs text-slate-700 dark:text-slate-300">
+                        <Link
+                          to={`/me/devices/${d.id}`}
+                          className="block font-mono text-xs text-slate-700 hover:text-slate-900 hover:underline dark:text-slate-300 dark:hover:text-slate-100"
+                        >
                           {d.id.slice(0, 8)}…
-                        </div>
+                        </Link>
                         {d.name ? <div className="text-xs text-slate-500">{d.name}</div> : null}
                       </Td>
                       <Td>

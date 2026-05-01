@@ -8,6 +8,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
+import { MyDeviceDetailPage } from "./pages/MyDeviceDetailPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
@@ -90,6 +91,7 @@ export function App() {
       >
         <Route index element={<Navigate to="/me/devices" replace />} />
         <Route path="devices" element={<MyDevicesPage />} />
+        <Route path="devices/:id" element={<MyDeviceDetailPage />} />
       </Route>
 
       {/* Bare "/" and any other path — bounce to whichever home

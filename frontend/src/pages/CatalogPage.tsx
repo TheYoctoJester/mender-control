@@ -10,6 +10,7 @@ import {
 } from "../lib/queries/catalog";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { DeployDialog } from "../lib/ui/DeployDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
@@ -61,6 +62,7 @@ export function CatalogPage() {
   const [visible, setVisible] = useState<"" | "true" | "false">("");
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<CatalogEntry | null>(null);
+  const [deployTarget, setDeployTarget] = useState<CatalogEntry | null>(null);
 
   const list = useListCatalog({
     q: search || undefined,
@@ -153,7 +155,12 @@ export function CatalogPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {list.data.items.map((e) => (
-                    <CatalogRow key={e.id} entry={e} onEdit={() => setEditTarget(e)} />
+                    <CatalogRow
+                      key={e.id}
+                      entry={e}
+                      onEdit={() => setEditTarget(e)}
+                      onDeploy={() => setDeployTarget(e)}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -164,11 +171,24 @@ export function CatalogPage() {
 
       <CreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       <EditDialog entry={editTarget} onClose={() => setEditTarget(null)} />
+      <DeployDialog
+        open={deployTarget != null}
+        entry={deployTarget}
+        onClose={() => setDeployTarget(null)}
+      />
     </div>
   );
 }
 
-function CatalogRow({ entry, onEdit }: { entry: CatalogEntry; onEdit: () => void }) {
+function CatalogRow({
+  entry,
+  onEdit,
+  onDeploy,
+}: {
+  entry: CatalogEntry;
+  onEdit: () => void;
+  onDeploy: () => void;
+}) {
   const del = useDeleteCatalog();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +239,15 @@ function CatalogRow({ entry, onEdit }: { entry: CatalogEntry; onEdit: () => void
       </Td>
       <Td>
         <div className="flex items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onDeploy}
+            disabled={busy || !entry.published_at}
+            title={!entry.published_at ? "Publish first to deploy" : "Deploy this release"}
+          >
+            Deploy
+          </Button>
           <Button size="sm" variant="secondary" onClick={onEdit} disabled={busy}>
             Edit
           </Button>

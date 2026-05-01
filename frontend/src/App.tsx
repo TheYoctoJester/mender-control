@@ -8,9 +8,12 @@ import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { CatalogPage } from "./pages/CatalogPage";
+import { DeploymentsPage } from "./pages/DeploymentsPage";
+import { DeploymentDetailPage } from "./pages/DeploymentDetailPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { MyDeviceDetailPage } from "./pages/MyDeviceDetailPage";
 import { MyCatalogPage } from "./pages/MyCatalogPage";
+import { MyDeploymentsPage } from "./pages/MyDeploymentsPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
@@ -78,6 +81,8 @@ export function App() {
         <Route path="system" element={<SystemConfigPage />} />
         <Route path="system/mender" element={<MenderBootstrapPage />} />
         <Route path="catalog" element={<CatalogPage />} />
+        <Route path="deployments" element={<DeploymentsPage />} />
+        <Route path="deployments/:id" element={<DeploymentDetailPage mode="admin" />} />
       </Route>
 
       {/* End-user shell. Admins are also allowed in (the "View as
@@ -96,6 +101,8 @@ export function App() {
         <Route path="devices" element={<MyDevicesPage />} />
         <Route path="devices/:id" element={<MyDeviceDetailPage />} />
         <Route path="catalog" element={<MyCatalogPage />} />
+        <Route path="deployments" element={<MyDeploymentsPage />} />
+        <Route path="deployments/:id" element={<DeploymentDetailPage mode="me" />} />
       </Route>
 
       {/* Bare "/" and any other path — bounce to whichever home

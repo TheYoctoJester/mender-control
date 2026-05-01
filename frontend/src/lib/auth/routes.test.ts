@@ -23,6 +23,14 @@ describe("isAccessible", () => {
     expect(isAccessible("/system/mender", "customer_admin")).toBe(true);
     expect(isAccessible("/audit", "customer_admin")).toBe(true);
     expect(isAccessible("/catalog", "customer_admin")).toBe(true);
+    expect(isAccessible("/deployments", "customer_admin")).toBe(true);
+    expect(isAccessible("/deployments/abc", "customer_admin")).toBe(true);
+  });
+
+  it("end_user can visit /me/deployments but not /deployments", () => {
+    expect(isAccessible("/me/deployments", "end_user")).toBe(true);
+    expect(isAccessible("/me/deployments/abc", "end_user")).toBe(true);
+    expect(isAccessible("/deployments", "end_user")).toBe(false);
   });
 
   it("admin can visit /me/* (the View-as-end-user affordance)", () => {

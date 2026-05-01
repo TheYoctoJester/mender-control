@@ -8,6 +8,7 @@ import { cn } from "../lib/ui/cn";
 const nav = [
   { to: "/me/devices", label: "Devices" },
   { to: "/me/catalog", label: "Releases" },
+  { to: "/me/deployments", label: "Deployments" },
 ];
 
 export function EndUserShell() {

@@ -1,0 +1,242 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useAbortDeployment, useGetDeployment } from "../lib/queries/deployments";
+import { Button } from "../lib/ui/Button";
+import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { Pill } from "../lib/ui/Status";
+import { ApiError } from "../lib/api/client";
+import { formatTimestamp } from "../lib/format";
+import type {
+  DeploymentChunkItem,
+  DeploymentDetail,
+  DeploymentStatistics,
+  DeploymentStatus,
+} from "../lib/api/types";
+
+const TERMINAL_STATUSES: DeploymentStatus[] = [
+  "finished",
+  "failed",
+  "partial_failure",
+  "aborted",
+];
+
+const statusTone: Record<DeploymentStatus, "neutral" | "success" | "warning" | "danger"> = {
+  pending: "neutral",
+  in_progress: "warning",
+  finished: "success",
+  failed: "danger",
+  partial_failure: "warning",
+  aborted: "neutral",
+};
+
+const creationTone = {
+  pending_create: "neutral",
+  created: "success",
+  create_failed: "danger",
+} as const;
+
+type Mode = "admin" | "me";
+
+type Props = {
+  mode?: Mode;
+};
+
+export function DeploymentDetailPage({ mode = "admin" }: Props) {
+  const { id } = useParams<{ id: string }>();
+  const detail = useGetDeployment(id);
+  const abort = useAbortDeployment();
+  const [error, setError] = useState<string | null>(null);
+
+  const backTo = mode === "me" ? "/me/deployments" : "/deployments";
+  const backLabel = mode === "me" ? "All my deployments" : "All deployments";
+
+  const data = detail.data;
+  const isTerminal = data ? TERMINAL_STATUSES.includes(data.deployment.status) : true;
+
+  async function onAbort() {
+    if (!data) return;
+    if (!confirm(`Abort "${data.deployment.name}"?`)) return;
+    setError(null);
+    try {
+      await abort.mutateAsync(data.deployment.id);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not abort.");
+        return;
+      }
+      setError("Could not abort. Network error?");
+    }
+  }
+
+  if (detail.isLoading) {
+    return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
+  }
+  if (detail.isError) {
+    return (
+      <div className="p-8 text-center text-sm text-red-600">
+        {(detail.error as Error)?.message ?? "Failed to load deployment."}
+      </div>
+    );
+  }
+  if (!data) return null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="text-xs">
+        <Link to={backTo} className="text-slate-500 hover:underline dark:text-slate-400">
+          ← {backLabel}
+        </Link>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <CardTitle>{data.deployment.name}</CardTitle>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {data.deployment.device_count} device
+                {data.deployment.device_count === 1 ? "" : "s"} · {data.chunks.length} chunk
+                {data.chunks.length === 1 ? "" : "s"} · started{" "}
+                {formatTimestamp(data.deployment.started_at ?? data.deployment.created_at)}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Pill tone={statusTone[data.deployment.status]}>{data.deployment.status}</Pill>
+              {!isTerminal ? (
+                <Button variant="secondary" size="sm" onClick={onAbort} disabled={abort.isPending}>
+                  {abort.isPending ? "Aborting…" : "Abort"}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </CardHeader>
+        <CardBody>
+          <StatisticsGrid stats={data.deployment.statistics} />
+          {error ? (
+            <div className="mt-3 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+              {error}
+            </div>
+          ) : null}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Chunks</CardTitle>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Each chunk is one deployment on Mender Server. Mender's per-deployment device limit
+            keeps a single rollout from holding more than 5000 devices.
+          </p>
+        </CardHeader>
+        <CardBody className="p-0">
+          {!data.chunks.length ? (
+            <div className="p-8 text-center text-sm text-slate-500">No chunks yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+                <thead className="bg-slate-50 dark:bg-slate-950">
+                  <tr>
+                    <Th>Chunk</Th>
+                    <Th>Status</Th>
+                    <Th>Mender id</Th>
+                    <Th>Devices</Th>
+                    <Th>Last polled</Th>
+                    <Th>Next poll</Th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {data.chunks.map((c) => (
+                    <ChunkRow key={c.id} chunk={c} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}
+
+function ChunkRow({ chunk }: { chunk: DeploymentChunkItem }) {
+  return (
+    <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
+      <Td>
+        <div className="text-sm">
+          {chunk.chunk_index + 1} / {chunk.chunk_total}
+        </div>
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          {chunk.device_ids.length} device{chunk.device_ids.length === 1 ? "" : "s"}
+        </div>
+      </Td>
+      <Td>
+        <div className="flex flex-col items-start gap-1">
+          <Pill tone={creationTone[chunk.creation_status]}>{chunk.creation_status}</Pill>
+          {chunk.creation_status === "created" ? (
+            <Pill tone="neutral">{chunk.status || "—"}</Pill>
+          ) : null}
+          {chunk.creation_error ? (
+            <span className="text-xs text-red-600">{chunk.creation_error}</span>
+          ) : null}
+        </div>
+      </Td>
+      <Td>
+        {chunk.mender_deployment_id ? (
+          <code className="font-mono text-xs">{chunk.mender_deployment_id}</code>
+        ) : (
+          <span className="text-slate-400">—</span>
+        )}
+      </Td>
+      <Td>{chunk.device_ids.length}</Td>
+      <Td>
+        <span className="font-mono text-xs">{formatTimestamp(chunk.last_polled_at)}</span>
+      </Td>
+      <Td>
+        <span className="font-mono text-xs">{formatTimestamp(chunk.next_poll_at)}</span>
+      </Td>
+    </tr>
+  );
+}
+
+function StatisticsGrid({ stats }: { stats: DeploymentStatistics }) {
+  const cells: { label: string; value: number }[] = [
+    { label: "Total", value: stats.total },
+    { label: "Pending", value: stats.pending },
+    { label: "Downloading", value: stats.downloading },
+    { label: "Installing", value: stats.installing },
+    { label: "Rebooting", value: stats.rebooting },
+    { label: "Success", value: stats.success },
+    { label: "Failed", value: stats.failed },
+    { label: "No artifact", value: stats.noartifact },
+    { label: "Already installed", value: stats.already_installed },
+    { label: "Aborted", value: stats.aborted },
+    { label: "Decommissioned", value: stats.decommissioned },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+      {cells.map((c) => (
+        <div
+          key={c.label}
+          className="rounded-md border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950"
+        >
+          <div className="text-[0.65rem] uppercase tracking-wide text-slate-500">{c.label}</div>
+          <div className="font-mono text-sm">{c.value}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Th({ children }: { children: React.ReactNode }) {
+  return (
+    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+      {children}
+    </th>
+  );
+}
+
+function Td({ children }: { children: React.ReactNode }) {
+  return <td className="px-4 py-2 text-sm">{children}</td>;
+}
+
+export type { DeploymentDetail };

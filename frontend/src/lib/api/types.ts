@@ -266,3 +266,78 @@ export type UpdateCatalogEntryRequest = {
   device_types?: string[];
   publish?: boolean;
 };
+
+// --- Deployments (slice 7) ----------------------------------------------
+
+export type DeploymentStatus =
+  | "pending"
+  | "in_progress"
+  | "finished"
+  | "failed"
+  | "partial_failure"
+  | "aborted";
+
+export type DeploymentStatistics = {
+  total: number;
+  pending: number;
+  downloading: number;
+  installing: number;
+  rebooting: number;
+  success: number;
+  failed: number;
+  noartifact: number;
+  already_installed: number;
+  aborted: number;
+  decommissioned: number;
+};
+
+export type DeploymentItem = {
+  id: string;
+  name: string;
+  initiated_by_user_id: string;
+  catalog_entry_id: string;
+  status: DeploymentStatus;
+  chunk_size: number;
+  device_count: number;
+  statistics: DeploymentStatistics;
+  started_at: string | null;
+  finished_at: string | null;
+  aborted_at: string | null;
+  aborted_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DeploymentChunkItem = {
+  id: string;
+  chunk_index: number;
+  chunk_total: number;
+  mender_deployment_id: string;
+  device_ids: string[];
+  status: string;
+  creation_status: "pending_create" | "created" | "create_failed";
+  creation_error: string;
+  statistics: DeploymentStatistics;
+  last_polled_at: string | null;
+  next_poll_at: string | null;
+};
+
+export type DeploymentDetail = {
+  deployment: DeploymentItem;
+  chunks: DeploymentChunkItem[];
+};
+
+export type CreateDeploymentRequest = {
+  name: string;
+  catalog_entry_id: string;
+  device_ids: string[];
+  chunk_size?: number;
+};
+
+export type ListDeploymentsParams = {
+  status?: DeploymentStatus;
+  page_size?: number;
+  cursor?: string;
+  sort_by?: "created_at";
+  sort_dir?: "asc" | "desc";
+};

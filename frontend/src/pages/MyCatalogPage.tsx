@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { useListMyCatalog } from "../lib/queries/myCatalog";
+import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { DeployDialog } from "../lib/ui/DeployDialog";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
-import type { CatalogChannel } from "../lib/api/types";
+import type { CatalogChannel, CatalogEntry } from "../lib/api/types";
 
 const channelTone: Record<CatalogChannel, "neutral" | "success" | "warning"> = {
   stable: "success",
@@ -12,6 +15,7 @@ const channelTone: Record<CatalogChannel, "neutral" | "success" | "warning"> = {
 
 export function MyCatalogPage() {
   const { data, isLoading, isError, error } = useListMyCatalog({ page_size: 50 });
+  const [deployTarget, setDeployTarget] = useState<CatalogEntry | null>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -39,14 +43,19 @@ export function MyCatalogPage() {
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {data.items.map((e) => (
                 <li key={e.id} className="p-4">
-                  <div className="flex flex-wrap items-baseline gap-3">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {e.name}
-                    </h3>
-                    <Pill tone={channelTone[e.channel]}>{e.channel}</Pill>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      published {formatTimestamp(e.published_at)}
-                    </span>
+                  <div className="flex flex-wrap items-baseline justify-between gap-3">
+                    <div className="flex flex-wrap items-baseline gap-3">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {e.name}
+                      </h3>
+                      <Pill tone={channelTone[e.channel]}>{e.channel}</Pill>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        published {formatTimestamp(e.published_at)}
+                      </span>
+                    </div>
+                    <Button size="sm" onClick={() => setDeployTarget(e)}>
+                      Deploy
+                    </Button>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Mender release{" "}
@@ -78,6 +87,11 @@ export function MyCatalogPage() {
           )}
         </CardBody>
       </Card>
+      <DeployDialog
+        open={deployTarget != null}
+        entry={deployTarget}
+        onClose={() => setDeployTarget(null)}
+      />
     </div>
   );
 }

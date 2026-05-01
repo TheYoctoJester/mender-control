@@ -1,0 +1,226 @@
+import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { useNavigate } from "react-router-dom";
+import { useListDevices } from "../queries/devices";
+import { useListMyDevices } from "../queries/myDevices";
+import { useCreateDeployment } from "../queries/deployments";
+import { useAuth } from "../auth/hooks";
+import { roleHome } from "../auth/routes";
+import { ApiError } from "../api/client";
+import { Button } from "./Button";
+import { Dialog } from "./Dialog";
+import { Field, Input } from "./Input";
+import type { CatalogEntry, DeviceListItem } from "../api/types";
+
+const schema = z.object({
+  name: z.string().min(1).max(256),
+});
+
+type Values = z.infer<typeof schema>;
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  entry: CatalogEntry | null;
+};
+
+// DeployDialog runs the "create a deployment" flow for both admins
+// and end users. The device picker is filtered by the catalog
+// entry's device_types — the API rejects mismatched targets too,
+// but pre-filtering keeps the UI honest. Admins see every cached
+// device; end users see only their own.
+export function DeployDialog({ open, onClose, entry }: Props) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "customer_admin";
+  const create = useCreateDeployment();
+
+  const adminDevices = useListDevices({ page_size: 200 });
+  const myDevices = useListMyDevices({ page_size: 200 });
+  const devicesQuery = isAdmin ? adminDevices : myDevices;
+  const allDevices = useMemo(
+    () => devicesQuery.data?.items ?? [],
+    [devicesQuery.data?.items],
+  );
+
+  const compatibleDevices = useMemo(
+    () => filterByDeviceTypes(allDevices, entry?.device_types ?? []),
+    [allDevices, entry?.device_types],
+  );
+
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { name: "" },
+  });
+
+  useEffect(() => {
+    if (open && entry) {
+      form.reset({ name: defaultName(entry) });
+      setSelected(new Set());
+      setServerError(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, entry?.id]);
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectAll() {
+    setSelected(new Set(compatibleDevices.map((d) => d.id)));
+  }
+
+  function clearAll() {
+    setSelected(new Set());
+  }
+
+  async function onSubmit(values: Values) {
+    if (!entry) return;
+    if (selected.size === 0) {
+      setServerError("Pick at least one device.");
+      return;
+    }
+    setServerError(null);
+    try {
+      const detail = await create.mutateAsync({
+        name: values.name,
+        catalog_entry_id: entry.id,
+        device_ids: Array.from(selected),
+      });
+      onClose();
+      const home = roleHome(user?.role);
+      const detailPath =
+        home === "/me/devices"
+          ? `/me/deployments/${detail.deployment.id}`
+          : `/deployments/${detail.deployment.id}`;
+      navigate(detailPath);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setServerError(err.message || "Could not create deployment.");
+        return;
+      }
+      setServerError("Could not create deployment. Network error?");
+    }
+  }
+
+  if (!entry) return null;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title={`Deploy ${entry.name}`}
+      description={`Mender release ${entry.mender_release_name}. Select the devices to roll this out to.`}
+    >
+      <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>
+        <Field
+          label="Deployment name"
+          htmlFor="dd-name"
+          hint="Free-form label for this rollout (visible in the deployment list)."
+          error={form.formState.errors.name?.message}
+        >
+          <Input id="dd-name" {...form.register("name")} />
+        </Field>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between text-xs">
+            <div className="text-slate-500 dark:text-slate-400">
+              {compatibleDevices.length} compatible device
+              {compatibleDevices.length === 1 ? "" : "s"} ·{" "}
+              <strong>{selected.size}</strong> selected
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="text-slate-600 hover:underline disabled:opacity-50 dark:text-slate-300"
+                onClick={selectAll}
+                disabled={!compatibleDevices.length}
+              >
+                Select all
+              </button>
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <button
+                type="button"
+                className="text-slate-600 hover:underline disabled:opacity-50 dark:text-slate-300"
+                onClick={clearAll}
+                disabled={!selected.size}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto rounded-md border border-slate-200 dark:border-slate-800">
+            {devicesQuery.isLoading ? (
+              <div className="p-4 text-center text-xs text-slate-500">Loading devices…</div>
+            ) : !compatibleDevices.length ? (
+              <div className="p-4 text-center text-xs text-slate-500">
+                {entry.device_types.length
+                  ? `No compatible devices (${entry.device_types.join(", ")}).`
+                  : "No devices available."}
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {compatibleDevices.map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={selected.has(d.id)}
+                      onChange={() => toggle(d.id)}
+                      id={`dd-d-${d.id}`}
+                    />
+                    <label
+                      htmlFor={`dd-d-${d.id}`}
+                      className="flex flex-1 flex-wrap items-baseline gap-2 text-xs"
+                    >
+                      <code className="font-mono">{d.id.slice(0, 8)}…</code>
+                      <span className="text-slate-500 dark:text-slate-400">{d.device_type}</span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {d.installed_artifact || "no artifact yet"}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+        {serverError ? (
+          <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            {serverError}
+          </div>
+        ) : null}
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={create.isPending || selected.size === 0}>
+            {create.isPending ? "Starting…" : `Deploy to ${selected.size}`}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function defaultName(entry: CatalogEntry): string {
+  const date = new Date().toISOString().slice(0, 10);
+  return `${entry.name} — ${date}`;
+}
+
+function filterByDeviceTypes(devices: DeviceListItem[], types: string[]): DeviceListItem[] {
+  if (!types.length) return devices;
+  const set = new Set(types);
+  return devices.filter((d) => set.has(d.device_type));
+}

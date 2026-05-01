@@ -14,7 +14,6 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
-	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -28,9 +27,9 @@ func catalogFakeFromServer(t *testing.T, srv *Server) *catalog.Fake {
 	return f
 }
 
-// seedReleaseInCache primes the release cache so the catalog Create
-// handler's strict validation (slice 7.5) accepts the supplied
-// mender_release_name.
+// seedReleaseInCache primes the Mender-releases cache (slice 7.5)
+// so the slice-8 release Create handler's strict validation accepts
+// the supplied name.
 func seedReleaseInCache(t *testing.T, srv *Server, name string) {
 	t.Helper()
 	repo, ok := srv.releases.(*release.Fake)
@@ -45,235 +44,225 @@ func seedReleaseInCache(t *testing.T, srv *Server, name string) {
 	}
 }
 
-func TestCreateCatalogEntry_HappyPath(t *testing.T) {
+func TestCreateCatalogRelease_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	seedReleaseInCache(t, srv, "widgetos-3.2.1")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	body, _ := json.Marshal(dto.CreateCatalogEntryRequest{
+	body, _ := json.Marshal(dto.CreateCatalogReleaseRequest{
 		Name:              "WidgetOS 3.2.1",
 		MenderReleaseName: "widgetos-3.2.1",
 		Description:       "stable build",
-		Channel:           "stable",
-		Visible:           true,
 		DeviceTypes:       []string{"raspberrypi4"},
-		Publish:           true,
 	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog", bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog-releases", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
 
 	resp, err := httpSrv.Client().Do(r)
 	if err != nil {
-		t.Fatalf("POST /catalog: %v", err)
+		t.Fatalf("POST /catalog-releases: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want 201", resp.StatusCode)
 	}
-	var out dto.CatalogEntryResponse
+	var out dto.CatalogReleaseResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if out.MenderReleaseName != "widgetos-3.2.1" || out.Channel != "stable" || !out.Visible {
+	if out.MenderReleaseName != "widgetos-3.2.1" {
 		t.Errorf("response shape wrong: %+v", out)
 	}
-	if out.PublishedAt == nil || out.PublishedBy == nil {
-		t.Errorf("publish=true should set published_at/_by; got %+v", out)
-	}
 
-	// And the fake actually stored it.
-	if _, err := catalogFakeFromServer(t, srv).GetByReleaseName(context.Background(), "widgetos-3.2.1"); err != nil {
-		t.Errorf("expected fake to have the new entry: %v", err)
+	if _, err := catalogFakeFromServer(t, srv).GetReleaseByName(context.Background(), "widgetos-3.2.1"); err != nil {
+		t.Errorf("expected fake to have the new release: %v", err)
 	}
 }
 
-func TestCreateCatalogEntry_ConflictOnDuplicate(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+func TestCreateCatalogRelease_RejectsUnknownReleaseName(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	seedReleaseInCache(t, srv, "existing")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	if _, err := catalogFakeFromServer(t, srv).Create(context.Background(), catalog.CatalogEntry{
-		Name: "Existing", MenderReleaseName: "existing", Channel: catalog.ChannelStable,
-	}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	body, _ := json.Marshal(dto.CreateCatalogEntryRequest{
-		Name: "New", MenderReleaseName: "existing", Channel: "stable",
+	body, _ := json.Marshal(dto.CreateCatalogReleaseRequest{
+		Name:              "Mystery",
+		MenderReleaseName: "this-release-does-not-exist",
 	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog", bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog-releases", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
 
 	resp, err := httpSrv.Client().Do(r)
 	if err != nil {
-		t.Fatalf("Do: %v", err)
+		t.Fatalf("POST: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusConflict {
-		t.Errorf("status = %d, want 409", resp.StatusCode)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
 	}
 }
 
-func TestUpdateCatalogEntry_PatchAndPublishToggle(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+func TestCreateCatalog_HappyPath(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	created, err := catalogFakeFromServer(t, srv).Create(context.Background(), catalog.CatalogEntry{
-		Name: "Initial", MenderReleaseName: "rel-1", Channel: catalog.ChannelStable,
-		Visible: false, DeviceTypes: []string{"a"},
+	body, _ := json.Marshal(dto.CreateCatalogRequest{
+		Name:        "Industrial",
+		Description: "Releases for industrial sensors.",
+		Visible:     true,
 	})
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	publish := true
-	visible := true
-	rename := "Renamed"
-	body, _ := json.Marshal(dto.UpdateCatalogEntryRequest{
-		Name:    &rename,
-		Visible: &visible,
-		Publish: &publish,
-	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/catalog/"+created.ID.String(), bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalogs", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
 
 	resp, err := httpSrv.Client().Do(r)
 	if err != nil {
-		t.Fatalf("Do: %v", err)
+		t.Fatalf("POST /catalogs: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-	var out dto.CatalogEntryResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if out.Name != "Renamed" || !out.Visible || out.PublishedAt == nil {
-		t.Errorf("PATCH did not apply: %+v", out)
-	}
-
-	// Now unpublish.
-	unpub := false
-	body2, _ := json.Marshal(dto.UpdateCatalogEntryRequest{Publish: &unpub})
-	r2, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/catalog/"+created.ID.String(), bytes.NewReader(body2))
-	r2.Header.Set("Content-Type", "application/json")
-	r2.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-	r2.Header.Set("X-CSRF-Token", csrf)
-	resp2, err2 := httpSrv.Client().Do(r2)
-	if err2 != nil {
-		t.Fatalf("Do (unpub): %v", err2)
-	}
-	defer resp2.Body.Close()
-	if resp2.StatusCode != http.StatusOK {
-		t.Fatalf("unpublish status = %d", resp2.StatusCode)
-	}
-	var out2 dto.CatalogEntryResponse
-	if err := json.NewDecoder(resp2.Body).Decode(&out2); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if out2.PublishedAt != nil || out2.PublishedBy != nil {
-		t.Errorf("unpublish should clear published_at/_by; got %+v", out2)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", resp.StatusCode)
 	}
 }
 
-func TestDeleteCatalogEntry_204AndThen404(t *testing.T) {
+func TestCatalogMembership_AddRemove(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	created, err := catalogFakeFromServer(t, srv).Create(context.Background(), catalog.CatalogEntry{
-		Name: "Doomed", MenderReleaseName: "doomed", Channel: catalog.ChannelStable,
+	cat, err := srv.catalog.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial", Visible: true})
+	if err != nil {
+		t.Fatalf("seed catalog: %v", err)
+	}
+	rel, err := srv.catalog.CreateRelease(t.Context(), catalog.Release{
+		Name: "WidgetOS", MenderReleaseName: "widgetos-1",
 	})
 	if err != nil {
-		t.Fatalf("seed: %v", err)
+		t.Fatalf("seed release: %v", err)
 	}
 
-	del := func() int {
-		r, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete, httpSrv.URL+"/api/v1/catalog/"+created.ID.String(), nil)
-		r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-		r.Header.Set("X-CSRF-Token", csrf)
-		resp, _ := httpSrv.Client().Do(r)
-		_ = resp.Body.Close()
-		return resp.StatusCode
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	addURL := httpSrv.URL + "/api/v1/catalogs/" + cat.ID.String() + "/members/" + rel.ID.String()
+	addReq := authedRequest(t, http.MethodPost, addURL, sess, csrf, nil)
+	resp, err := httpSrv.Client().Do(addReq)
+	if err != nil {
+		t.Fatalf("POST member: %v", err)
 	}
-	if got := del(); got != http.StatusNoContent {
-		t.Errorf("first DELETE: status = %d, want 204", got)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("add status = %d, want 204", resp.StatusCode)
 	}
-	if got := del(); got != http.StatusNotFound {
-		t.Errorf("second DELETE: status = %d, want 404", got)
+
+	members, err := srv.catalog.ListMembers(t.Context(), cat.ID)
+	if err != nil {
+		t.Fatalf("ListMembers: %v", err)
+	}
+	if len(members) != 1 || members[0].ID != rel.ID {
+		t.Errorf("expected the release to be a member, got %+v", members)
+	}
+
+	delReq := authedRequest(t, http.MethodDelete, addURL, sess, csrf, nil)
+	resp2, err := httpSrv.Client().Do(delReq)
+	if err != nil {
+		t.Fatalf("DELETE member: %v", err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNoContent {
+		t.Fatalf("remove status = %d, want 204", resp2.StatusCode)
 	}
 }
 
-func TestListMyCatalog_FiltersByOwnedDeviceTypes(t *testing.T) {
-	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+func TestCatalogSubscriber_AddRemove(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	_ = admin
 
-	// Alice owns a device of type "pi". Wire the fake's device_type
-	// lookup so the catalog fake's end-user query can resolve.
-	pi := seedFakeDevice(t, df, device.StatusAccepted)
-	pi.DeviceType = "pi"
-	if err := df.Upsert(t.Context(), pi); err != nil {
-		t.Fatalf("upsert pi: %v", err)
+	cat, err := srv.catalog.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial", Visible: true})
+	if err != nil {
+		t.Fatalf("seed catalog: %v", err)
 	}
-	df.SetActiveOwner(pi.ID, alice.ID)
-	catalogFakeFromServer(t, srv).SetOwnedTypesLookup(func(_ context.Context, owner uuid.UUID) []string {
-		if owner == alice.ID {
-			return []string{"pi"}
-		}
-		return nil
-	})
 
-	// Three catalog entries — only "pi-rel" is visible to alice.
-	now := time.Now().UTC()
-	by := admin.ID
-	mustSeed := func(e catalog.CatalogEntry) {
-		if _, err := catalogFakeFromServer(t, srv).Create(context.Background(), e); err != nil {
-			t.Fatalf("seed %s: %v", e.MenderReleaseName, err)
-		}
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+	url := httpSrv.URL + "/api/v1/catalogs/" + cat.ID.String() + "/subscribers/" + alice.ID.String()
+
+	addReq := authedRequest(t, http.MethodPost, url, sess, csrf, nil)
+	resp, err := httpSrv.Client().Do(addReq)
+	if err != nil {
+		t.Fatalf("POST subscriber: %v", err)
 	}
-	mustSeed(catalog.CatalogEntry{
-		Name: "Pi", MenderReleaseName: "pi-rel", Channel: catalog.ChannelStable,
-		Visible: true, DeviceTypes: []string{"pi"},
-		PublishedAt: &now, PublishedBy: &by,
-	})
-	mustSeed(catalog.CatalogEntry{
-		Name: "PiDraft", MenderReleaseName: "pi-draft", Channel: catalog.ChannelStable,
-		Visible: true, DeviceTypes: []string{"pi"},
-		// no PublishedAt/_by → draft
-	})
-	mustSeed(catalog.CatalogEntry{
-		Name: "Other", MenderReleaseName: "other", Channel: catalog.ChannelStable,
-		Visible: true, DeviceTypes: []string{"nuc"},
-		PublishedAt: &now, PublishedBy: &by,
-	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
 
-	sess, _, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, httpSrv.URL+"/api/v1/me/catalog", nil)
-	r.Header.Set("Cookie", "mc_session="+sess)
+	cats, err := srv.catalog.ListCatalogsForUser(t.Context(), alice.ID)
+	if err != nil {
+		t.Fatalf("ListCatalogsForUser: %v", err)
+	}
+	if len(cats) != 1 || cats[0].ID != cat.ID {
+		t.Errorf("expected alice subscribed to the catalog, got %+v", cats)
+	}
+
+	delReq := authedRequest(t, http.MethodDelete, url, sess, csrf, nil)
+	resp2, err := httpSrv.Client().Do(delReq)
+	if err != nil {
+		t.Fatalf("DELETE subscriber: %v", err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp2.StatusCode)
+	}
+}
+
+// In v1 the Mender release name is immutable; PATCH on a release
+// changes display metadata only.
+func TestUpdateCatalogRelease_PatchAndImmutableReleaseName(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+
+	created, err := srv.catalog.CreateRelease(t.Context(), catalog.Release{
+		Name: "v1", MenderReleaseName: "rel-x", DeviceTypes: []string{"a"},
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+	rename := "v1.1"
+	body, _ := json.Marshal(dto.UpdateCatalogReleaseRequest{
+		Name: &rename,
+	})
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/catalog-releases/"+created.ID.String(), bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	r.Header.Set("X-CSRF-Token", csrf)
+
 	resp, err := httpSrv.Client().Do(r)
 	if err != nil {
-		t.Fatalf("GET /me/catalog: %v", err)
+		t.Fatalf("PATCH: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	var page dto.ListCatalogResponse
-	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+	var got dto.CatalogReleaseResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(page.Items) != 1 || page.Items[0].MenderReleaseName != "pi-rel" {
-		t.Fatalf("alice should see exactly pi-rel; got %+v", page.Items)
+	if got.Name != "v1.1" {
+		t.Errorf("name = %q, want v1.1", got.Name)
+	}
+	if got.MenderReleaseName != "rel-x" {
+		t.Errorf("release name should be immutable, got %q", got.MenderReleaseName)
 	}
 }
+
+// Sanity-check uuid stays referenced (avoids unused-import) when we
+// remove tests later.
+var _ = uuid.UUID{}

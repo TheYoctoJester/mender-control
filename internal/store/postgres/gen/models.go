@@ -23,17 +23,22 @@ type AuditEvent struct {
 	Metadata    []byte
 }
 
-type CatalogEntry struct {
+type Catalog struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Visible     bool
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type CatalogRelease struct {
 	ID                uuid.UUID
 	Name              string
 	MenderReleaseName string
 	Description       string
 	Changelog         string
-	Channel           string
-	Visible           bool
 	DeviceTypes       []byte
-	PublishedAt       pgtype.Timestamptz
-	PublishedBy       *uuid.UUID
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 }
@@ -42,7 +47,7 @@ type Deployment struct {
 	ID                uuid.UUID
 	Name              string
 	InitiatedByUserID uuid.UUID
-	CatalogEntryID    uuid.UUID
+	ReleaseID         uuid.UUID
 	TargetDeviceIds   []byte
 	Status            string
 	ChunkSize         int32

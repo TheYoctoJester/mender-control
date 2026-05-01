@@ -14,12 +14,12 @@ import (
 
 const createDeployment = `-- name: CreateDeployment :one
 INSERT INTO deployments (
-    id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+    id, name, initiated_by_user_id, release_id, target_device_ids,
     status, chunk_size, statistics, created_at, updated_at
 ) VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+RETURNING id, name, initiated_by_user_id, release_id, target_device_ids,
     status, chunk_size, statistics, started_at, finished_at,
     aborted_at, aborted_by, created_at, updated_at
 `
@@ -27,7 +27,7 @@ RETURNING id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
 type CreateDeploymentParams struct {
 	Name              string
 	InitiatedByUserID uuid.UUID
-	CatalogEntryID    uuid.UUID
+	ReleaseID         uuid.UUID
 	TargetDeviceIds   []byte
 	Status            string
 	ChunkSize         int32
@@ -40,7 +40,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 	row := q.db.QueryRow(ctx, createDeployment,
 		arg.Name,
 		arg.InitiatedByUserID,
-		arg.CatalogEntryID,
+		arg.ReleaseID,
 		arg.TargetDeviceIds,
 		arg.Status,
 		arg.ChunkSize,
@@ -53,7 +53,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.ID,
 		&i.Name,
 		&i.InitiatedByUserID,
-		&i.CatalogEntryID,
+		&i.ReleaseID,
 		&i.TargetDeviceIds,
 		&i.Status,
 		&i.ChunkSize,
@@ -126,7 +126,7 @@ func (q *Queries) CreateMenderDeployment(ctx context.Context, arg CreateMenderDe
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
        aborted_at, aborted_by, created_at, updated_at
 FROM deployments
@@ -140,7 +140,7 @@ func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, 
 		&i.ID,
 		&i.Name,
 		&i.InitiatedByUserID,
-		&i.CatalogEntryID,
+		&i.ReleaseID,
 		&i.TargetDeviceIds,
 		&i.Status,
 		&i.ChunkSize,
@@ -189,7 +189,7 @@ func (q *Queries) GetMenderDeployment(ctx context.Context, id uuid.UUID) (Mender
 }
 
 const listDeployments = `-- name: ListDeployments :many
-SELECT id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
        aborted_at, aborted_by, created_at, updated_at
 FROM deployments
@@ -231,7 +231,7 @@ func (q *Queries) ListDeployments(ctx context.Context, arg ListDeploymentsParams
 			&i.ID,
 			&i.Name,
 			&i.InitiatedByUserID,
-			&i.CatalogEntryID,
+			&i.ReleaseID,
 			&i.TargetDeviceIds,
 			&i.Status,
 			&i.ChunkSize,
@@ -408,7 +408,7 @@ func (q *Queries) ListPollableMenderChunks(ctx context.Context, arg ListPollable
 }
 
 const listUserDeployments = `-- name: ListUserDeployments :many
-SELECT id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
        aborted_at, aborted_by, created_at, updated_at
 FROM deployments
@@ -446,7 +446,7 @@ func (q *Queries) ListUserDeployments(ctx context.Context, arg ListUserDeploymen
 			&i.ID,
 			&i.Name,
 			&i.InitiatedByUserID,
-			&i.CatalogEntryID,
+			&i.ReleaseID,
 			&i.TargetDeviceIds,
 			&i.Status,
 			&i.ChunkSize,

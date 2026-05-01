@@ -102,6 +102,7 @@ func TestSystemConfigRepository_RoundTripWithEncryptedSecret(t *testing.T) {
 
 func TestSystemConfigRepository_DecryptWithWrongKeyFails(t *testing.T) {
 	pool := startContainer(t)
+	truncateAll(t, pool) // ensure no encrypted state from a sibling test leaks in
 	keyA := newTestKey(t)
 	keyB := newTestKey(t)
 

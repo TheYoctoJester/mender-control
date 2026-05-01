@@ -76,7 +76,7 @@ func (w *MenderChunkCreateWorker) Work(ctx context.Context, job *river.Job[Mende
 		return fmt.Errorf("loading parent deployment: %w", err)
 	}
 
-	cat, err := w.Catalog.Get(ctx, dep.CatalogEntryID)
+	cat, err := w.Catalog.GetRelease(ctx, dep.ReleaseID)
 	if err != nil {
 		// Mark create_failed; the parent's status will roll up to
 		// partial_failure on the next poll cycle.

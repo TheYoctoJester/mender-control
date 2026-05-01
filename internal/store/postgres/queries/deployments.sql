@@ -1,5 +1,5 @@
 -- name: GetDeployment :one
-SELECT id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
        aborted_at, aborted_by, created_at, updated_at
 FROM deployments
@@ -7,12 +7,12 @@ WHERE id = $1;
 
 -- name: CreateDeployment :one
 INSERT INTO deployments (
-    id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+    id, name, initiated_by_user_id, release_id, target_device_ids,
     status, chunk_size, statistics, created_at, updated_at
 ) VALUES (
     gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
-RETURNING id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+RETURNING id, name, initiated_by_user_id, release_id, target_device_ids,
     status, chunk_size, statistics, started_at, finished_at,
     aborted_at, aborted_by, created_at, updated_at;
 
@@ -34,7 +34,7 @@ SET status      = 'aborted',
 WHERE id = $1;
 
 -- name: ListDeployments :many
-SELECT id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
        aborted_at, aborted_by, created_at, updated_at
 FROM deployments
@@ -131,7 +131,7 @@ SET status                       = $2,
 WHERE id = $1;
 
 -- name: ListUserDeployments :many
-SELECT id, name, initiated_by_user_id, catalog_entry_id, target_device_ids,
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
        aborted_at, aborted_by, created_at, updated_at
 FROM deployments

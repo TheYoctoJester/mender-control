@@ -65,7 +65,7 @@ func (r *DeploymentRepository) Create(ctx context.Context, d deployment.Deployme
 		row, txErr := q.CreateDeployment(ctx, gen.CreateDeploymentParams{
 			Name:              d.Name,
 			InitiatedByUserID: d.InitiatedByUserID,
-			CatalogEntryID:    d.CatalogEntryID,
+			ReleaseID:    d.ReleaseID,
 			TargetDeviceIds:   targetJSON,
 			Status:            string(d.Status),
 			// Bounded by domain validation; safe int->int32 cast.
@@ -325,7 +325,7 @@ func deploymentFromRow(g gen.Deployment) (deployment.Deployment, error) {
 		ID:                g.ID,
 		Name:              g.Name,
 		InitiatedByUserID: g.InitiatedByUserID,
-		CatalogEntryID:    g.CatalogEntryID,
+		ReleaseID:    g.ReleaseID,
 		Status:            deployment.Status(g.Status),
 		ChunkSize:         int(g.ChunkSize),
 		StartedAt:         fromTimestamptzPtr(g.StartedAt),

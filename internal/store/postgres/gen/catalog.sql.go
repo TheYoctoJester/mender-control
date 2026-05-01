@@ -12,169 +12,316 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const createCatalogEntry = `-- name: CreateCatalogEntry :one
-INSERT INTO catalog_entries (
-    id, name, mender_release_name, description, changelog,
-    channel, visible, device_types, published_at, published_by,
-    created_at, updated_at
-) VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
-)
-RETURNING id, name, mender_release_name, description, changelog, channel,
-    visible, device_types, published_at, published_by,
-    created_at, updated_at
+const addCatalogMembership = `-- name: AddCatalogMembership :exec
+INSERT INTO catalog_memberships (catalog_id, release_id, added_by)
+VALUES ($1, $2, $3)
+ON CONFLICT (catalog_id, release_id) DO NOTHING
 `
 
-type CreateCatalogEntryParams struct {
-	Name              string
-	MenderReleaseName string
-	Description       string
-	Changelog         string
-	Channel           string
-	Visible           bool
-	DeviceTypes       []byte
-	PublishedAt       pgtype.Timestamptz
-	PublishedBy       *uuid.UUID
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
+type AddCatalogMembershipParams struct {
+	CatalogID uuid.UUID
+	ReleaseID uuid.UUID
+	AddedBy   *uuid.UUID
 }
 
-func (q *Queries) CreateCatalogEntry(ctx context.Context, arg CreateCatalogEntryParams) (CatalogEntry, error) {
-	row := q.db.QueryRow(ctx, createCatalogEntry,
-		arg.Name,
-		arg.MenderReleaseName,
-		arg.Description,
-		arg.Changelog,
-		arg.Channel,
-		arg.Visible,
-		arg.DeviceTypes,
-		arg.PublishedAt,
-		arg.PublishedBy,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
-	var i CatalogEntry
+// ON CONFLICT keeps Add idempotent — adding an already-member release
+// is a no-op. The handler still returns 201 vs 200 based on whether
+// the row was new (xmax=0 trick); for simplicity we just return the
+// post-insert state.
+func (q *Queries) AddCatalogMembership(ctx context.Context, arg AddCatalogMembershipParams) error {
+	_, err := q.db.Exec(ctx, addCatalogMembership, arg.CatalogID, arg.ReleaseID, arg.AddedBy)
+	return err
+}
+
+const addCatalogSubscriber = `-- name: AddCatalogSubscriber :exec
+INSERT INTO catalog_subscribers (catalog_id, user_id, subscribed_by)
+VALUES ($1, $2, $3)
+ON CONFLICT (catalog_id, user_id) DO NOTHING
+`
+
+type AddCatalogSubscriberParams struct {
+	CatalogID    uuid.UUID
+	UserID       uuid.UUID
+	SubscribedBy *uuid.UUID
+}
+
+func (q *Queries) AddCatalogSubscriber(ctx context.Context, arg AddCatalogSubscriberParams) error {
+	_, err := q.db.Exec(ctx, addCatalogSubscriber, arg.CatalogID, arg.UserID, arg.SubscribedBy)
+	return err
+}
+
+const createCatalog = `-- name: CreateCatalog :one
+INSERT INTO catalogs (id, name, description, visible, created_at, updated_at)
+VALUES (gen_random_uuid(), $1, $2, $3, now(), now())
+RETURNING id, name, description, visible, created_at, updated_at
+`
+
+type CreateCatalogParams struct {
+	Name        string
+	Description string
+	Visible     bool
+}
+
+func (q *Queries) CreateCatalog(ctx context.Context, arg CreateCatalogParams) (Catalog, error) {
+	row := q.db.QueryRow(ctx, createCatalog, arg.Name, arg.Description, arg.Visible)
+	var i Catalog
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.MenderReleaseName,
 		&i.Description,
-		&i.Changelog,
-		&i.Channel,
 		&i.Visible,
-		&i.DeviceTypes,
-		&i.PublishedAt,
-		&i.PublishedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const deleteCatalogEntry = `-- name: DeleteCatalogEntry :execrows
-DELETE FROM catalog_entries WHERE id = $1
+const createCatalogRelease = `-- name: CreateCatalogRelease :one
+INSERT INTO catalog_releases (
+    id, name, mender_release_name, description, changelog,
+    device_types, created_at, updated_at
+) VALUES (
+    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7
+)
+RETURNING id, name, mender_release_name, description, changelog,
+    device_types, created_at, updated_at
 `
 
-func (q *Queries) DeleteCatalogEntry(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteCatalogEntry, id)
+type CreateCatalogReleaseParams struct {
+	Name              string
+	MenderReleaseName string
+	Description       string
+	Changelog         string
+	DeviceTypes       []byte
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+func (q *Queries) CreateCatalogRelease(ctx context.Context, arg CreateCatalogReleaseParams) (CatalogRelease, error) {
+	row := q.db.QueryRow(ctx, createCatalogRelease,
+		arg.Name,
+		arg.MenderReleaseName,
+		arg.Description,
+		arg.Changelog,
+		arg.DeviceTypes,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i CatalogRelease
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.MenderReleaseName,
+		&i.Description,
+		&i.Changelog,
+		&i.DeviceTypes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const deleteCatalog = `-- name: DeleteCatalog :execrows
+DELETE FROM catalogs WHERE id = $1
+`
+
+func (q *Queries) DeleteCatalog(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteCatalog, id)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const getCatalogEntry = `-- name: GetCatalogEntry :one
-SELECT id, name, mender_release_name, description, changelog, channel,
-       visible, device_types, published_at, published_by,
-       created_at, updated_at
-FROM catalog_entries
+const deleteCatalogRelease = `-- name: DeleteCatalogRelease :execrows
+DELETE FROM catalog_releases WHERE id = $1
+`
+
+func (q *Queries) DeleteCatalogRelease(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteCatalogRelease, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getCatalog = `-- name: GetCatalog :one
+SELECT id, name, description, visible, created_at, updated_at
+FROM catalogs WHERE id = $1
+`
+
+func (q *Queries) GetCatalog(ctx context.Context, id uuid.UUID) (Catalog, error) {
+	row := q.db.QueryRow(ctx, getCatalog, id)
+	var i Catalog
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.Visible,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getCatalogRelease = `-- name: GetCatalogRelease :one
+SELECT id, name, mender_release_name, description, changelog,
+       device_types, created_at, updated_at
+FROM catalog_releases
 WHERE id = $1
 `
 
-func (q *Queries) GetCatalogEntry(ctx context.Context, id uuid.UUID) (CatalogEntry, error) {
-	row := q.db.QueryRow(ctx, getCatalogEntry, id)
-	var i CatalogEntry
+func (q *Queries) GetCatalogRelease(ctx context.Context, id uuid.UUID) (CatalogRelease, error) {
+	row := q.db.QueryRow(ctx, getCatalogRelease, id)
+	var i CatalogRelease
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.MenderReleaseName,
 		&i.Description,
 		&i.Changelog,
-		&i.Channel,
-		&i.Visible,
 		&i.DeviceTypes,
-		&i.PublishedAt,
-		&i.PublishedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const getCatalogEntryByReleaseName = `-- name: GetCatalogEntryByReleaseName :one
-SELECT id, name, mender_release_name, description, changelog, channel,
-       visible, device_types, published_at, published_by,
-       created_at, updated_at
-FROM catalog_entries
+const getCatalogReleaseByName = `-- name: GetCatalogReleaseByName :one
+SELECT id, name, mender_release_name, description, changelog,
+       device_types, created_at, updated_at
+FROM catalog_releases
 WHERE mender_release_name = $1
 `
 
-func (q *Queries) GetCatalogEntryByReleaseName(ctx context.Context, menderReleaseName string) (CatalogEntry, error) {
-	row := q.db.QueryRow(ctx, getCatalogEntryByReleaseName, menderReleaseName)
-	var i CatalogEntry
+func (q *Queries) GetCatalogReleaseByName(ctx context.Context, menderReleaseName string) (CatalogRelease, error) {
+	row := q.db.QueryRow(ctx, getCatalogReleaseByName, menderReleaseName)
+	var i CatalogRelease
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.MenderReleaseName,
 		&i.Description,
 		&i.Changelog,
-		&i.Channel,
-		&i.Visible,
 		&i.DeviceTypes,
-		&i.PublishedAt,
-		&i.PublishedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const listCatalogEntries = `-- name: ListCatalogEntries :many
-SELECT id, name, mender_release_name, description, changelog, channel,
-       visible, device_types, published_at, published_by,
-       created_at, updated_at
-FROM catalog_entries
-WHERE
-    ($1::TEXT IS NULL OR channel = $1::TEXT)
-    AND ($2::BOOLEAN IS NULL OR visible = $2::BOOLEAN)
-    AND (
-        $3::TEXT IS NULL
-        OR name ILIKE '%' || $3::TEXT || '%'
-        OR mender_release_name ILIKE '%' || $3::TEXT || '%'
-    )
-    AND (
-        $4::TIMESTAMPTZ IS NULL
-        OR (created_at, id) < ($4::TIMESTAMPTZ, $5::UUID)
-    )
-ORDER BY created_at DESC, id DESC
-LIMIT $6::INTEGER
+const isReleaseVisibleToUser = `-- name: IsReleaseVisibleToUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM catalog_memberships m
+    JOIN catalogs c            ON c.id = m.catalog_id
+    JOIN catalog_subscribers s ON s.catalog_id = c.id
+    WHERE m.release_id = $1::UUID
+      AND s.user_id = $2::UUID
+      AND c.visible = TRUE
+) AS visible
 `
 
-type ListCatalogEntriesParams struct {
-	Channel         *string
-	Visible         *bool
+type IsReleaseVisibleToUserParams struct {
+	ReleaseID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// Used by the deployment Create handler to scope end-user releases:
+// returns TRUE iff the release is reachable through any catalog the
+// user is subscribed to and that catalog is visible. The
+// device-type overlap is enforced by the deployment scope check on
+// the device list, not here.
+func (q *Queries) IsReleaseVisibleToUser(ctx context.Context, arg IsReleaseVisibleToUserParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isReleaseVisibleToUser, arg.ReleaseID, arg.UserID)
+	var visible bool
+	err := row.Scan(&visible)
+	return visible, err
+}
+
+const listCatalogMembers = `-- name: ListCatalogMembers :many
+SELECT r.id, r.name, r.mender_release_name, r.description, r.changelog,
+       r.device_types, r.created_at, r.updated_at,
+       m.added_at, m.added_by
+FROM catalog_memberships m
+JOIN catalog_releases r ON r.id = m.release_id
+WHERE m.catalog_id = $1
+ORDER BY r.name ASC, r.id ASC
+`
+
+type ListCatalogMembersRow struct {
+	ID                uuid.UUID
+	Name              string
+	MenderReleaseName string
+	Description       string
+	Changelog         string
+	DeviceTypes       []byte
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	AddedAt           pgtype.Timestamptz
+	AddedBy           *uuid.UUID
+}
+
+func (q *Queries) ListCatalogMembers(ctx context.Context, catalogID uuid.UUID) ([]ListCatalogMembersRow, error) {
+	rows, err := q.db.Query(ctx, listCatalogMembers, catalogID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCatalogMembersRow{}
+	for rows.Next() {
+		var i ListCatalogMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.MenderReleaseName,
+			&i.Description,
+			&i.Changelog,
+			&i.DeviceTypes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AddedAt,
+			&i.AddedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCatalogReleases = `-- name: ListCatalogReleases :many
+SELECT id, name, mender_release_name, description, changelog,
+       device_types, created_at, updated_at
+FROM catalog_releases
+WHERE
+    (
+        $1::TEXT IS NULL
+        OR name ILIKE '%' || $1::TEXT || '%'
+        OR mender_release_name ILIKE '%' || $1::TEXT || '%'
+    )
+    AND (
+        $2::TIMESTAMPTZ IS NULL
+        OR (created_at, id) < ($2::TIMESTAMPTZ, $3::UUID)
+    )
+ORDER BY created_at DESC, id DESC
+LIMIT $4::INTEGER
+`
+
+type ListCatalogReleasesParams struct {
 	Search          *string
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
 }
 
-// Admin list; respects channel and visible filters but never hides
-// drafts (published_at IS NULL) from the admin's view.
-func (q *Queries) ListCatalogEntries(ctx context.Context, arg ListCatalogEntriesParams) ([]CatalogEntry, error) {
-	rows, err := q.db.Query(ctx, listCatalogEntries,
-		arg.Channel,
-		arg.Visible,
+// Admin list. Filters by case-insensitive substring on name or
+// mender_release_name. Keyset-paginated by created_at + id.
+func (q *Queries) ListCatalogReleases(ctx context.Context, arg ListCatalogReleasesParams) ([]CatalogRelease, error) {
+	rows, err := q.db.Query(ctx, listCatalogReleases,
 		arg.Search,
 		arg.CursorCreatedAt,
 		arg.CursorID,
@@ -184,20 +331,174 @@ func (q *Queries) ListCatalogEntries(ctx context.Context, arg ListCatalogEntries
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CatalogEntry{}
+	items := []CatalogRelease{}
 	for rows.Next() {
-		var i CatalogEntry
+		var i CatalogRelease
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.MenderReleaseName,
 			&i.Description,
 			&i.Changelog,
-			&i.Channel,
-			&i.Visible,
 			&i.DeviceTypes,
-			&i.PublishedAt,
-			&i.PublishedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCatalogSubscribers = `-- name: ListCatalogSubscribers :many
+SELECT u.id, u.email, u.display_name, u.role, s.subscribed_at, s.subscribed_by
+FROM catalog_subscribers s
+JOIN users u ON u.id = s.user_id
+WHERE s.catalog_id = $1
+ORDER BY u.email ASC, u.id ASC
+`
+
+type ListCatalogSubscribersRow struct {
+	ID           uuid.UUID
+	Email        string
+	DisplayName  string
+	Role         string
+	SubscribedAt pgtype.Timestamptz
+	SubscribedBy *uuid.UUID
+}
+
+func (q *Queries) ListCatalogSubscribers(ctx context.Context, catalogID uuid.UUID) ([]ListCatalogSubscribersRow, error) {
+	rows, err := q.db.Query(ctx, listCatalogSubscribers, catalogID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCatalogSubscribersRow{}
+	for rows.Next() {
+		var i ListCatalogSubscribersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.DisplayName,
+			&i.Role,
+			&i.SubscribedAt,
+			&i.SubscribedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCatalogs = `-- name: ListCatalogs :many
+SELECT id, name, description, visible, created_at, updated_at
+FROM catalogs
+WHERE
+    $1::TEXT IS NULL
+    OR name ILIKE '%' || $1::TEXT || '%'
+ORDER BY name ASC, id ASC
+LIMIT $2::INTEGER
+`
+
+type ListCatalogsParams struct {
+	Search   *string
+	PageSize int32
+}
+
+func (q *Queries) ListCatalogs(ctx context.Context, arg ListCatalogsParams) ([]Catalog, error) {
+	rows, err := q.db.Query(ctx, listCatalogs, arg.Search, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Catalog{}
+	for rows.Next() {
+		var i Catalog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Visible,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCatalogsForRelease = `-- name: ListCatalogsForRelease :many
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+FROM catalog_memberships m
+JOIN catalogs c ON c.id = m.catalog_id
+WHERE m.release_id = $1
+ORDER BY c.name ASC, c.id ASC
+`
+
+func (q *Queries) ListCatalogsForRelease(ctx context.Context, releaseID uuid.UUID) ([]Catalog, error) {
+	rows, err := q.db.Query(ctx, listCatalogsForRelease, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Catalog{}
+	for rows.Next() {
+		var i Catalog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Visible,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCatalogsForUser = `-- name: ListCatalogsForUser :many
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+FROM catalog_subscribers s
+JOIN catalogs c ON c.id = s.catalog_id
+WHERE s.user_id = $1
+ORDER BY c.name ASC, c.id ASC
+`
+
+// Used by /me/catalogs (admin-style overview) and as the basis for
+// the deployment-scope check on end users.
+func (q *Queries) ListCatalogsForUser(ctx context.Context, userID uuid.UUID) ([]Catalog, error) {
+	rows, err := q.db.Query(ctx, listCatalogsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Catalog{}
+	for rows.Next() {
+		var i Catalog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Visible,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -216,67 +517,61 @@ WITH owned_device_types AS (
     SELECT array_agg(DISTINCT d.device_type)::TEXT[] AS types
     FROM ownerships o
     JOIN devices d ON o.device_id = d.id
-    WHERE o.owner_id = $4::UUID
+    WHERE o.owner_id = $1::UUID
       AND o.unassigned_at IS NULL
       AND d.device_type IS NOT NULL
       AND d.device_type <> ''
 )
-SELECT c.id, c.name, c.mender_release_name, c.description, c.changelog, c.channel,
-       c.visible, c.device_types, c.published_at, c.published_by,
-       c.created_at, c.updated_at
-FROM catalog_entries AS c
+SELECT DISTINCT r.id, r.name, r.mender_release_name, r.description,
+       r.changelog, r.device_types, r.created_at, r.updated_at
+FROM catalog_releases AS r
+JOIN catalog_memberships m   ON m.release_id = r.id
+JOIN catalogs c              ON c.id = m.catalog_id
+JOIN catalog_subscribers s   ON s.catalog_id = c.id
 WHERE c.visible = TRUE
-  AND c.published_at IS NOT NULL
-  AND c.channel <> 'internal'
+  AND s.user_id = $1::UUID
+  AND (SELECT types FROM owned_device_types) IS NOT NULL
+  AND r.device_types ?| (SELECT types FROM owned_device_types)
   AND (
-      SELECT types FROM owned_device_types
-  ) IS NOT NULL
-  AND c.device_types ?| (SELECT types FROM owned_device_types)
-  AND (
-      $1::TIMESTAMPTZ IS NULL
-      OR (c.created_at, c.id) < ($1::TIMESTAMPTZ, $2::UUID)
+      $2::TIMESTAMPTZ IS NULL
+      OR (r.created_at, r.id) < ($2::TIMESTAMPTZ, $3::UUID)
   )
-ORDER BY c.created_at DESC, c.id DESC
-LIMIT $3::INTEGER
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $4::INTEGER
 `
 
 type ListEndUserCatalogParams struct {
+	OwnerID         uuid.UUID
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
-	OwnerID         uuid.UUID
 }
 
-// End-user list. Returns catalog entries that are visible AND
-// published AND have at least one device_type matching one of the
-// caller's actively-owned devices. The owned_device_types CTE is
-// materialised once; the JSONB ?| operator does a single GIN-backed
-// existence check.
-func (q *Queries) ListEndUserCatalog(ctx context.Context, arg ListEndUserCatalogParams) ([]CatalogEntry, error) {
+// End-user list. A release is visible to a user iff it appears in
+// at least one catalog they're subscribed to AND that catalog is
+// visible AND the release's device_types overlap one of the user's
+// actively-owned device types.
+func (q *Queries) ListEndUserCatalog(ctx context.Context, arg ListEndUserCatalogParams) ([]CatalogRelease, error) {
 	rows, err := q.db.Query(ctx, listEndUserCatalog,
+		arg.OwnerID,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.PageSize,
-		arg.OwnerID,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CatalogEntry{}
+	items := []CatalogRelease{}
 	for rows.Next() {
-		var i CatalogEntry
+		var i CatalogRelease
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.MenderReleaseName,
 			&i.Description,
 			&i.Changelog,
-			&i.Channel,
-			&i.Visible,
 			&i.DeviceTypes,
-			&i.PublishedAt,
-			&i.PublishedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -290,61 +585,116 @@ func (q *Queries) ListEndUserCatalog(ctx context.Context, arg ListEndUserCatalog
 	return items, nil
 }
 
-const updateCatalogEntry = `-- name: UpdateCatalogEntry :one
-UPDATE catalog_entries
-SET name                = $2,
-    description         = $3,
-    changelog           = $4,
-    channel             = $5,
-    visible             = $6,
-    device_types        = $7,
-    published_at        = $8,
-    published_by        = $9,
-    updated_at          = $10
-WHERE id = $1
-RETURNING id, name, mender_release_name, description, changelog, channel,
-    visible, device_types, published_at, published_by,
-    created_at, updated_at
+const removeCatalogMembership = `-- name: RemoveCatalogMembership :execrows
+DELETE FROM catalog_memberships
+WHERE catalog_id = $1 AND release_id = $2
 `
 
-type UpdateCatalogEntryParams struct {
+type RemoveCatalogMembershipParams struct {
+	CatalogID uuid.UUID
+	ReleaseID uuid.UUID
+}
+
+func (q *Queries) RemoveCatalogMembership(ctx context.Context, arg RemoveCatalogMembershipParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeCatalogMembership, arg.CatalogID, arg.ReleaseID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeCatalogSubscriber = `-- name: RemoveCatalogSubscriber :execrows
+DELETE FROM catalog_subscribers
+WHERE catalog_id = $1 AND user_id = $2
+`
+
+type RemoveCatalogSubscriberParams struct {
+	CatalogID uuid.UUID
+	UserID    uuid.UUID
+}
+
+func (q *Queries) RemoveCatalogSubscriber(ctx context.Context, arg RemoveCatalogSubscriberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeCatalogSubscriber, arg.CatalogID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateCatalog = `-- name: UpdateCatalog :one
+UPDATE catalogs
+SET name        = $2,
+    description = $3,
+    visible     = $4,
+    updated_at  = now()
+WHERE id = $1
+RETURNING id, name, description, visible, created_at, updated_at
+`
+
+type UpdateCatalogParams struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Visible     bool
+}
+
+func (q *Queries) UpdateCatalog(ctx context.Context, arg UpdateCatalogParams) (Catalog, error) {
+	row := q.db.QueryRow(ctx, updateCatalog,
+		arg.ID,
+		arg.Name,
+		arg.Description,
+		arg.Visible,
+	)
+	var i Catalog
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.Visible,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateCatalogRelease = `-- name: UpdateCatalogRelease :one
+UPDATE catalog_releases
+SET name           = $2,
+    description    = $3,
+    changelog      = $4,
+    device_types   = $5,
+    updated_at     = $6
+WHERE id = $1
+RETURNING id, name, mender_release_name, description, changelog,
+    device_types, created_at, updated_at
+`
+
+type UpdateCatalogReleaseParams struct {
 	ID          uuid.UUID
 	Name        string
 	Description string
 	Changelog   string
-	Channel     string
-	Visible     bool
 	DeviceTypes []byte
-	PublishedAt pgtype.Timestamptz
-	PublishedBy *uuid.UUID
 	UpdatedAt   pgtype.Timestamptz
 }
 
-func (q *Queries) UpdateCatalogEntry(ctx context.Context, arg UpdateCatalogEntryParams) (CatalogEntry, error) {
-	row := q.db.QueryRow(ctx, updateCatalogEntry,
+func (q *Queries) UpdateCatalogRelease(ctx context.Context, arg UpdateCatalogReleaseParams) (CatalogRelease, error) {
+	row := q.db.QueryRow(ctx, updateCatalogRelease,
 		arg.ID,
 		arg.Name,
 		arg.Description,
 		arg.Changelog,
-		arg.Channel,
-		arg.Visible,
 		arg.DeviceTypes,
-		arg.PublishedAt,
-		arg.PublishedBy,
 		arg.UpdatedAt,
 	)
-	var i CatalogEntry
+	var i CatalogRelease
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.MenderReleaseName,
 		&i.Description,
 		&i.Changelog,
-		&i.Channel,
-		&i.Visible,
 		&i.DeviceTypes,
-		&i.PublishedAt,
-		&i.PublishedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

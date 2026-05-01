@@ -342,60 +342,90 @@ type OwnershipResponse struct {
 	Notes        string     `json:"notes"`
 }
 
-// --- Catalog (slice 6) -----------------------------------------------------
+// --- Catalogs (slice 8) ----------------------------------------------------
+//
+// Slice 8 split the slice-6 "catalog_entries" shape into two
+// concepts: Releases (per-Mender-release rows with display metadata)
+// and Catalogs (named admin-curated collections that hold them).
+// Channel / visible-on-the-entry / published_at all collapsed into
+// catalog membership + per-catalog visibility.
 
-type CatalogEntryResponse struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	MenderReleaseName string     `json:"mender_release_name"`
-	Description       string     `json:"description"`
-	Changelog         string     `json:"changelog"`
-	Channel           string     `json:"channel"`
-	Visible           bool       `json:"visible"`
-	DeviceTypes       []string   `json:"device_types"`
-	PublishedAt       *time.Time `json:"published_at"`
-	PublishedBy       *uuid.UUID `json:"published_by"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+type CatalogReleaseResponse struct {
+	ID                uuid.UUID `json:"id"`
+	Name              string    `json:"name"`
+	MenderReleaseName string    `json:"mender_release_name"`
+	Description       string    `json:"description"`
+	Changelog         string    `json:"changelog"`
+	DeviceTypes       []string  `json:"device_types"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
-type ListCatalogResponse struct {
-	Items      []CatalogEntryResponse `json:"items"`
-	NextCursor string                 `json:"next_cursor"`
-	Total      *int                   `json:"total"`
+type ListCatalogReleasesResponse struct {
+	Items      []CatalogReleaseResponse `json:"items"`
+	NextCursor string                   `json:"next_cursor"`
+	Total      *int                     `json:"total"`
 }
 
-type CreateCatalogEntryRequest struct {
+type CreateCatalogReleaseRequest struct {
 	Name              string   `json:"name"                validate:"required,min=1,max=256"`
 	MenderReleaseName string   `json:"mender_release_name" validate:"required,min=1,max=256"`
 	Description       string   `json:"description"         validate:"omitempty,max=8192"`
 	Changelog         string   `json:"changelog"           validate:"omitempty,max=8192"`
-	Channel           string   `json:"channel"             validate:"required,oneof=stable beta internal"`
-	Visible           bool     `json:"visible"`
 	DeviceTypes       []string `json:"device_types"        validate:"omitempty,dive,min=1,max=256"`
-	// Publish flips published_at/_by to now / the caller in one go;
-	// admins can leave it false to keep the row as a draft.
-	Publish bool `json:"publish"`
 }
 
-type UpdateCatalogEntryRequest struct {
+type UpdateCatalogReleaseRequest struct {
 	Name        *string   `json:"name"         validate:"omitempty,min=1,max=256"`
 	Description *string   `json:"description"  validate:"omitempty,max=8192"`
 	Changelog   *string   `json:"changelog"    validate:"omitempty,max=8192"`
-	Channel     *string   `json:"channel"      validate:"omitempty,oneof=stable beta internal"`
-	Visible     *bool     `json:"visible"`
 	DeviceTypes *[]string `json:"device_types" validate:"omitempty,dive,min=1,max=256"`
-	// Publish toggles the draft state. true → set published_at to
-	// now and published_by to the caller; false → unpublish (set
-	// both to nil). Omitted → leave alone.
-	Publish *bool `json:"publish"`
+}
+
+type CatalogResponse struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Visible     bool      `json:"visible"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ListCatalogsResponse struct {
+	Items []CatalogResponse `json:"items"`
+}
+
+type CreateCatalogRequest struct {
+	Name        string `json:"name"        validate:"required,min=1,max=256"`
+	Description string `json:"description" validate:"omitempty,max=8192"`
+	Visible     bool   `json:"visible"`
+}
+
+type UpdateCatalogRequest struct {
+	Name        *string `json:"name"        validate:"omitempty,min=1,max=256"`
+	Description *string `json:"description" validate:"omitempty,max=8192"`
+	Visible     *bool   `json:"visible"`
+}
+
+type CatalogDetailResponse struct {
+	Catalog     CatalogResponse          `json:"catalog"`
+	Members     []CatalogReleaseResponse `json:"members"`
+	Subscribers []CatalogSubscriberItem  `json:"subscribers"`
+}
+
+type CatalogSubscriberItem struct {
+	UserID       uuid.UUID `json:"user_id"`
+	Email        string    `json:"email"`
+	DisplayName  string    `json:"display_name"`
+	Role         string    `json:"role"`
+	SubscribedAt time.Time `json:"subscribed_at"`
 }
 
 // --- Deployments (slice 7) -------------------------------------------------
 
 type CreateDeploymentRequest struct {
 	Name           string      `json:"name"             validate:"required,min=1,max=256"`
-	CatalogEntryID uuid.UUID   `json:"catalog_entry_id" validate:"required"`
+	ReleaseID uuid.UUID   `json:"release_id" validate:"required"`
 	DeviceIDs      []uuid.UUID `json:"device_ids"       validate:"required,min=1,max=1000000,dive,required"`
 	// ChunkSize is optional; the handler defaults to the v1
 	// constant from 03-mender-server-integration.md §11.
@@ -420,7 +450,7 @@ type DeploymentItem struct {
 	ID                uuid.UUID            `json:"id"`
 	Name              string               `json:"name"`
 	InitiatedByUserID uuid.UUID            `json:"initiated_by_user_id"`
-	CatalogEntryID    uuid.UUID            `json:"catalog_entry_id"`
+	ReleaseID    uuid.UUID            `json:"release_id"`
 	Status            string               `json:"status"`
 	ChunkSize         int                  `json:"chunk_size"`
 	DeviceCount       int                  `json:"device_count"`

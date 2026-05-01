@@ -82,7 +82,7 @@ type Deployment struct {
 	ID                uuid.UUID
 	Name              string
 	InitiatedByUserID uuid.UUID
-	CatalogEntryID    uuid.UUID
+	ReleaseID    uuid.UUID
 	TargetDeviceIDs   []uuid.UUID
 	Status            Status
 	ChunkSize         int

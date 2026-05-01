@@ -42,23 +42,28 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Catalog entry must exist; published flag determines whether
-	// end users can pick it. Admins can deploy from drafts /
-	// internal channels for testing.
-	cat, err := s.catalog.Get(r.Context(), req.CatalogEntryID)
-	if err != nil {
+	// Release must exist. End-user visibility check goes through
+	// the catalog subscription graph (slice 8): the user must be
+	// subscribed to at least one visible catalog that contains the
+	// release. Admins can deploy any release.
+	if _, err := s.catalog.GetRelease(r.Context(), req.ReleaseID); err != nil {
 		if errors.Is(err, catalog.ErrNotFound) {
 			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-				"catalog_entry_id: not found")
+				"release_id: not found")
 			return
 		}
 		WriteError(w, r, err)
 		return
 	}
 	if actor.Role == user.RoleEndUser {
-		if !cat.Visible || cat.PublishedAt == nil || cat.Channel == catalog.ChannelInternal {
+		visible, vErr := s.catalog.IsReleaseVisibleToUser(r.Context(), req.ReleaseID, actor.ID)
+		if vErr != nil {
+			WriteError(w, r, vErr)
+			return
+		}
+		if !visible {
 			WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
-				"catalog entry is not available to end users")
+				"release is not available through any catalog you're subscribed to")
 			return
 		}
 	}
@@ -99,7 +104,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	parent := deployment.Deployment{
 		Name:              req.Name,
 		InitiatedByUserID: actor.ID,
-		CatalogEntryID:    req.CatalogEntryID,
+		ReleaseID:    req.ReleaseID,
 		TargetDeviceIDs:   req.DeviceIDs,
 		Status:            deployment.StatusPending,
 		ChunkSize:         chunkSize,
@@ -338,7 +343,7 @@ func deploymentItem(d deployment.Deployment) dto.DeploymentItem {
 		ID:                d.ID,
 		Name:              d.Name,
 		InitiatedByUserID: d.InitiatedByUserID,
-		CatalogEntryID:    d.CatalogEntryID,
+		ReleaseID:    d.ReleaseID,
 		Status:            string(d.Status),
 		ChunkSize:         d.ChunkSize,
 		DeviceCount:       len(d.TargetDeviceIDs),
@@ -413,7 +418,7 @@ func (s *Server) recordDeployment(r *http.Request, action string, d deployment.D
 		Severity:   audit.SeverityInfo,
 		Metadata: map[string]any{
 			"deployment_name":  d.Name,
-			"catalog_entry_id": d.CatalogEntryID,
+			"release_id": d.ReleaseID,
 			"device_count":     len(d.TargetDeviceIDs),
 		},
 	})

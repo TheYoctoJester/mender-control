@@ -14,22 +14,22 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 )
 
-// seedCatalogEntry creates a published catalog entry so deployments
-// can reference it via FK.
-func seedCatalogEntry(t *testing.T, pool *pgxpool.Pool, releaseName string) catalog.CatalogEntry {
+// seedCatalogEntry creates a release row so deployments can
+// reference it via FK. Renamed-but-kept-as-helper for the existing
+// deployment tests — they don't care about catalog membership, only
+// that a valid release_id exists.
+func seedCatalogEntry(t *testing.T, pool *pgxpool.Pool, releaseName string) catalog.Release {
 	t.Helper()
 	repo := NewCatalogRepository(pool)
-	e, err := repo.Create(t.Context(), catalog.CatalogEntry{
+	rel, err := repo.CreateRelease(t.Context(), catalog.Release{
 		Name:              releaseName,
 		MenderReleaseName: releaseName,
-		Channel:           catalog.ChannelStable,
-		Visible:           true,
 		DeviceTypes:       []string{"tester"},
 	})
 	if err != nil {
-		t.Fatalf("seed catalog entry: %v", err)
+		t.Fatalf("seed catalog release: %v", err)
 	}
-	return e
+	return rel
 }
 
 // makeDeployment is a tiny helper that produces a Deployment +
@@ -38,7 +38,7 @@ func makeDeployment(initiator, catalogID uuid.UUID, deviceIDs []uuid.UUID) (depl
 	parent := deployment.Deployment{
 		Name:              "test-rollout",
 		InitiatedByUserID: initiator,
-		CatalogEntryID:    catalogID,
+		ReleaseID:    catalogID,
 		TargetDeviceIDs:   deviceIDs,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,

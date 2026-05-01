@@ -3,7 +3,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -89,28 +88,5 @@ func TestSyncMenderReleases_EnqueuesJob(t *testing.T) {
 	}
 }
 
-func TestCreateCatalogEntry_RejectsUnknownReleaseName(t *testing.T) {
-	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	// Note: NO seedReleaseInCache call here. The handler must 422.
-	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
-
-	body, _ := json.Marshal(dto.CreateCatalogEntryRequest{
-		Name:              "Mystery",
-		MenderReleaseName: "this-release-does-not-exist",
-		Channel:           "stable",
-	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog", bytes.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-	r.Header.Set("X-CSRF-Token", csrf)
-
-	resp, err := httpSrv.Client().Do(r)
-	if err != nil {
-		t.Fatalf("POST /catalog: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want 422", resp.StatusCode)
-	}
-}
+// Strict validation against the Mender releases cache is covered by
+// TestCreateCatalogRelease_RejectsUnknownReleaseName in catalog_handlers_test.go.

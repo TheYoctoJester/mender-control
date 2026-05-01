@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,22 +15,25 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 )
 
-// GET /api/v1/catalog (admin)
+// --- Releases ---------------------------------------------------------------
 //
-// Lists every catalog entry — drafts included. Filters: channel,
-// visible (true|false), q (substring match on name or release name).
-func (s *Server) handleListCatalog(w http.ResponseWriter, r *http.Request) {
-	filter, ok := parseCatalogFilter(w, r)
+// /api/v1/catalog-releases is the slice-8 successor to slice 6's
+// /api/v1/catalog. Release rows are the Mender-side units; catalog
+// membership lives in a separate API (below).
+
+// GET /api/v1/catalog-releases (admin)
+func (s *Server) handleListCatalogReleases(w http.ResponseWriter, r *http.Request) {
+	filter, ok := parseReleaseFilter(w, r)
 	if !ok {
 		return
 	}
-	page, err := s.catalog.List(r.Context(), filter)
+	page, err := s.catalog.ListReleases(r.Context(), filter)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.ListCatalogResponse{
-		Items:      catalogResponseList(page.Items),
+	writeJSON(w, http.StatusOK, dto.ListCatalogReleasesResponse{
+		Items:      releaseResponseList(page.Items),
 		NextCursor: page.NextCursor,
 		Total:      page.Total,
 	})
@@ -39,48 +41,49 @@ func (s *Server) handleListCatalog(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/v1/me/catalog (any authenticated user)
 //
-// Returns visible+published+non-internal entries that overlap one
-// of the caller's actively-owned device_types. End users see their
-// "what could I deploy" list.
+// Returns releases the caller can deploy: reachable through any
+// catalog they're subscribed to (and the catalog is visible) AND
+// compatible with at least one of the caller's actively-owned
+// device_types.
 func (s *Server) handleListMyCatalog(w http.ResponseWriter, r *http.Request) {
 	actor, ok := userFromContext(r.Context())
 	if !ok {
 		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
 		return
 	}
-	filter, ok := parseCatalogFilter(w, r)
+	filter, ok := parseReleaseFilter(w, r)
 	if !ok {
 		return
 	}
-	page, err := s.catalog.ListForEndUser(r.Context(), actor.ID, filter)
+	page, err := s.catalog.ListReleasesForEndUser(r.Context(), actor.ID, filter)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dto.ListCatalogResponse{
-		Items:      catalogResponseList(page.Items),
+	writeJSON(w, http.StatusOK, dto.ListCatalogReleasesResponse{
+		Items:      releaseResponseList(page.Items),
 		NextCursor: page.NextCursor,
 		Total:      page.Total,
 	})
 }
 
-// GET /api/v1/catalog/{id} (admin)
-func (s *Server) handleGetCatalogEntry(w http.ResponseWriter, r *http.Request) {
+// GET /api/v1/catalog-releases/{id} (admin)
+func (s *Server) handleGetCatalogRelease(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseCatalogID(w, r)
 	if !ok {
 		return
 	}
-	entry, err := s.catalog.Get(r.Context(), id)
+	rel, err := s.catalog.GetRelease(r.Context(), id)
 	if err != nil {
 		writeCatalogError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, catalogResponse(entry))
+	writeJSON(w, http.StatusOK, releaseResponse(rel))
 }
 
-// POST /api/v1/catalog (admin)
-func (s *Server) handleCreateCatalogEntry(w http.ResponseWriter, r *http.Request) {
-	var req dto.CreateCatalogEntryRequest
+// POST /api/v1/catalog-releases (admin)
+func (s *Server) handleCreateCatalogRelease(w http.ResponseWriter, r *http.Request) {
+	var req dto.CreateCatalogReleaseRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeDecodeError(w, r, err)
 		return
@@ -89,18 +92,9 @@ func (s *Server) handleCreateCatalogEntry(w http.ResponseWriter, r *http.Request
 		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
 		return
 	}
-	actor, ok := userFromContext(r.Context())
-	if !ok {
-		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
-		return
-	}
 
-	// Strict validation: the release name MUST exist in the local
-	// mender_releases cache. The cache is worker-owned (release_sync
-	// job, slice 7.5); rejecting unknown names removes the
-	// hand-typed-typo class of bug. Operators who just minted a new
-	// release should hit "Sync now" on the Mender releases browse
-	// page first.
+	// Strict validation against the Mender releases cache
+	// (slice 7.5). Refuse names the worker hasn't seen.
 	if s.releases != nil {
 		if _, err := s.releases.Get(r.Context(), req.MenderReleaseName); err != nil {
 			if errors.Is(err, release.ErrNotFound) {
@@ -114,44 +108,34 @@ func (s *Server) handleCreateCatalogEntry(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	e := catalog.CatalogEntry{
+	rel := catalog.Release{
 		Name:              req.Name,
 		MenderReleaseName: req.MenderReleaseName,
 		Description:       req.Description,
 		Changelog:         req.Changelog,
-		Channel:           catalog.Channel(req.Channel),
-		Visible:           req.Visible,
 		DeviceTypes:       req.DeviceTypes,
 	}
-	if req.Publish {
-		now := time.Now().UTC()
-		by := actor.ID
-		e.PublishedAt = &now
-		e.PublishedBy = &by
-	}
-
-	created, err := s.catalog.Create(r.Context(), e)
+	created, err := s.catalog.CreateRelease(r.Context(), rel)
 	if err != nil {
 		if errors.Is(err, catalog.ErrAlreadyExists) {
 			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
-				"a catalog entry already exists for this mender_release_name")
+				"a release entry already exists for this mender_release_name")
 			return
 		}
 		WriteError(w, r, err)
 		return
 	}
-
-	s.recordCatalogEvent(r, "catalog.create", created)
-	writeJSON(w, http.StatusCreated, catalogResponse(created))
+	s.recordCatalogEvent(r, "catalog.release.create", created.ID, created.MenderReleaseName)
+	writeJSON(w, http.StatusCreated, releaseResponse(created))
 }
 
-// PATCH /api/v1/catalog/{id} (admin)
-func (s *Server) handleUpdateCatalogEntry(w http.ResponseWriter, r *http.Request) {
+// PATCH /api/v1/catalog-releases/{id} (admin)
+func (s *Server) handleUpdateCatalogRelease(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseCatalogID(w, r)
 	if !ok {
 		return
 	}
-	var req dto.UpdateCatalogEntryRequest
+	var req dto.UpdateCatalogReleaseRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeDecodeError(w, r, err)
 		return
@@ -160,51 +144,318 @@ func (s *Server) handleUpdateCatalogEntry(w http.ResponseWriter, r *http.Request
 		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
 		return
 	}
-	actor, ok := userFromContext(r.Context())
-	if !ok {
-		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
-		return
-	}
-
-	current, err := s.catalog.Get(r.Context(), id)
+	current, err := s.catalog.GetRelease(r.Context(), id)
 	if err != nil {
 		writeCatalogError(w, r, err)
 		return
 	}
-	applyCatalogPatch(&current, req, actor.ID)
-
-	updated, err := s.catalog.Update(r.Context(), current)
+	if req.Name != nil {
+		current.Name = *req.Name
+	}
+	if req.Description != nil {
+		current.Description = *req.Description
+	}
+	if req.Changelog != nil {
+		current.Changelog = *req.Changelog
+	}
+	if req.DeviceTypes != nil {
+		current.DeviceTypes = *req.DeviceTypes
+	}
+	updated, err := s.catalog.UpdateRelease(r.Context(), current)
 	if err != nil {
 		writeCatalogError(w, r, err)
 		return
 	}
-
-	s.recordCatalogEvent(r, "catalog.update", updated)
-	writeJSON(w, http.StatusOK, catalogResponse(updated))
+	s.recordCatalogEvent(r, "catalog.release.update", updated.ID, updated.MenderReleaseName)
+	writeJSON(w, http.StatusOK, releaseResponse(updated))
 }
 
-// DELETE /api/v1/catalog/{id} (admin)
-func (s *Server) handleDeleteCatalogEntry(w http.ResponseWriter, r *http.Request) {
+// DELETE /api/v1/catalog-releases/{id} (admin)
+func (s *Server) handleDeleteCatalogRelease(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseCatalogID(w, r)
 	if !ok {
 		return
 	}
-	// Capture before deletion so the audit metadata can name the
-	// release that just disappeared.
-	prev, err := s.catalog.Get(r.Context(), id)
+	prev, err := s.catalog.GetRelease(r.Context(), id)
 	if err != nil {
 		writeCatalogError(w, r, err)
 		return
 	}
-	if err := s.catalog.Delete(r.Context(), id); err != nil {
+	if err := s.catalog.DeleteRelease(r.Context(), id); err != nil {
 		writeCatalogError(w, r, err)
 		return
 	}
-	s.recordCatalogEvent(r, "catalog.delete", prev)
+	s.recordCatalogEvent(r, "catalog.release.delete", prev.ID, prev.MenderReleaseName)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// --- helpers ---------------------------------------------------------------
+// --- Catalogs ---------------------------------------------------------------
+
+// GET /api/v1/catalogs (admin)
+func (s *Server) handleListCatalogs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	filter := catalog.CatalogListFilter{Search: q.Get("q")}
+	if v := q.Get("page_size"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"page_size: must be an integer")
+			return
+		}
+		filter.PageSize = n
+	}
+	rows, err := s.catalog.ListCatalogs(r.Context(), filter)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	out := make([]dto.CatalogResponse, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, catalogResponse(c))
+	}
+	writeJSON(w, http.StatusOK, dto.ListCatalogsResponse{Items: out})
+}
+
+// POST /api/v1/catalogs (admin)
+func (s *Server) handleCreateCatalog(w http.ResponseWriter, r *http.Request) {
+	var req dto.CreateCatalogRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	created, err := s.catalog.CreateCatalog(r.Context(), catalog.Catalog{
+		Name:        req.Name,
+		Description: req.Description,
+		Visible:     req.Visible,
+	})
+	if err != nil {
+		if errors.Is(err, catalog.ErrAlreadyExists) {
+			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
+				"a catalog already exists with that name")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.create", created.ID, created.Name)
+	writeJSON(w, http.StatusCreated, catalogResponse(created))
+}
+
+// GET /api/v1/catalogs/{id} (admin)
+//
+// Returns the catalog with its members and subscribers — the
+// detail-page hot path.
+func (s *Server) handleGetCatalog(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	c, err := s.catalog.GetCatalog(r.Context(), id)
+	if err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	members, err := s.catalog.ListMembers(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	subscribers, err := s.catalog.ListSubscribers(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	subs := make([]dto.CatalogSubscriberItem, 0, len(subscribers))
+	for _, sub := range subscribers {
+		subs = append(subs, dto.CatalogSubscriberItem{
+			UserID:       sub.UserID,
+			Email:        sub.Email,
+			DisplayName:  sub.DisplayName,
+			Role:         sub.Role,
+			SubscribedAt: sub.SubscribedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, dto.CatalogDetailResponse{
+		Catalog:     catalogResponse(c),
+		Members:     releaseResponseList(members),
+		Subscribers: subs,
+	})
+}
+
+// PATCH /api/v1/catalogs/{id} (admin)
+func (s *Server) handleUpdateCatalog(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	var req dto.UpdateCatalogRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	current, err := s.catalog.GetCatalog(r.Context(), id)
+	if err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	if req.Name != nil {
+		current.Name = *req.Name
+	}
+	if req.Description != nil {
+		current.Description = *req.Description
+	}
+	if req.Visible != nil {
+		current.Visible = *req.Visible
+	}
+	updated, err := s.catalog.UpdateCatalog(r.Context(), current)
+	if err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.update", updated.ID, updated.Name)
+	writeJSON(w, http.StatusOK, catalogResponse(updated))
+}
+
+// DELETE /api/v1/catalogs/{id} (admin)
+func (s *Server) handleDeleteCatalog(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	prev, err := s.catalog.GetCatalog(r.Context(), id)
+	if err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	if err := s.catalog.DeleteCatalog(r.Context(), id); err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.delete", prev.ID, prev.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Memberships ------------------------------------------------------------
+
+// POST /api/v1/catalogs/{id}/members/{release_id} (admin)
+func (s *Server) handleAddCatalogMember(w http.ResponseWriter, r *http.Request) {
+	catID, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	relID, err := uuid.Parse(chi.URLParam(r, "release_id"))
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "release_id: must be a UUID")
+		return
+	}
+	// Verify both exist before linking — clearer 404s than the FK
+	// violation we'd otherwise surface.
+	if _, err := s.catalog.GetCatalog(r.Context(), catID); err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	if _, err := s.catalog.GetRelease(r.Context(), relID); err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	actor, _ := userFromContext(r.Context())
+	addedBy := actor.ID
+	if err := s.catalog.AddMembership(r.Context(), catID, relID, &addedBy); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.member.add", catID, relID.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// DELETE /api/v1/catalogs/{id}/members/{release_id} (admin)
+func (s *Server) handleRemoveCatalogMember(w http.ResponseWriter, r *http.Request) {
+	catID, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	relID, err := uuid.Parse(chi.URLParam(r, "release_id"))
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "release_id: must be a UUID")
+		return
+	}
+	if err := s.catalog.RemoveMembership(r.Context(), catID, relID); err != nil {
+		if errors.Is(err, catalog.ErrNotMember) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
+				"release is not a member of this catalog")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.member.remove", catID, relID.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Subscriptions ----------------------------------------------------------
+
+// POST /api/v1/catalogs/{id}/subscribers/{user_id} (admin)
+func (s *Server) handleAddCatalogSubscriber(w http.ResponseWriter, r *http.Request) {
+	catID, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	userID, err := uuid.Parse(chi.URLParam(r, "user_id"))
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "user_id: must be a UUID")
+		return
+	}
+	if _, err := s.catalog.GetCatalog(r.Context(), catID); err != nil {
+		writeCatalogError(w, r, err)
+		return
+	}
+	if _, err := s.users.Get(r.Context(), userID); err != nil {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "user not found")
+		return
+	}
+	actor, _ := userFromContext(r.Context())
+	by := actor.ID
+	if err := s.catalog.AddSubscriber(r.Context(), catID, userID, &by); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.subscriber.add", catID, userID.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// DELETE /api/v1/catalogs/{id}/subscribers/{user_id} (admin)
+func (s *Server) handleRemoveCatalogSubscriber(w http.ResponseWriter, r *http.Request) {
+	catID, ok := parseCatalogID(w, r)
+	if !ok {
+		return
+	}
+	userID, err := uuid.Parse(chi.URLParam(r, "user_id"))
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "user_id: must be a UUID")
+		return
+	}
+	if err := s.catalog.RemoveSubscriber(r.Context(), catID, userID); err != nil {
+		if errors.Is(err, catalog.ErrNotSubscribed) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
+				"user is not a subscriber to this catalog")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	s.recordCatalogEvent(r, "catalog.subscriber.remove", catID, userID.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- helpers ----------------------------------------------------------------
 
 func parseCatalogID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	idStr := chi.URLParam(r, "id")
@@ -216,9 +467,9 @@ func parseCatalogID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	return id, true
 }
 
-func parseCatalogFilter(w http.ResponseWriter, r *http.Request) (catalog.ListFilter, bool) {
+func parseReleaseFilter(w http.ResponseWriter, r *http.Request) (catalog.ReleaseListFilter, bool) {
 	q := r.URL.Query()
-	filter := catalog.ListFilter{
+	filter := catalog.ReleaseListFilter{
 		Search: q.Get("q"),
 		PageRequest: pagination.PageRequest{
 			Cursor:  q.Get("cursor"),
@@ -226,110 +477,66 @@ func parseCatalogFilter(w http.ResponseWriter, r *http.Request) (catalog.ListFil
 			SortDir: pagination.Direction(q.Get("sort_dir")),
 		},
 	}
-	if v := q.Get("channel"); v != "" {
-		c := catalog.Channel(v)
-		if !c.Valid() {
-			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
-				"channel: must be stable, beta, or internal")
-			return catalog.ListFilter{}, false
-		}
-		filter.Channel = &c
-	}
-	if v := q.Get("visible"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
-				"visible: must be true or false")
-			return catalog.ListFilter{}, false
-		}
-		filter.Visible = &b
-	}
 	if v := q.Get("page_size"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
 				"page_size: must be an integer")
-			return catalog.ListFilter{}, false
+			return catalog.ReleaseListFilter{}, false
 		}
 		filter.PageSize = n
 	}
 	return filter, true
 }
 
-func applyCatalogPatch(e *catalog.CatalogEntry, req dto.UpdateCatalogEntryRequest, actorID uuid.UUID) {
-	if req.Name != nil {
-		e.Name = *req.Name
-	}
-	if req.Description != nil {
-		e.Description = *req.Description
-	}
-	if req.Changelog != nil {
-		e.Changelog = *req.Changelog
-	}
-	if req.Channel != nil {
-		e.Channel = catalog.Channel(*req.Channel)
-	}
-	if req.Visible != nil {
-		e.Visible = *req.Visible
-	}
-	if req.DeviceTypes != nil {
-		e.DeviceTypes = *req.DeviceTypes
-	}
-	if req.Publish != nil {
-		if *req.Publish {
-			now := time.Now().UTC()
-			by := actorID
-			e.PublishedAt = &now
-			e.PublishedBy = &by
-		} else {
-			e.PublishedAt = nil
-			e.PublishedBy = nil
-		}
-	}
-}
-
 func writeCatalogError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, catalog.ErrNotFound):
-		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "catalog entry not found")
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "catalog entity not found")
 	case errors.Is(err, catalog.ErrAlreadyExists):
-		WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
-			"a catalog entry already exists for this mender_release_name")
+		WriteSimpleError(w, r, http.StatusConflict, CodeConflict, "duplicate name or release")
 	default:
 		WriteError(w, r, err)
 	}
 }
 
-func catalogResponse(e catalog.CatalogEntry) dto.CatalogEntryResponse {
-	dt := e.DeviceTypes
+func releaseResponse(r catalog.Release) dto.CatalogReleaseResponse {
+	dt := r.DeviceTypes
 	if dt == nil {
 		dt = []string{}
 	}
-	return dto.CatalogEntryResponse{
-		ID:                e.ID,
-		Name:              e.Name,
-		MenderReleaseName: e.MenderReleaseName,
-		Description:       e.Description,
-		Changelog:         e.Changelog,
-		Channel:           string(e.Channel),
-		Visible:           e.Visible,
+	return dto.CatalogReleaseResponse{
+		ID:                r.ID,
+		Name:              r.Name,
+		MenderReleaseName: r.MenderReleaseName,
+		Description:       r.Description,
+		Changelog:         r.Changelog,
 		DeviceTypes:       dt,
-		PublishedAt:       e.PublishedAt,
-		PublishedBy:       e.PublishedBy,
-		CreatedAt:         e.CreatedAt,
-		UpdatedAt:         e.UpdatedAt,
+		CreatedAt:         r.CreatedAt,
+		UpdatedAt:         r.UpdatedAt,
 	}
 }
 
-func catalogResponseList(rows []catalog.CatalogEntry) []dto.CatalogEntryResponse {
-	out := make([]dto.CatalogEntryResponse, 0, len(rows))
-	for _, e := range rows {
-		out = append(out, catalogResponse(e))
+func releaseResponseList(rows []catalog.Release) []dto.CatalogReleaseResponse {
+	out := make([]dto.CatalogReleaseResponse, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, releaseResponse(r))
 	}
 	return out
 }
 
-func (s *Server) recordCatalogEvent(r *http.Request, action string, e catalog.CatalogEntry) {
+func catalogResponse(c catalog.Catalog) dto.CatalogResponse {
+	return dto.CatalogResponse{
+		ID:          c.ID,
+		Name:        c.Name,
+		Description: c.Description,
+		Visible:     c.Visible,
+		CreatedAt:   c.CreatedAt,
+		UpdatedAt:   c.UpdatedAt,
+	}
+}
+
+func (s *Server) recordCatalogEvent(r *http.Request, action string, subjectID uuid.UUID, label string) {
 	if s.auditSvc == nil {
 		return
 	}
@@ -339,12 +546,10 @@ func (s *Server) recordCatalogEvent(r *http.Request, action string, e catalog.Ca
 		ActorID:    &id,
 		ActorEmail: actor.Email,
 		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectCatalogEntry, ID: e.ID.String()},
+		Subject:    audit.Subject{Type: audit.SubjectCatalogEntry, ID: subjectID.String()},
 		Severity:   audit.SeverityInfo,
 		Metadata: map[string]any{
-			"mender_release_name": e.MenderReleaseName,
-			"channel":             string(e.Channel),
-			"visible":             e.Visible,
+			"label": label,
 		},
 	})
 }

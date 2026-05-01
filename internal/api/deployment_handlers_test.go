@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -36,43 +35,56 @@ func deploymentFakeFromServer(t *testing.T, srv *Server) *deployment.Fake {
 	return f
 }
 
-func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, deviceTypes []string) catalog.CatalogEntry {
+// seedPublishedCatalogEntry creates a release row in the catalog
+// fake so deployment tests can target it. It also subscribes
+// optEndUser to a fresh visible catalog containing this release if
+// non-nil; that satisfies the slice-8 end-user visibility check.
+func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, deviceTypes []string) catalog.Release {
 	t.Helper()
-	now := time.Now().UTC()
-	by := uuid.New()
-	e := catalog.CatalogEntry{
+	rel, err := srv.catalog.CreateRelease(context.Background(), catalog.Release{
 		Name:              name,
 		MenderReleaseName: release,
-		Channel:           catalog.ChannelStable,
-		Visible:           true,
 		DeviceTypes:       deviceTypes,
-		PublishedAt:       &now,
-		PublishedBy:       &by,
-	}
-	created, err := srv.catalog.Create(context.Background(), e)
+	})
 	if err != nil {
-		t.Fatalf("seed catalog entry: %v", err)
+		t.Fatalf("seed release: %v", err)
 	}
-	return created
+	return rel
 }
 
-func seedInternalCatalogEntry(t *testing.T, srv *Server, name, release string) catalog.CatalogEntry {
+// subscribeToReleaseFor creates a default visible catalog, adds the
+// release as a member, and subscribes the user. Used by end-user
+// happy-path tests.
+func subscribeToReleaseFor(t *testing.T, srv *Server, releaseID, userID uuid.UUID) {
 	t.Helper()
-	now := time.Now().UTC()
-	by := uuid.New()
-	e := catalog.CatalogEntry{
+	cat, err := srv.catalog.CreateCatalog(context.Background(), catalog.Catalog{
+		Name:    "test-catalog-" + uuid.New().String(),
+		Visible: true,
+	})
+	if err != nil {
+		t.Fatalf("seed catalog: %v", err)
+	}
+	if err := srv.catalog.AddMembership(context.Background(), cat.ID, releaseID, nil); err != nil {
+		t.Fatalf("add membership: %v", err)
+	}
+	if err := srv.catalog.AddSubscriber(context.Background(), cat.ID, userID, nil); err != nil {
+		t.Fatalf("add subscriber: %v", err)
+	}
+}
+
+// seedUnsubscribedRelease creates a release that NO end user is
+// subscribed to (replaces the slice-6 "internal channel" semantics).
+// Useful for the end-user 403 test.
+func seedUnsubscribedRelease(t *testing.T, srv *Server, name, release string) catalog.Release {
+	t.Helper()
+	rel, err := srv.catalog.CreateRelease(context.Background(), catalog.Release{
 		Name:              name,
 		MenderReleaseName: release,
-		Channel:           catalog.ChannelInternal,
-		Visible:           true,
-		PublishedAt:       &now,
-		PublishedBy:       &by,
-	}
-	created, err := srv.catalog.Create(context.Background(), e)
+	})
 	if err != nil {
-		t.Fatalf("seed internal catalog entry: %v", err)
+		t.Fatalf("seed unsubscribed release: %v", err)
 	}
-	return created
+	return rel
 }
 
 func TestCreateDeployment_AdminHappyPath(t *testing.T) {
@@ -85,7 +97,7 @@ func TestCreateDeployment_AdminHappyPath(t *testing.T) {
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
 		Name:           "rollout-1",
-		CatalogEntryID: cat.ID,
+		ReleaseID: cat.ID,
 		DeviceIDs:      []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
@@ -123,7 +135,7 @@ func TestCreateDeployment_EndUserCannotTargetUnownedDevice(t *testing.T) {
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
 		Name:           "rollout-1",
-		CatalogEntryID: cat.ID,
+		ReleaseID: cat.ID,
 		DeviceIDs:      []uuid.UUID{other.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
@@ -147,11 +159,12 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 		t.Fatalf("assign: %v", err)
 	}
 	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	subscribeToReleaseFor(t, srv, cat.ID, alice.ID)
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
 		Name:           "self-rollout",
-		CatalogEntryID: cat.ID,
+		ReleaseID: cat.ID,
 		DeviceIDs:      []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
@@ -168,7 +181,11 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 	}
 }
 
-func TestCreateDeployment_EndUserBlockedByInternalChannel(t *testing.T) {
+// TestCreateDeployment_EndUserBlockedWithoutSubscription pins the
+// slice-8 visibility check: an end user with no catalog subscription
+// to a release gets 403 even if they own the targeted device. The
+// slice-6 "internal channel" gate is gone — catalogs replace it.
+func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
@@ -177,12 +194,12 @@ func TestCreateDeployment_EndUserBlockedByInternalChannel(t *testing.T) {
 	if _, err := srv.ownerships.Assign(t.Context(), dev.ID, alice.ID, admin.ID, ""); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	cat := seedInternalCatalogEntry(t, srv, "Internal Build", "widgetos-internal")
+	cat := seedUnsubscribedRelease(t, srv, "Hidden Build", "widgetos-hidden")
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
 		Name:           "rollout",
-		CatalogEntryID: cat.ID,
+		ReleaseID: cat.ID,
 		DeviceIDs:      []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
@@ -205,7 +222,7 @@ func TestCreateDeployment_UnknownCatalogEntry(t *testing.T) {
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
 		Name:           "rollout",
-		CatalogEntryID: uuid.New(),
+		ReleaseID: uuid.New(),
 		DeviceIDs:      []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
@@ -228,7 +245,7 @@ func TestListMyDeployments_OnlyReturnsOwn(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		CatalogEntryID:    cat.ID,
+		ReleaseID:    cat.ID,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -264,7 +281,7 @@ func TestGetDeployment_EndUserSeesOnlyOwn(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		CatalogEntryID:    cat.ID,
+		ReleaseID:    cat.ID,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -308,7 +325,7 @@ func TestAbortDeployment_AdminAbortsAny(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		CatalogEntryID:    cat.ID,
+		ReleaseID:    cat.ID,
 		Status:            deployment.StatusInProgress,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -341,7 +358,7 @@ func TestAbortDeployment_TerminalReturns422(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "rollout",
 		InitiatedByUserID: admin.ID,
-		CatalogEntryID:    cat.ID,
+		ReleaseID:    cat.ID,
 		Status:            deployment.StatusFinished,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -372,7 +389,7 @@ func TestAbortDeployment_EndUserCannotAbortOthers(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		CatalogEntryID:    cat.ID,
+		ReleaseID:    cat.ID,
 		Status:            deployment.StatusInProgress,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}

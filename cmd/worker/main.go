@@ -71,6 +71,7 @@ func run(configFile string) error {
 	deviceRepo := postgres.NewDeviceRepository(pool)
 	catalogRepo := postgres.NewCatalogRepository(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
+	releaseRepo := postgres.NewReleaseRepository(pool)
 
 	sc, err := sysconfigRepo.Get(rootCtx)
 	if err != nil {
@@ -93,6 +94,7 @@ func run(configFile string) error {
 		Devices:      deviceRepo,
 		Catalog:      catalogRepo,
 		Deployments:  deploymentRepo,
+		Releases:     releaseRepo,
 		UserAgent:    fmt.Sprintf("mender-control/%s", version),
 		PerPage:      100,
 		SyncInterval: syncInterval,

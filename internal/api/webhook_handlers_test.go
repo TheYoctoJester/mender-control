@@ -23,11 +23,12 @@ import (
 // fakeInserter records every Insert call so tests can assert on
 // the enqueue contract without booting River + Postgres.
 type fakeInserter struct {
-	mu        sync.Mutex
-	enqueued  []worker.DeviceEventArgs
-	chunks    []worker.MenderChunkCreateArgs
-	aborts    []worker.DeploymentAbortArgs
-	err       error
+	mu           sync.Mutex
+	enqueued     []worker.DeviceEventArgs
+	chunks       []worker.MenderChunkCreateArgs
+	aborts       []worker.DeploymentAbortArgs
+	releaseSyncs int
+	err          error
 }
 
 func (f *fakeInserter) EnqueueDeviceEvent(_ context.Context, args worker.DeviceEventArgs) error {
@@ -57,6 +58,16 @@ func (f *fakeInserter) EnqueueDeploymentAbort(_ context.Context, args worker.Dep
 		return f.err
 	}
 	f.aborts = append(f.aborts, args)
+	return nil
+}
+
+func (f *fakeInserter) EnqueueReleaseSync(_ context.Context, _ worker.ReleaseSyncArgs) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.releaseSyncs++
 	return nil
 }
 

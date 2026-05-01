@@ -44,6 +44,7 @@ func NewInserter(pool *pgxpool.Pool) (*Inserter, error) {
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeviceEventArgs]{}) },
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[MenderChunkCreateArgs]{}) },
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeploymentAbortArgs]{}) },
+		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[ReleaseSyncArgs]{}) },
 	} {
 		if err := register(workers); err != nil {
 			return nil, fmt.Errorf("registering insert-only worker stub: %w", err)
@@ -82,6 +83,16 @@ func (i *Inserter) EnqueueChunkCreate(ctx context.Context, args MenderChunkCreat
 func (i *Inserter) EnqueueDeploymentAbort(ctx context.Context, args DeploymentAbortArgs) error {
 	if _, err := i.client.Insert(ctx, args, nil); err != nil {
 		return fmt.Errorf("enqueue deployment_abort: %w", err)
+	}
+	return nil
+}
+
+// EnqueueReleaseSync inserts a one-off release_sync job. The admin
+// "Sync now" button on the Mender releases page calls this. The
+// recurring schedule is registered separately by worker.Setup.
+func (i *Inserter) EnqueueReleaseSync(ctx context.Context, args ReleaseSyncArgs) error {
+	if _, err := i.client.Insert(ctx, args, nil); err != nil {
+		return fmt.Errorf("enqueue release_sync: %w", err)
 	}
 	return nil
 }

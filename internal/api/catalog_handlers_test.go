@@ -15,6 +15,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -27,9 +28,27 @@ func catalogFakeFromServer(t *testing.T, srv *Server) *catalog.Fake {
 	return f
 }
 
+// seedReleaseInCache primes the release cache so the catalog Create
+// handler's strict validation (slice 7.5) accepts the supplied
+// mender_release_name.
+func seedReleaseInCache(t *testing.T, srv *Server, name string) {
+	t.Helper()
+	repo, ok := srv.releases.(*release.Fake)
+	if !ok {
+		t.Fatalf("expected *release.Fake, got %T", srv.releases)
+	}
+	if _, err := repo.Upsert(t.Context(), release.Release{
+		Name:         name,
+		LastSyncedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("seed release %q: %v", name, err)
+	}
+}
+
 func TestCreateCatalogEntry_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	seedReleaseInCache(t, srv, "widgetos-3.2.1")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
 	body, _ := json.Marshal(dto.CreateCatalogEntryRequest{
@@ -74,6 +93,7 @@ func TestCreateCatalogEntry_HappyPath(t *testing.T) {
 func TestCreateCatalogEntry_ConflictOnDuplicate(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	seedReleaseInCache(t, srv, "existing")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
 	if _, err := catalogFakeFromServer(t, srv).Create(context.Background(), catalog.CatalogEntry{

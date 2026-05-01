@@ -89,6 +89,16 @@ type MenderDeployment struct {
 	UpdatedAt                 pgtype.Timestamptz
 }
 
+type MenderRelease struct {
+	Name          string
+	DeviceTypes   []byte
+	ArtifactCount int32
+	ModifiedAt    pgtype.Timestamptz
+	LastSyncedAt  pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
 type Ownership struct {
 	ID           uuid.UUID
 	DeviceID     uuid.UUID

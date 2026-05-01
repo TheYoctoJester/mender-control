@@ -87,6 +87,7 @@ func run(configFile string) error {
 	ownershipRepo := postgres.NewOwnershipRepository(pool)
 	catalogRepo := postgres.NewCatalogRepository(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
+	releaseRepo := postgres.NewReleaseRepository(pool)
 
 	workerInserter, err := worker.NewInserter(pool)
 	if err != nil {
@@ -119,6 +120,7 @@ func run(configFile string) error {
 		Ownerships:     ownershipRepo,
 		Catalog:        catalogRepo,
 		Deployments:    deploymentRepo,
+		Releases:       releaseRepo,
 		WorkerInserter: workerInserter,
 		Logger:         logger,
 	})

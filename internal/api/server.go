@@ -22,6 +22,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
+	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
@@ -37,6 +38,7 @@ type WorkerInserter interface {
 	EnqueueDeviceEvent(ctx context.Context, args worker.DeviceEventArgs) error
 	EnqueueChunkCreate(ctx context.Context, args worker.MenderChunkCreateArgs) error
 	EnqueueDeploymentAbort(ctx context.Context, args worker.DeploymentAbortArgs) error
+	EnqueueReleaseSync(ctx context.Context, args worker.ReleaseSyncArgs) error
 }
 
 // Server bundles the dependencies needed by the HTTP handlers.
@@ -55,6 +57,7 @@ type Server struct {
 	ownerships     ownership.Repository
 	catalog        catalog.Repository
 	deployments    deployment.Repository
+	releases       release.Repository
 	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
@@ -77,6 +80,7 @@ type ServerDeps struct {
 	Ownerships     ownership.Repository
 	Catalog        catalog.Repository
 	Deployments    deployment.Repository
+	Releases       release.Repository
 	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
@@ -100,6 +104,7 @@ func NewServer(d ServerDeps) *Server {
 		ownerships:     d.Ownerships,
 		catalog:        d.Catalog,
 		deployments:    d.Deployments,
+		releases:       d.Releases,
 		workerInserter: d.WorkerInserter,
 		validator:      validator.New(validator.WithRequiredStructEnabled()),
 		logger:         d.Logger,
@@ -178,6 +183,8 @@ func (s *Server) Routes() http.Handler {
 			a.Patch("/api/v1/catalog/{id}", s.handleUpdateCatalogEntry)
 			a.Delete("/api/v1/catalog/{id}", s.handleDeleteCatalogEntry)
 			a.Get("/api/v1/deployments", s.handleListDeployments)
+			a.Get("/api/v1/mender-releases", s.handleListMenderReleases)
+			a.Post("/api/v1/mender-releases/sync", s.handleSyncMenderReleases)
 			a.Post("/api/v1/admin/impersonate/{user_id}", s.handleImpersonate)
 		})
 	})

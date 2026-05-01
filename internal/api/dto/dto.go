@@ -457,3 +457,21 @@ type ListDeploymentsResponse struct {
 	NextCursor string           `json:"next_cursor"`
 	Total      *int             `json:"total"`
 }
+
+// --- Mender releases (slice 7.5) -------------------------------------------
+
+type MenderReleaseItem struct {
+	Name          string     `json:"name"`
+	DeviceTypes   []string   `json:"device_types"`
+	ArtifactCount int        `json:"artifact_count"`
+	ModifiedAt    *time.Time `json:"modified_at"`
+	LastSyncedAt  time.Time  `json:"last_synced_at"`
+}
+
+type ListMenderReleasesResponse struct {
+	Items []MenderReleaseItem `json:"items"`
+}
+
+type SyncMenderReleasesResponse struct {
+	Enqueued bool `json:"enqueued"`
+}

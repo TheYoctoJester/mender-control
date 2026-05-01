@@ -13,6 +13,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
+	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 )
 
 // GET /api/v1/catalog (admin)
@@ -92,6 +93,25 @@ func (s *Server) handleCreateCatalogEntry(w http.ResponseWriter, r *http.Request
 	if !ok {
 		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
 		return
+	}
+
+	// Strict validation: the release name MUST exist in the local
+	// mender_releases cache. The cache is worker-owned (release_sync
+	// job, slice 7.5); rejecting unknown names removes the
+	// hand-typed-typo class of bug. Operators who just minted a new
+	// release should hit "Sync now" on the Mender releases browse
+	// page first.
+	if s.releases != nil {
+		if _, err := s.releases.Get(r.Context(), req.MenderReleaseName); err != nil {
+			if errors.Is(err, release.ErrNotFound) {
+				WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+					"mender_release_name: not found in the synced Mender releases cache; "+
+						"verify the spelling or run a sync from the Mender releases page")
+				return
+			}
+			WriteError(w, r, err)
+			return
+		}
 	}
 
 	e := catalog.CatalogEntry{

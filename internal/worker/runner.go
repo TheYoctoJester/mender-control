@@ -15,6 +15,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
 )
@@ -30,6 +31,7 @@ type Deps struct {
 	Devices     device.Repository
 	Catalog     catalog.Repository
 	Deployments deployment.Repository
+	Releases    release.Repository
 
 	UserAgent    string
 	PerPage      int
@@ -100,6 +102,19 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 	}); err != nil {
 		return nil, fmt.Errorf("registering DeviceEventWorker: %w", err)
 	}
+	if d.Releases != nil {
+		if err := river.AddWorkerSafely(workers, &ReleaseSyncWorker{
+			SysConfig: d.SysConfig,
+			PATs:      d.PATs,
+			Releases:  d.Releases,
+			UserAgent: d.UserAgent,
+			PerPage:   d.PerPage,
+			NewClient: d.NewMenderClient,
+			Logger:    logger,
+		}); err != nil {
+			return nil, fmt.Errorf("registering ReleaseSyncWorker: %w", err)
+		}
+	}
 	if d.Catalog != nil && d.Deployments != nil {
 		if err := river.AddWorkerSafely(workers, &MenderChunkCreateWorker{
 			SysConfig:   d.SysConfig,
@@ -140,26 +155,7 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 			river.QueueDefault: {MaxWorkers: maxWorkers},
 		},
 		Workers: workers,
-		PeriodicJobs: []*river.PeriodicJob{
-			river.NewPeriodicJob(
-				river.PeriodicInterval(d.SyncInterval),
-				func() (river.JobArgs, *river.InsertOpts) {
-					return DeviceSyncArgs{}, nil
-				},
-				&river.PeriodicJobOpts{RunOnStart: runOnStart},
-			),
-			river.NewPeriodicJob(
-				// Deployment polling tick. The handler internally
-				// uses the per-chunk next_poll_at + adaptive
-				// interval for actual cadence; the periodic job
-				// is just the heartbeat that drives the dispatch.
-				river.PeriodicInterval(deployment.DefaultPollBaseInterval),
-				func() (river.JobArgs, *river.InsertOpts) {
-					return DeploymentPollArgs{}, nil
-				},
-				&river.PeriodicJobOpts{RunOnStart: false},
-			),
-		},
+		PeriodicJobs: buildPeriodicJobs(d, runOnStart),
 	}
 
 	c, err := river.NewClient(riverpgxv5.New(d.Pool), cfg)
@@ -167,6 +163,49 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 		return nil, fmt.Errorf("constructing river client: %w", err)
 	}
 	return c, nil
+}
+
+// buildPeriodicJobs assembles the list of recurring jobs based on
+// which collaborators were wired in. Release sync only runs when
+// d.Releases is set; deployment polling only runs when both Catalog
+// and Deployments are.
+func buildPeriodicJobs(d Deps, runOnStart bool) []*river.PeriodicJob {
+	jobs := []*river.PeriodicJob{
+		river.NewPeriodicJob(
+			river.PeriodicInterval(d.SyncInterval),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return DeviceSyncArgs{}, nil
+			},
+			&river.PeriodicJobOpts{RunOnStart: runOnStart},
+		),
+	}
+	if d.Releases != nil {
+		// Piggybacks on SyncInterval — releases change at most a few
+		// times a day so the device cadence is more than enough. The
+		// API also enqueues a one-off ReleaseSyncArgs for the manual
+		// "Sync now" button.
+		jobs = append(jobs, river.NewPeriodicJob(
+			river.PeriodicInterval(d.SyncInterval),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return ReleaseSyncArgs{}, nil
+			},
+			&river.PeriodicJobOpts{RunOnStart: runOnStart},
+		))
+	}
+	if d.Catalog != nil && d.Deployments != nil {
+		jobs = append(jobs, river.NewPeriodicJob(
+			// Deployment polling tick. The handler internally
+			// uses the per-chunk next_poll_at + adaptive
+			// interval for actual cadence; the periodic job
+			// is just the heartbeat that drives the dispatch.
+			river.PeriodicInterval(deployment.DefaultPollBaseInterval),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return DeploymentPollArgs{}, nil
+			},
+			&river.PeriodicJobOpts{RunOnStart: false},
+		))
+	}
+	return jobs
 }
 
 // Run blocks until ctx is cancelled, then triggers a graceful River stop

@@ -281,10 +281,34 @@ type DeviceItem struct {
 	Tags              map[string]string `json:"tags"`
 	CreatedAt         time.Time         `json:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`
+	ActiveOwnerID     *uuid.UUID        `json:"active_owner_id"`
 }
 
 type ListDevicesResponse struct {
 	Items      []DeviceItem `json:"items"`
 	NextCursor string       `json:"next_cursor"`
 	Total      *int         `json:"total"`
+}
+
+// --- Ownerships (slice 5) ------------------------------------------------
+
+type AssignOwnershipRequest struct {
+	DeviceID uuid.UUID `json:"device_id" validate:"required"`
+	OwnerID  uuid.UUID `json:"owner_id"  validate:"required"`
+	Notes    string    `json:"notes"     validate:"omitempty,max=1000"`
+	// Reassign flips Assign from "409 if already owned" to "atomic
+	// unassign-then-assign". Defaults to false to keep accidental
+	// overwrites visible.
+	Reassign bool `json:"reassign"`
+}
+
+type OwnershipResponse struct {
+	ID           uuid.UUID  `json:"id"`
+	DeviceID     uuid.UUID  `json:"device_id"`
+	OwnerID      uuid.UUID  `json:"owner_id"`
+	AssignedAt   time.Time  `json:"assigned_at"`
+	AssignedBy   uuid.UUID  `json:"assigned_by"`
+	UnassignedAt *time.Time `json:"unassigned_at"`
+	UnassignedBy *uuid.UUID `json:"unassigned_by"`
+	Notes        string     `json:"notes"`
 }

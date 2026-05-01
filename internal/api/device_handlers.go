@@ -11,16 +11,35 @@ import (
 
 // GET /api/v1/devices (admin)
 //
-// Lists locally-cached devices populated by the device-sync worker (slice
-// 4.2). Until that worker arrives the cache is empty; the endpoint still
-// returns a well-formed empty page so the SPA can render its devices
-// screen against a real shape.
+// Lists locally-cached devices populated by the device-sync worker
+// (slice 4.2/4.3). Filters: status, device_type, q (search), has_owner
+// (true/false), page_size, cursor, sort_*.
 //
-// The end-user view at /api/v1/devices (filtered by ownership) lands once
-// the ownership entity exists; for slice 4.1 this is admin-only.
+// The user-scoped variant lives at /api/v1/me/devices and pins
+// owner_id to the caller; that handler is in ownership_handlers.go.
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+	filter, ok := parseDeviceFilter(w, r)
+	if !ok {
+		return
+	}
+	if v := r.URL.Query().Get("has_owner"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"has_owner: must be true or false")
+			return
+		}
+		filter.HasOwner = &b
+	}
+	s.respondDeviceList(w, r, filter)
+}
 
+// parseDeviceFilter pulls the shared device-list query knobs (status,
+// device_type, q, page_size, cursor, sort) into a filter. Returns
+// (filter, true) on success; on validation failure it writes the 400
+// itself and returns false.
+func parseDeviceFilter(w http.ResponseWriter, r *http.Request) (device.ListFilter, bool) {
+	q := r.URL.Query()
 	filter := device.ListFilter{
 		DeviceType: q.Get("device_type"),
 		Search:     q.Get("q"),
@@ -35,7 +54,7 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		if !st.Valid() {
 			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
 				"status: must be one of accepted/pending/rejected/preauthorized/noauth/decommissioned")
-			return
+			return device.ListFilter{}, false
 		}
 		filter.Status = &st
 	}
@@ -44,17 +63,19 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
 				"page_size: must be an integer")
-			return
+			return device.ListFilter{}, false
 		}
 		filter.PageSize = n
 	}
+	return filter, true
+}
 
+func (s *Server) respondDeviceList(w http.ResponseWriter, r *http.Request, filter device.ListFilter) {
 	page, err := s.devices.List(r.Context(), filter)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-
 	items := make([]dto.DeviceItem, 0, len(page.Items))
 	for _, d := range page.Items {
 		items = append(items, deviceItemFromDomain(d))
@@ -87,5 +108,6 @@ func deviceItemFromDomain(d device.Device) dto.DeviceItem {
 		Tags:              tags,
 		CreatedAt:         d.CreatedAt,
 		UpdatedAt:         d.UpdatedAt,
+		ActiveOwnerID:     d.ActiveOwnerID,
 	}
 }

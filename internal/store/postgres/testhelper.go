@@ -77,7 +77,7 @@ func startContainer(t *testing.T) *pgxpool.Pool {
 func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	if _, err := pool.Exec(t.Context(),
-		`TRUNCATE TABLE audit_events, sessions, users RESTART IDENTITY CASCADE`); err != nil {
+		`TRUNCATE TABLE audit_events, sessions, ownerships, devices, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	if _, err := pool.Exec(t.Context(),

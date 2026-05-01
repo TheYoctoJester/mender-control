@@ -13,17 +13,33 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 )
 
-// Fake is an in-memory Repository for unit tests. HasOwner filtering is
-// implemented as a stub — slice 4.1 has no ownership entity yet, so the
-// fake always reports "no owner" and only matches HasOwner = nil or
-// HasOwner = false. The check is overridden when slice 5 introduces
-// ownerships.
+// Fake is an in-memory Repository for unit tests. The active-owner
+// table is held inline (rather than via an injected ownership repo) so
+// the fake stays a single, dependency-free type.
 type Fake struct {
 	mu      sync.Mutex
 	devices map[uuid.UUID]Device
+	owners  map[uuid.UUID]uuid.UUID // device_id -> active owner_id
 }
 
-func NewFake() *Fake { return &Fake{devices: map[uuid.UUID]Device{}} }
+func NewFake() *Fake {
+	return &Fake{
+		devices: map[uuid.UUID]Device{},
+		owners:  map[uuid.UUID]uuid.UUID{},
+	}
+}
+
+// SetActiveOwner records the active owner of a device for List filter
+// purposes. Pass a zero uuid.UUID to clear.
+func (f *Fake) SetActiveOwner(deviceID, ownerID uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ownerID == uuid.Nil {
+		delete(f.owners, deviceID)
+		return
+	}
+	f.owners[deviceID] = ownerID
+}
 
 func (f *Fake) Get(_ context.Context, id uuid.UUID) (Device, error) {
 	f.mu.Lock()
@@ -69,10 +85,18 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Devic
 				continue
 			}
 		}
-		// HasOwner: in slice 4.1 the fake always reports "no owner", so
-		// HasOwner = true never matches.
-		if filter.HasOwner != nil && *filter.HasOwner {
+		ownerID, hasOwner := f.owners[d.ID]
+		if filter.HasOwner != nil && *filter.HasOwner != hasOwner {
 			continue
+		}
+		if filter.OwnerID != nil {
+			if !hasOwner || ownerID != *filter.OwnerID {
+				continue
+			}
+		}
+		if hasOwner {
+			o := ownerID
+			d.ActiveOwnerID = &o
 		}
 		out = append(out, d)
 	}

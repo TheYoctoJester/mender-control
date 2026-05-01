@@ -38,6 +38,17 @@ type Device struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type Ownership struct {
+	ID           uuid.UUID
+	DeviceID     uuid.UUID
+	OwnerID      uuid.UUID
+	AssignedAt   pgtype.Timestamptz
+	AssignedBy   uuid.UUID
+	UnassignedAt pgtype.Timestamptz
+	UnassignedBy *uuid.UUID
+	Notes        string
+}
+
 type Session struct {
 	ID        string
 	UserID    uuid.UUID

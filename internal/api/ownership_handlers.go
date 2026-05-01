@@ -1,0 +1,187 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+)
+
+// POST /api/v1/ownerships (admin)
+//
+// Assigns a device to an end user. By default a 409 is returned if the
+// device already has an active owner; the caller can pass
+// reassign=true in the request body to perform an atomic
+// unassign-then-assign instead.
+func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
+	var req dto.AssignOwnershipRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+
+	// The owner must be an active end-user.
+	owner, err := s.users.Get(r.Context(), req.OwnerID)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"owner_id: user not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if owner.Role != user.RoleEndUser {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"owner_id: user must have role end_user")
+		return
+	}
+	if owner.Status != user.StatusActive {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"owner_id: user is disabled")
+		return
+	}
+
+	// Verify the device exists in the cache.
+	if _, err := s.devices.Get(r.Context(), req.DeviceID); err != nil {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"device_id: device not in local cache (run a sync first)")
+		return
+	}
+
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+
+	var (
+		o     ownership.Ownership
+		opErr error
+	)
+	if req.Reassign {
+		o, opErr = s.ownerships.Reassign(r.Context(), req.DeviceID, req.OwnerID, actor.ID, req.Notes)
+	} else {
+		o, opErr = s.ownerships.Assign(r.Context(), req.DeviceID, req.OwnerID, actor.ID, req.Notes)
+	}
+	if opErr != nil {
+		if errors.Is(opErr, ownership.ErrDeviceAlreadyOwned) {
+			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
+				"device already has an active owner; pass reassign=true to replace")
+			return
+		}
+		WriteError(w, r, opErr)
+		return
+	}
+
+	s.recordOwnership(r, "ownership.assign", o, req.Reassign)
+	writeJSON(w, http.StatusCreated, ownershipResponse(o))
+}
+
+// DELETE /api/v1/ownerships/by-device/{device_id} (admin)
+//
+// Unassigns the active ownership of the given device, if any. 404 if
+// the device has no active owner.
+func (s *Server) handleUnassignOwnership(w http.ResponseWriter, r *http.Request) {
+	deviceIDStr := chi.URLParam(r, "device_id")
+	deviceID, err := uuid.Parse(deviceIDStr)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "device_id: must be a UUID")
+		return
+	}
+
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+
+	// Capture the active row before unassigning so the audit metadata
+	// can name the previous owner.
+	prev, getErr := s.ownerships.GetActive(r.Context(), deviceID)
+	if errors.Is(getErr, ownership.ErrNotFound) {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
+			"device has no active owner")
+		return
+	}
+	if getErr != nil {
+		WriteError(w, r, getErr)
+		return
+	}
+
+	if err := s.ownerships.Unassign(r.Context(), deviceID, actor.ID); err != nil {
+		if errors.Is(err, ownership.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
+				"device has no active owner")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+
+	s.recordOwnership(r, "ownership.revoke", prev, false)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /api/v1/me/devices (any authenticated user)
+//
+// Lists devices owned by the calling user. Reuses the same filter
+// shape as GET /api/v1/devices so the SPA's queries stay
+// indistinguishable.
+func (s *Server) handleListMyDevices(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	filter, ok := parseDeviceFilter(w, r)
+	if !ok {
+		return
+	}
+	id := actor.ID
+	filter.OwnerID = &id
+	s.respondDeviceList(w, r, filter)
+}
+
+func ownershipResponse(o ownership.Ownership) dto.OwnershipResponse {
+	return dto.OwnershipResponse{
+		ID:           o.ID,
+		DeviceID:     o.DeviceID,
+		OwnerID:      o.OwnerID,
+		AssignedAt:   o.AssignedAt,
+		AssignedBy:   o.AssignedBy,
+		UnassignedAt: o.UnassignedAt,
+		UnassignedBy: o.UnassignedBy,
+		Notes:        o.Notes,
+	}
+}
+
+func (s *Server) recordOwnership(r *http.Request, action string, o ownership.Ownership, reassigned bool) {
+	if s.auditSvc == nil {
+		return
+	}
+	actor, _ := userFromContext(r.Context())
+	id := actor.ID
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    &id,
+		ActorEmail: actor.Email,
+		Action:     action,
+		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: o.DeviceID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata: map[string]any{
+			"ownership_id": o.ID,
+			"owner_id":     o.OwnerID,
+			"reassigned":   reassigned,
+		},
+	})
+}

@@ -50,39 +50,75 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (Device, error) {
 }
 
 const listDevices = `-- name: ListDevices :many
-SELECT id, name, status, device_type, installed_artifact, last_seen_at,
-       last_inventory_sync, inventory_attrs, tags, search_text,
-       created_at, updated_at
-FROM devices
+SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
+       d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
+       d.tags, d.search_text, d.created_at, d.updated_at,
+       o.owner_id AS active_owner_id
+FROM devices AS d
+LEFT JOIN ownerships AS o
+    ON o.device_id = d.id AND o.unassigned_at IS NULL
 WHERE
-    ($1::TEXT IS NULL OR status = $1::TEXT)
-    AND ($2::TEXT IS NULL OR device_type = $2::TEXT)
+    ($1::TEXT IS NULL OR d.status = $1::TEXT)
+    AND ($2::TEXT IS NULL OR d.device_type = $2::TEXT)
     AND (
         $3::TEXT IS NULL
-        OR search_text ILIKE '%' || $3::TEXT || '%'
+        OR d.search_text ILIKE '%' || $3::TEXT || '%'
     )
     AND (
-        $4::TIMESTAMPTZ IS NULL
-        OR (created_at, id) < ($4::TIMESTAMPTZ, $5::UUID)
+        $4::BOOLEAN IS NULL
+        OR ($4::BOOLEAN IS TRUE  AND o.owner_id IS NOT NULL)
+        OR ($4::BOOLEAN IS FALSE AND o.owner_id IS NULL)
     )
-ORDER BY created_at DESC, id DESC
-LIMIT $6::INTEGER
+    AND (
+        $5::UUID IS NULL
+        OR o.owner_id = $5::UUID
+    )
+    AND (
+        $6::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < ($6::TIMESTAMPTZ, $7::UUID)
+    )
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT $8::INTEGER
 `
 
 type ListDevicesParams struct {
 	Status          *string
 	DeviceType      *string
 	Search          *string
+	HasOwner        *bool
+	OwnerID         *uuid.UUID
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
 }
 
-func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error) {
+type ListDevicesRow struct {
+	ID                uuid.UUID
+	Name              string
+	Status            string
+	DeviceType        string
+	InstalledArtifact string
+	LastSeenAt        pgtype.Timestamptz
+	LastInventorySync pgtype.Timestamptz
+	InventoryAttrs    []byte
+	Tags              []byte
+	SearchText        *string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	ActiveOwnerID     *uuid.UUID
+}
+
+// The LEFT JOIN against the ownerships partial index (active rows only)
+// exposes the active owner without forcing a row reduction; combined
+// with the optional has_owner / owner_id filters this serves both the
+// admin listing and the end-user "my devices" view from a single query.
+func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]ListDevicesRow, error) {
 	rows, err := q.db.Query(ctx, listDevices,
 		arg.Status,
 		arg.DeviceType,
 		arg.Search,
+		arg.HasOwner,
+		arg.OwnerID,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -91,9 +127,9 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Dev
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Device{}
+	items := []ListDevicesRow{}
 	for rows.Next() {
-		var i Device
+		var i ListDevicesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -107,6 +143,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Dev
 			&i.SearchText,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ActiveOwnerID,
 		); err != nil {
 			return nil, err
 		}

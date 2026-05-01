@@ -21,12 +21,15 @@ type Repository interface {
 
 // ListFilter is the query shape for the admin and end-user device lists.
 // HasOwner is set to true for "only owned" or false for "only unassigned";
-// nil means "either".
+// nil means "either". OwnerID restricts to devices owned by a specific
+// user — used by GET /me/devices, where the handler sets it to the
+// caller's user ID; the repository never assumes a particular value.
 type ListFilter struct {
 	Status     *Status
 	DeviceType string
 	Search     string
 	HasOwner   *bool
+	OwnerID    *uuid.UUID
 	pagination.PageRequest
 }
 

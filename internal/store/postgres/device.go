@@ -98,6 +98,14 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 		s := filter.Search
 		params.Search = &s
 	}
+	if filter.HasOwner != nil {
+		v := *filter.HasOwner
+		params.HasOwner = &v
+	}
+	if filter.OwnerID != nil {
+		id := *filter.OwnerID
+		params.OwnerID = &id
+	}
 	if !cursor.K.IsZero() {
 		params.CursorCreatedAt = toTimestamptz(cursor.K)
 		id := cursor.I
@@ -116,7 +124,7 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 
 	items := make([]device.Device, 0, len(rows))
 	for _, row := range rows {
-		d, convErr := rowToDevice(row)
+		d, convErr := listRowToDevice(row)
 		if convErr != nil {
 			return pagination.Page[device.Device]{}, fmt.Errorf("converting device row %s: %w", row.ID, convErr)
 		}
@@ -132,7 +140,7 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 }
 
 func rowToDevice(g gen.Device) (device.Device, error) {
-	d := device.Device{
+	return populateDevice(device.Device{
 		ID:                g.ID,
 		Name:              g.Name,
 		Status:            device.Status(g.Status),
@@ -142,16 +150,41 @@ func rowToDevice(g gen.Device) (device.Device, error) {
 		LastInventorySync: g.LastInventorySync.Time,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
-		InventoryAttrs:    map[string]any{},
-		Tags:              map[string]string{},
+	}, g.InventoryAttrs, g.Tags)
+}
+
+func listRowToDevice(g gen.ListDevicesRow) (device.Device, error) {
+	d, err := populateDevice(device.Device{
+		ID:                g.ID,
+		Name:              g.Name,
+		Status:            device.Status(g.Status),
+		DeviceType:        g.DeviceType,
+		InstalledArtifact: g.InstalledArtifact,
+		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
+		LastInventorySync: g.LastInventorySync.Time,
+		CreatedAt:         g.CreatedAt.Time,
+		UpdatedAt:         g.UpdatedAt.Time,
+	}, g.InventoryAttrs, g.Tags)
+	if err != nil {
+		return device.Device{}, err
 	}
-	if len(g.InventoryAttrs) > 0 {
-		if err := json.Unmarshal(g.InventoryAttrs, &d.InventoryAttrs); err != nil {
+	if g.ActiveOwnerID != nil {
+		owner := *g.ActiveOwnerID
+		d.ActiveOwnerID = &owner
+	}
+	return d, nil
+}
+
+func populateDevice(d device.Device, attrs []byte, tags []byte) (device.Device, error) {
+	d.InventoryAttrs = map[string]any{}
+	d.Tags = map[string]string{}
+	if len(attrs) > 0 {
+		if err := json.Unmarshal(attrs, &d.InventoryAttrs); err != nil {
 			return device.Device{}, fmt.Errorf("unmarshalling inventory_attrs: %w", err)
 		}
 	}
-	if len(g.Tags) > 0 {
-		if err := json.Unmarshal(g.Tags, &d.Tags); err != nil {
+	if len(tags) > 0 {
+		if err := json.Unmarshal(tags, &d.Tags); err != nil {
 			return device.Device{}, fmt.Errorf("unmarshalling tags: %w", err)
 		}
 	}

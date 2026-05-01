@@ -19,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
@@ -47,6 +48,7 @@ type Server struct {
 	sysconfigRepo  sysconfig.Repository
 	menderPATs     mender.PATSecretStore
 	devices        device.Repository
+	ownerships     ownership.Repository
 	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
@@ -66,6 +68,7 @@ type ServerDeps struct {
 	SysConfig      sysconfig.Repository
 	MenderPATStore mender.PATSecretStore
 	Devices        device.Repository
+	Ownerships     ownership.Repository
 	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
@@ -86,6 +89,7 @@ func NewServer(d ServerDeps) *Server {
 		sysconfigRepo:  d.SysConfig,
 		menderPATs:     d.MenderPATStore,
 		devices:        d.Devices,
+		ownerships:     d.Ownerships,
 		workerInserter: d.WorkerInserter,
 		validator:      validator.New(validator.WithRequiredStructEnabled()),
 		logger:         d.Logger,
@@ -132,6 +136,7 @@ func (s *Server) Routes() http.Handler {
 		g.Post("/api/v1/auth/logout", s.handleLogout)
 		g.Get("/api/v1/auth/me", s.handleMe)
 		g.Get("/api/v1/auth/csrf", s.handleCSRF)
+		g.Get("/api/v1/me/devices", s.handleListMyDevices)
 
 		// Admin-only routes.
 		g.Group(func(a chi.Router) {
@@ -145,6 +150,8 @@ func (s *Server) Routes() http.Handler {
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 			a.Put("/api/v1/system/mender/webhook-secret", s.handleRotateWebhookSecret)
 			a.Get("/api/v1/devices", s.handleListDevices)
+			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
+			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
 		})
 	})
 

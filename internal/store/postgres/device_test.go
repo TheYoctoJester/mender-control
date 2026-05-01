@@ -31,7 +31,7 @@ func mustDevice(t *testing.T, name, deviceType string, status device.Status, whe
 
 func TestDeviceRepository_UpsertAndGet(t *testing.T) {
 	pool := startContainer(t)
-	if _, err := pool.Exec(t.Context(), `TRUNCATE devices`); err != nil {
+	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDeviceRepository(pool)
@@ -59,7 +59,7 @@ func TestDeviceRepository_UpsertAndGet(t *testing.T) {
 
 func TestDeviceRepository_UpsertReplaces(t *testing.T) {
 	pool := startContainer(t)
-	if _, err := pool.Exec(t.Context(), `TRUNCATE devices`); err != nil {
+	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDeviceRepository(pool)
@@ -92,7 +92,7 @@ func TestDeviceRepository_UpsertReplaces(t *testing.T) {
 
 func TestDeviceRepository_Delete(t *testing.T) {
 	pool := startContainer(t)
-	if _, err := pool.Exec(t.Context(), `TRUNCATE devices`); err != nil {
+	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDeviceRepository(pool)
@@ -112,7 +112,7 @@ func TestDeviceRepository_Delete(t *testing.T) {
 
 func TestDeviceRepository_ListFilters(t *testing.T) {
 	pool := startContainer(t)
-	if _, err := pool.Exec(t.Context(), `TRUNCATE devices`); err != nil {
+	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDeviceRepository(pool)
@@ -183,7 +183,7 @@ func TestDeviceRepository_ListFilters(t *testing.T) {
 
 func TestDeviceRepository_Pagination(t *testing.T) {
 	pool := startContainer(t)
-	if _, err := pool.Exec(t.Context(), `TRUNCATE devices`); err != nil {
+	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	repo := NewDeviceRepository(pool)

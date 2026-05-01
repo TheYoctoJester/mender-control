@@ -33,6 +33,10 @@ func (s Status) Valid() bool {
 // Mender Server UUID. InventoryAttrs is the inventory scope (system +
 // inventory + tags-effective) flattened into a name->value map; the Mender
 // type is preserved (string, number, []string).
+//
+// ActiveOwnerID is populated by Repository.List from a JOIN against the
+// active partial index; Repository.Get does not populate it (callers
+// who need ownership lookup an Ownership directly).
 type Device struct {
 	ID                uuid.UUID
 	Name              string
@@ -45,6 +49,7 @@ type Device struct {
 	Tags              map[string]string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	ActiveOwnerID     *uuid.UUID
 }
 
 const (

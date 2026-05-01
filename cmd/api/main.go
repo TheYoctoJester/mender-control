@@ -84,6 +84,7 @@ func run(configFile string) error {
 	sysconfigRepo := postgres.NewSystemConfigRepository(pool, masterKey)
 	patStore := postgres.NewMenderPATSecretRepository(pool, masterKey)
 	deviceRepo := postgres.NewDeviceRepository(pool)
+	ownershipRepo := postgres.NewOwnershipRepository(pool)
 
 	workerInserter, err := worker.NewInserter(pool)
 	if err != nil {
@@ -113,6 +114,7 @@ func run(configFile string) error {
 		SysConfig:      sysconfigRepo,
 		MenderPATStore: patStore,
 		Devices:        deviceRepo,
+		Ownerships:     ownershipRepo,
 		WorkerInserter: workerInserter,
 		Logger:         logger,
 	})

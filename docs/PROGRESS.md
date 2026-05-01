@@ -1,6 +1,6 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-01 (slice 4.4 complete).
+**Last updated:** 2026-05-01 (slice 5 complete).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -15,9 +15,12 @@ system config read/write), slice 4.1–4.2 (device cache + Mender
 device-list + `SyncDevices` function), slice 4.3 (River queue + real
 worker binary + recurring `device_sync` job), slice 4.5 (React SPA
 admin shell + `internal/spa` static serving + `07-ux-flows` admin
-section + `09-conventions` §14 frontend conventions), and **slice 4.4
-(Mender webhook receiver + `device_event` worker + secret rotation
-endpoint and UI)** are done, all GPG-signed, all CI-green.
+section + `09-conventions` §14 frontend conventions), slice 4.4 (Mender
+webhook receiver + `device_event` worker + secret rotation endpoint and
+UI), and **slice 5 (`ownerships` table + `internal/domain/ownership`
+package + `POST/DELETE /ownerships` admin endpoints + `GET /me/devices`
+end-user endpoint + `has_owner` filter on admin device list)** are
+done, all GPG-signed, all CI-green.
 
 The customer admin can, **in a browser at `http://<host>:8080`**:
 1. Sign in, see "Mender Control" app shell, sign out.
@@ -258,8 +261,8 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 4.3 | River queue + worker binary running jobs + `device_sync` recurring job | ✅ done |
 | 4.5 | Frontend admin shell + SPA static serving + `07-ux-flows` admin section | ✅ done |
 | 4.4 | Webhook receiver (`POST /api/v1/webhooks/mender`) for event-driven sync | ✅ done |
-| **5** | **Ownership entity + `POST /ownerships` + end-user device view (backend)** | **next** |
-| 6 | Catalog (release curation) | future |
+| 5 | Ownership entity + `POST/DELETE /ownerships` + `GET /me/devices` (backend) | ✅ done |
+| **6** | **Catalog (release curation)** | **next** |
 | 7 | Deployments — chunking + status polling + abort | future |
 | 8 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | future |
 | 9 | Frontend end-user shell + ownership/catalog/deployment UI | future |
@@ -371,48 +374,45 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 5 — ownership entity (backend) + end-user device-list endpoint
+### Slice 6 — Catalog (curated releases)
 
-Goal: introduce `ownerships` so end users can see only the devices
-assigned to them. This unblocks slice 9 (the end-user SPA shell)
-which is the chosen destination of this iteration sequence.
+Goal: introduce a catalog table the customer admin maintains, mapping
+"things end users can deploy" to underlying Mender releases. End users
+see only catalog entries that are visible AND have a `device_types`
+overlap with one of the devices they own; admins see all entries.
 
-Outline (verify against `04-domain-model.md` and `06-database-schema.md`
+Outline (verify against `04-domain-model.md` §5,
+`06-database-schema.md` §4.6, and `03-mender-server-integration.md`
 before locking in):
 
-1. New table `ownerships` (`device_id`, `user_id`, `created_by`,
-   `created_at`, primary key on `(device_id, user_id)`). A user may
-   own many devices; a device may have at most one owner per the
-   product framing in `01-overview.md`. Decision point: enforce
-   single-owner via a unique index on `device_id`, or allow multiple
-   owners per device with the SPA picking the first-listed?
-2. `internal/domain/ownership/` — `Ownership` entity, `Repository`
-   interface, fakes.
+1. Apply the `catalog_entries` migration straight from
+   `06-database-schema.md` §4.6. No deviations expected.
+2. `internal/domain/catalog/` — entity, repository interface, fake.
 3. Postgres impl + sqlc queries.
-4. New endpoints:
-   - `POST /api/v1/ownerships` (admin): assign a device to a user.
-   - `DELETE /api/v1/ownerships/{device_id}/{user_id}` (admin).
-   - `GET /api/v1/me/devices` (any authenticated user): list devices
-     I own. Filters mirror `GET /api/v1/devices` so the end-user
-     SPA reuses the same query shape.
-5. Update `device.Repository.List` so the admin `GET /devices`
-   gains a `has_owner` filter (true | false | nil) backed by a
-   join — the Fake already accepts the parameter; the Postgres
-   side just needs the SQL.
-6. Audit codes: `ownership.assign`, `ownership.revoke`.
-7. Tests: postgres-backed integration; happy/dupe/missing cases.
+4. Endpoints:
+   - `GET /api/v1/catalog` (admin): list everything.
+   - `GET /api/v1/me/catalog` (end user): visible entries whose
+     device_types overlap one of the caller's owned devices.
+   - `POST /api/v1/catalog`, `PATCH /api/v1/catalog/{id}`,
+     `DELETE /api/v1/catalog/{id}` (admin).
+5. Resolve catalog entries against Mender Server's `releases`
+   endpoint at write time (verify the artifact_name exists). This is
+   another bootstrap-style probe and goes through `mender.LiveProber`-
+   adjacent code, not the worker.
+6. Audit codes: `catalog.create`, `catalog.update`, `catalog.delete`.
+7. Tests: postgres-backed integration; visibility filtering; the
+   device_types overlap query.
 
-Slice 5 is backend-only; the end-user UI lands in the renamed slice 9
-once at least slices 6+7 (catalog + deployments) ship the additional
-endpoints the end user needs to do anything beyond viewing.
+After slice 6, slice 7 (deployments) is the last backend prerequisite
+for the end-user SPA shell.
 
 ### How to start the next session productively
 
 1. Read this file end-to-end.
 2. `git log --oneline | head -20` — confirm where the tree is.
 3. `make ci` — Go + frontend lint, typecheck, unit tests, integration.
-4. Read `docs/planning/04-domain-model.md` (ownership relation) and
-   `06-database-schema.md` (`ownerships` table) for the slice 5 design.
+4. Read `docs/planning/04-domain-model.md` §5 (catalog) and
+   `06-database-schema.md` §4.6 (`catalog_entries`) for slice 6.
 5. Bring the LAN setup up: `make dev-up`, `bin/admin user create-admin`
    (the volume gets nuked by `make dev-down`), `bin/api`, optionally
    `bin/worker`, then load `http://<host>:8080` in a browser.

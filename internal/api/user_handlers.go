@@ -300,6 +300,18 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		s.autoRejectClaimsForUser(r, id, claim.ReasonClaimantDisabled, by)
 	}
 
+	// Email change moves the login identifier; the cookie remains
+	// valid (cookies are opaque), but if the user signs out they
+	// would be locked out of their account because they only ever
+	// knew the old email. Revoking sessions on email change
+	// forces a re-login under the new identifier so the user
+	// cannot end up in that state. Best-effort.
+	if _, emailChanged := changes["email"]; emailChanged {
+		if err := s.sessions.RevokeForUser(r.Context(), id); err != nil {
+			s.logger.Error("revoke sessions on email change failed", "user_id", id, "err", err)
+		}
+	}
+
 	if len(changes) > 0 {
 		s.recordUserAudit(r, audit.ActionUserUpdate, updated, map[string]any{
 			"changes": changes,

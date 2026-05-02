@@ -251,6 +251,66 @@ func TestResetUserPassword_RejectsShortPassword(t *testing.T) {
 	}
 }
 
+func TestUpdateUser_EmailChangeRevokesSessions(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	target := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	// Open a session for the target user — that's the one we expect
+	// to vanish after the admin renames their email.
+	targetSess, _, _ := login(t, httpSrv, target.Email, "pw-pwwwwwwww")
+	if _, err := repo.GetSession(t.Context(), targetSess); err != nil {
+		t.Fatalf("seed session not found: %v", err)
+	}
+	adminSess, adminCsrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.UpdateUserRequest{Email: patchString("alice2@example.com")})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+target.ID.String(), adminSess, adminCsrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	// The target's session is gone.
+	if _, err := repo.GetSession(t.Context(), targetSess); err == nil {
+		t.Errorf("target session still present after email change; expected revocation")
+	}
+	// The admin's own session survives.
+	if _, err := repo.GetSession(t.Context(), adminSess); err != nil {
+		t.Errorf("admin session was revoked; expected it to survive: %v", err)
+	}
+}
+
+func TestUpdateUser_DisplayNameOnlyKeepsSessions(t *testing.T) {
+	// The "revoke on email change" hook keys on the email diff;
+	// a display-name-only edit must NOT revoke.
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	target := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	targetSess, _, _ := login(t, httpSrv, target.Email, "pw-pwwwwwwww")
+	adminSess, adminCsrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.UpdateUserRequest{DisplayName: patchString("Alice II")})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+target.ID.String(), adminSess, adminCsrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	if _, err := repo.GetSession(t.Context(), targetSess); err != nil {
+		t.Errorf("target session was revoked on display-name edit: %v", err)
+	}
+}
+
 func TestUpdateUser_LastAdminCannotDemoteSelf(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	// Sole platform admin in the system.

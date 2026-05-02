@@ -29,12 +29,20 @@ func (s Severity) Valid() bool {
 type SubjectType string
 
 const (
-	SubjectUser         SubjectType = "user"
-	SubjectDevice       SubjectType = "device"
-	SubjectDeployment   SubjectType = "deployment"
-	SubjectCatalogEntry SubjectType = "catalog_entry"
-	SubjectPAT          SubjectType = "pat"
-	SubjectSystem       SubjectType = "system"
+	SubjectUser       SubjectType = "user"
+	SubjectDevice     SubjectType = "device"
+	SubjectDeployment SubjectType = "deployment"
+	// SubjectListing is the slice-8.1 successor to the slice-6
+	// "catalog_entry" subject. The persisted string stays
+	// "catalog_entry" so audit rows written before the rename
+	// (slice 6 onwards) keep reading verbatim — audit is
+	// append-only, and a string-level rename would break
+	// historical-row interpretation. New code refers to the
+	// constant by its updated name; the wire/storage value is
+	// unchanged.
+	SubjectListing SubjectType = "catalog_entry"
+	SubjectPAT     SubjectType = "pat"
+	SubjectSystem  SubjectType = "system"
 )
 
 type Subject struct {

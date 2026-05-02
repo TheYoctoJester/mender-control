@@ -546,7 +546,7 @@ func (s *Server) recordChannelEvent(r *http.Request, action string, subjectID uu
 		ActorID:    &id,
 		ActorEmail: actor.Email,
 		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectCatalogEntry, ID: subjectID.String()},
+		Subject:    audit.Subject{Type: audit.SubjectListing, ID: subjectID.String()},
 		Severity:   audit.SeverityInfo,
 		Metadata: map[string]any{
 			"label": label,

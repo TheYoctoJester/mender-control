@@ -124,6 +124,9 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 		id := *filter.OwnerID
 		params.OwnerID = &id
 	}
+	if len(filter.OrganizationIDs) > 0 {
+		params.OrganizationIds = append(params.OrganizationIds, filter.OrganizationIDs...)
+	}
 	if !cursor.K.IsZero() {
 		params.CursorCreatedAt = toTimestamptz(cursor.K)
 		id := cursor.I

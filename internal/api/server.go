@@ -186,6 +186,15 @@ func (s *Server) Routes() http.Handler {
 		g.With(orgAdmin).Patch("/api/v1/organizations/{id}/members/{user_id}", s.handleUpdateOrganizationMember)
 		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
 
+		// Slice 11: /devices is now reachable by org admins too.
+		// The handler resolves the caller's scope (platform admin
+		// → unscoped; org admin → scoped to their orgs; regular
+		// user → 403) and applies the org filter to the list.
+		g.Get("/api/v1/devices", s.handleListDevices)
+		g.Get("/api/v1/devices/{id}", s.handleGetDevice)
+		g.Get("/api/v1/devices/{id}/deployments", s.handleListDeviceDeployments)
+		g.Patch("/api/v1/devices/{id}/organization", s.handleMoveDeviceToOrganization)
+
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)
 		g.Post("/api/v1/deployments/{id}/abort", s.handleAbortDeployment)
@@ -201,9 +210,6 @@ func (s *Server) Routes() http.Handler {
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 			a.Put("/api/v1/system/mender/webhook-secret", s.handleRotateWebhookSecret)
-			a.Get("/api/v1/devices", s.handleListDevices)
-			a.Get("/api/v1/devices/{id}", s.handleGetDevice)
-			a.Get("/api/v1/devices/{id}/deployments", s.handleListDeviceDeployments)
 			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
 			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
 			a.Get("/api/v1/listings", s.handleListListings)

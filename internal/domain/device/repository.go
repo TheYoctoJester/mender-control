@@ -24,12 +24,18 @@ type Repository interface {
 // nil means "either". OwnerID restricts to devices owned by a specific
 // user — used by GET /me/devices, where the handler sets it to the
 // caller's user ID; the repository never assumes a particular value.
+//
+// OrganizationIDs is the slice-11 scoping knob: an org admin
+// querying /devices gets it set to the orgs they admin so the
+// response is naturally filtered. nil/empty means "no scope" (the
+// platform-admin case).
 type ListFilter struct {
-	Status     *Status
-	DeviceType string
-	Search     string
-	HasOwner   *bool
-	OwnerID    *uuid.UUID
+	Status          *Status
+	DeviceType      string
+	Search          string
+	HasOwner        *bool
+	OwnerID         *uuid.UUID
+	OrganizationIDs []uuid.UUID
 	pagination.PageRequest
 }
 

@@ -52,11 +52,29 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify the device exists in the cache.
-	if _, err := s.devices.Get(r.Context(), req.DeviceID); err != nil {
+	// Verify the device exists in the cache, and pull its org.
+	dev, err := s.devices.Get(r.Context(), req.DeviceID)
+	if err != nil {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"device_id: device not in local cache (run a sync first)")
 		return
+	}
+
+	// Slice-11 cross-org guard: the owner must be a member of the
+	// device's organization. Platform admins (acting on devices in
+	// the Default Org by default) still need their target user to
+	// be a member somewhere — typically the same Default Org.
+	if dev.OrganizationID != uuid.Nil {
+		shared, err := s.usersSharedOrg(r.Context(), owner.ID, []uuid.UUID{dev.OrganizationID})
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if !shared {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"owner_id: user is not a member of the device's organization")
+			return
+		}
 	}
 
 	actor, ok := userFromContext(r.Context())

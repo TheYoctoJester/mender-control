@@ -94,6 +94,18 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Devic
 				continue
 			}
 		}
+		if len(filter.OrganizationIDs) > 0 {
+			match := false
+			for _, oid := range filter.OrganizationIDs {
+				if d.OrganizationID == oid {
+					match = true
+					break
+				}
+			}
+			if !match {
+				continue
+			}
+		}
 		if hasOwner {
 			o := ownerID
 			d.ActiveOwnerID = &o

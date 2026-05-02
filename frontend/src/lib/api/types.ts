@@ -212,6 +212,7 @@ export type DeviceListItem = {
   last_inventory_sync?: string | null;
   inventory_attrs?: Record<string, unknown>;
   tags?: Record<string, string>;
+  organization_id: string;
   created_at?: string;
   updated_at?: string;
   active_owner_id?: string | null;

@@ -1,0 +1,181 @@
+//go:build test || integration
+
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
+)
+
+// seedDeviceInOrg primes the device fake with a row in a specific
+// org. The handler tests reach through srv to grab the fake instead
+// of going through the worker sync path.
+func seedDeviceInOrg(t *testing.T, srv *Server, orgID uuid.UUID, devType string) device.Device {
+	t.Helper()
+	d := device.Device{
+		ID:                uuid.New(),
+		Name:              "test-" + devType,
+		Status:            device.StatusAccepted,
+		DeviceType:        devType,
+		LastInventorySync: time.Now().UTC(),
+		CreatedAt:         time.Now().UTC(),
+		UpdatedAt:         time.Now().UTC(),
+		OrganizationID:    orgID,
+		InventoryAttrs:    map[string]any{},
+		Tags:              map[string]string{},
+	}
+	if err := srv.devices.Upsert(t.Context(), d); err != nil {
+		t.Fatalf("seed device: %v", err)
+	}
+	return d
+}
+
+func TestListDevices_OrgAdminScopedToOwnOrgs(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
+
+	acme, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, acme.ID, organization.RoleAdmin)
+
+	mine := seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4")
+	_ = seedDeviceInOrg(t, srv, other.ID, "raspberrypi4")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/devices", sess, csrf, nil))
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var got dto.ListDevicesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got.Items) != 1 || got.Items[0].ID != mine.ID {
+		t.Errorf("expected only acme device, got %d items: %+v", len(got.Items), got.Items)
+	}
+}
+
+func TestListDevices_RegularUserForbidden(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, "alice@example.com", "pw-pwwwwwwww")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/devices", sess, csrf, nil))
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestGetDevice_OrgAdminCannotSeeOtherOrgsDevice(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
+
+	acme, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, acme.ID, organization.RoleAdmin)
+
+	otherDev := seedDeviceInOrg(t, srv, other.ID, "raspberrypi4")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/devices/"+otherDev.ID.String(), sess, csrf, nil))
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestAssignOwnership_CrossOrgGuard(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	acme, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	// bob is in Other, not Acme. Device is in Acme.
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, other.ID, organization.RoleMember)
+	dev := seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4")
+
+	body, _ := json.Marshal(dto.AssignOwnershipRequest{
+		DeviceID: dev.ID, OwnerID: bob.ID,
+	})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/ownerships", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422 (cross-org guard)", resp.StatusCode)
+	}
+
+	// Now make bob a member of Acme too; the same call should succeed.
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, acme.ID, organization.RoleMember)
+	req2, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/ownerships", bytes.NewReader(body))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req2.Header.Set("X-CSRF-Token", csrf)
+	resp2, err := httpSrv.Client().Do(req2)
+	if err != nil {
+		t.Fatalf("POST 2: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusCreated {
+		t.Errorf("status after share = %d, want 201", resp2.StatusCode)
+	}
+}
+
+func TestMoveDevice_PlatformAdminOnly(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	acme, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	dev := seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4")
+
+	body, _ := json.Marshal(dto.MoveDeviceRequest{OrganizationID: other.ID})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/devices/"+dev.ID.String()+"/organization", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d", resp.StatusCode)
+	}
+	got, err := srv.devices.Get(t.Context(), dev.ID)
+	if err != nil {
+		t.Fatalf("get after move: %v", err)
+	}
+	if got.OrganizationID != other.ID {
+		t.Errorf("after move org = %s, want %s", got.OrganizationID, other.ID)
+	}
+}

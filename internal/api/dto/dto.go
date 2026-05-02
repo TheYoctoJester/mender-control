@@ -308,6 +308,7 @@ type DeviceItem struct {
 	LastInventorySync time.Time         `json:"last_inventory_sync"`
 	InventoryAttrs    map[string]any    `json:"inventory_attrs"`
 	Tags              map[string]string `json:"tags"`
+	OrganizationID    uuid.UUID         `json:"organization_id"`
 	CreatedAt         time.Time         `json:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`
 	ActiveOwnerID     *uuid.UUID        `json:"active_owner_id"`
@@ -317,6 +318,10 @@ type ListDevicesResponse struct {
 	Items      []DeviceItem `json:"items"`
 	NextCursor string       `json:"next_cursor"`
 	Total      *int         `json:"total"`
+}
+
+type MoveDeviceRequest struct {
+	OrganizationID uuid.UUID `json:"organization_id" validate:"required"`
 }
 
 type DeviceOwnershipInfo struct {

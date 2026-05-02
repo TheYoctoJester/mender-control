@@ -65,6 +65,60 @@ func (q *Queries) AutoRejectClaimsForDevice(ctx context.Context, arg AutoRejectC
 	return items, nil
 }
 
+const autoRejectClaimsForUser = `-- name: AutoRejectClaimsForUser :many
+UPDATE device_claims
+SET status          = 'auto_rejected',
+    resolved_at     = now(),
+    resolved_by     = $3::UUID,
+    resolution_note = $2,
+    updated_at      = now()
+WHERE claimant_id = $1 AND status = 'pending'
+RETURNING id, device_id, organization_id, claimant_id, status, note,
+          resolved_at, resolved_by, resolution_note, created_at, updated_at
+`
+
+type AutoRejectClaimsForUserParams struct {
+	ClaimantID     uuid.UUID
+	ResolutionNote string
+	ResolvedBy     *uuid.UUID
+}
+
+// Claimant-disabled cascade: every pending claim by the user is
+// invalidated (across all orgs they are a member of). Disabled
+// users cannot log in to use a device, so accepting these would
+// write ownership rows pointing at unreachable accounts.
+func (q *Queries) AutoRejectClaimsForUser(ctx context.Context, arg AutoRejectClaimsForUserParams) ([]DeviceClaim, error) {
+	rows, err := q.db.Query(ctx, autoRejectClaimsForUser, arg.ClaimantID, arg.ResolutionNote, arg.ResolvedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeviceClaim{}
+	for rows.Next() {
+		var i DeviceClaim
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.OrganizationID,
+			&i.ClaimantID,
+			&i.Status,
+			&i.Note,
+			&i.ResolvedAt,
+			&i.ResolvedBy,
+			&i.ResolutionNote,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const autoRejectClaimsForUserInOrg = `-- name: AutoRejectClaimsForUserInOrg :many
 UPDATE device_claims
 SET status          = 'auto_rejected',

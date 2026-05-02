@@ -133,3 +133,18 @@ SET status          = 'auto_rejected',
 WHERE claimant_id = $1 AND organization_id = $2 AND status = 'pending'
 RETURNING id, device_id, organization_id, claimant_id, status, note,
           resolved_at, resolved_by, resolution_note, created_at, updated_at;
+
+-- name: AutoRejectClaimsForUser :many
+-- Claimant-disabled cascade: every pending claim by the user is
+-- invalidated (across all orgs they are a member of). Disabled
+-- users cannot log in to use a device, so accepting these would
+-- write ownership rows pointing at unreachable accounts.
+UPDATE device_claims
+SET status          = 'auto_rejected',
+    resolved_at     = now(),
+    resolved_by     = sqlc.narg(resolved_by)::UUID,
+    resolution_note = $2,
+    updated_at      = now()
+WHERE claimant_id = $1 AND status = 'pending'
+RETURNING id, device_id, organization_id, claimant_id, status, note,
+          resolved_at, resolved_by, resolution_note, created_at, updated_at;

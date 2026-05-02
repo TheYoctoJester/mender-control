@@ -228,6 +228,22 @@ func (r *ClaimRepository) AutoRejectForUserInOrg(ctx context.Context, userID, or
 	return out, nil
 }
 
+func (r *ClaimRepository) AutoRejectAllForUser(ctx context.Context, userID uuid.UUID, by *uuid.UUID, reason claim.AutoRejectReason) ([]claim.Claim, error) {
+	rows, err := r.q().AutoRejectClaimsForUser(ctx, gen.AutoRejectClaimsForUserParams{
+		ClaimantID:     userID,
+		ResolutionNote: string(reason),
+		ResolvedBy:     by,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auto-reject claims for user: %w", err)
+	}
+	out := make([]claim.Claim, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, claimFromRow(row))
+	}
+	return out, nil
+}
+
 // --- helpers ---------------------------------------------------------------
 
 func claimFromRow(row gen.DeviceClaim) claim.Claim {

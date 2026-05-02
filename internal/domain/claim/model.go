@@ -82,6 +82,11 @@ const (
 	// other pending claims on the same device are auto-rejected
 	// in the same transaction.
 	ReasonSiblingAccepted AutoRejectReason = "sibling_accepted"
+	// ReasonClaimantDisabled: the claimant's account was disabled
+	// by an admin. Pending claims by a disabled user can never be
+	// accepted (the user couldn't log in to use the device anyway),
+	// so the cascade clears them at disable time.
+	ReasonClaimantDisabled AutoRejectReason = "claimant_disabled"
 )
 
 // Claim is the persisted record of a single claim. ResolvedBy is

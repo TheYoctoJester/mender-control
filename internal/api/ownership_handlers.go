@@ -158,6 +158,29 @@ func (s *Server) autoRejectClaimsForUserInOrg(r *http.Request, userID, orgID uui
 	}
 }
 
+// autoRejectClaimsForUser runs the cascade for the "user disabled"
+// trigger. Pending claims by a disabled user can never be accepted
+// (the user couldn't log in to use the device), so the cascade
+// clears them at disable time. Cross-org: a user might be a member
+// of several orgs and have pending claims in any of them.
+func (s *Server) autoRejectClaimsForUser(r *http.Request, userID uuid.UUID, reason claim.AutoRejectReason, by *uuid.UUID) {
+	if s.claims == nil {
+		return
+	}
+	rejected, err := s.claims.AutoRejectAllForUser(r.Context(), userID, by, reason)
+	if err != nil {
+		s.logger.Error("auto-reject claims for user failed", "user_id", userID, "err", err)
+		return
+	}
+	for _, c := range rejected {
+		s.recordClaim(r, audit.ActionClaimAutoReject, c, map[string]any{
+			"claim_id":    c.ID.String(),
+			"claimant_id": c.ClaimantID.String(),
+			"reason":      string(reason),
+		})
+	}
+}
+
 // DELETE /api/v1/ownerships/by-device/{device_id} (admin)
 //
 // Unassigns the active ownership of the given device, if any. 404 if

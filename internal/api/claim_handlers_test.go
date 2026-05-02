@@ -516,6 +516,68 @@ func TestCascade_MemberRemovedAutoRejectsTheirClaims(t *testing.T) {
 	}
 }
 
+func TestCascade_DisableUserAutoRejectsTheirClaims(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
+	c, _ := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
+	})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.UpdateUserRequest{Status: patchString("disabled")})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+alice.ID.String(), sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	got, _ := claimFakeFromServer(t, srv).Get(t.Context(), c.ID)
+	if got.Status != claim.StatusAutoRejected {
+		t.Errorf("status = %q, want auto_rejected", got.Status)
+	}
+	if got.ResolutionNote != string(claim.ReasonClaimantDisabled) {
+		t.Errorf("note = %q, want claimant_disabled", got.ResolutionNote)
+	}
+}
+
+func TestAcceptClaim_RefusesDisabledClaimant(t *testing.T) {
+	// Defense-in-depth: even if the disable cascade did not run
+	// (e.g. older claim row pre-dating the cascade), the accept
+	// handler must refuse to write an ownership row pointing at a
+	// disabled user.
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
+	c, _ := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
+	})
+	// Flip alice to disabled directly via the repo (simulating an
+	// older row that pre-dates the cascade) so the pending claim
+	// survives.
+	if err := repo.SetStatus(t.Context(), alice.ID, user.StatusDisabled); err != nil {
+		t.Fatalf("SetStatus: %v", err)
+	}
+
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+	body, _ := json.Marshal(dto.ResolveClaimRequest{Note: ""})
+	req := authedRequest(t, http.MethodPost,
+		httpSrv.URL+"/api/v1/claims/"+c.ID.String()+"/accept", sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST accept: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+}
+
 func TestListDeviceClaims_AdminOnly(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")

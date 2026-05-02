@@ -66,4 +66,11 @@ type Repository interface {
 	// removed from org X": flip every pending claim where
 	// claimant=user AND organization=org. Same return shape.
 	AutoRejectForUserInOrg(ctx context.Context, userID, orgID uuid.UUID, by *uuid.UUID, reason AutoRejectReason) ([]Claim, error)
+
+	// AutoRejectAllForUser is the cascade variant for "claimant
+	// disabled": every pending claim by the user is flipped, across
+	// every org. The handler runs this when an admin disables a
+	// user, so that the inbox stops surfacing claims an admin can
+	// no longer meaningfully accept.
+	AutoRejectAllForUser(ctx context.Context, userID uuid.UUID, by *uuid.UUID, reason AutoRejectReason) ([]Claim, error)
 }

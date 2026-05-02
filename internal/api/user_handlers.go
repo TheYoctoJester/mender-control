@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -281,13 +282,22 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// If status flipped to disabled, also revoke any active
-	// sessions so a logged-in tab can't keep working past the
-	// disable. Best-effort: log and continue on error.
+	// If status flipped to disabled, revoke any active sessions
+	// (so a logged-in tab can't keep working) and auto-reject any
+	// pending claims (so an admin can't accept a claim from a
+	// disabled user, writing ownership rows pointing at an account
+	// that can't log in to use the device). Best-effort: log and
+	// continue on error.
 	if statusChanged && newStatus == user.StatusDisabled {
 		if err := s.sessions.RevokeForUser(r.Context(), id); err != nil {
 			s.logger.Error("revoke sessions on disable failed", "user_id", id, "err", err)
 		}
+		var by *uuid.UUID
+		if actor, ok := userFromContext(r.Context()); ok {
+			a := actor.ID
+			by = &a
+		}
+		s.autoRejectClaimsForUser(r, id, claim.ReasonClaimantDisabled, by)
 	}
 
 	if len(changes) > 0 {

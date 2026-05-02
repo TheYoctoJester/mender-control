@@ -276,6 +276,26 @@ func (f *Fake) AutoRejectForUserInOrg(_ context.Context, userID, orgID uuid.UUID
 	return out, nil
 }
 
+func (f *Fake) AutoRejectAllForUser(_ context.Context, userID uuid.UUID, by *uuid.UUID, reason AutoRejectReason) ([]Claim, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Claim, 0)
+	now := time.Now().UTC()
+	for id, c := range f.claims {
+		if c.ClaimantID != userID || c.Status != StatusPending {
+			continue
+		}
+		c.Status = StatusAutoRejected
+		c.ResolvedAt = &now
+		c.ResolvedBy = by
+		c.ResolutionNote = string(reason)
+		c.UpdatedAt = now
+		f.claims[id] = c
+		out = append(out, c)
+	}
+	return out, nil
+}
+
 func (f *Fake) detailLocked(c Claim) Detail {
 	u := f.users[c.ClaimantID]
 	d := f.devices[c.DeviceID]

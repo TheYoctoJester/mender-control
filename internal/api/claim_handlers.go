@@ -321,6 +321,27 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 			"claimant is no longer a member of the organization")
 		return
 	}
+	// Claimant must still be active. The disable-cascade auto-
+	// rejects pending claims at disable time, but a parallel
+	// disable could land between this load and the tx; the check
+	// keeps the path safe even if the cascade did not run yet (or
+	// if the system was upgraded onto a population of claims that
+	// pre-date the cascade).
+	claimantUser, err := s.users.Get(r.Context(), c.ClaimantID)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"claimant no longer exists")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if claimantUser.Status != user.StatusActive {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"claimant account is disabled; refresh and try again")
+		return
+	}
 
 	// One transaction across both repos.
 	var accepted claim.Claim

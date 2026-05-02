@@ -1,9 +1,16 @@
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
+import { useListOrganizationMembers, useListOrganizations, useMoveDeviceToOrganization } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
+import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { Dialog } from "../lib/ui/Dialog";
+import { Field as InputField, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { ApiError } from "../lib/api/client";
+import { useAuth } from "../lib/auth/hooks";
 import { formatTimestamp } from "../lib/format";
 import type { DeploymentStatus, DeviceListItem } from "../lib/api/types";
 
@@ -89,6 +96,8 @@ function DeviceDetail({
         </CardBody>
       </Card>
 
+      <OrganizationCard device={device} ownership={ownership} />
+
       <OwnershipCard ownership={ownership} />
 
       <Card>
@@ -168,6 +177,185 @@ function DeviceDetail({
         </CardBody>
       </Card>
     </div>
+  );
+}
+
+// OrganizationCard shows the device's current org and offers a
+// "Move to organization…" action for platform admins. The move
+// endpoint is platform-admin-only on the backend; org admins see
+// the current org but no move button.
+function OrganizationCard({
+  device,
+  ownership,
+}: {
+  device: DeviceListItem;
+  ownership: { owner_id: string; assigned_at: string; assigned_by: string; notes: string } | null;
+}) {
+  const { user } = useAuth();
+  const orgs = useListOrganizations();
+  const [moveOpen, setMoveOpen] = useState(false);
+
+  const currentOrg = useMemo(
+    () => orgs.data?.items.find((o) => o.id === device.organization_id),
+    [orgs.data?.items, device.organization_id],
+  );
+  const isPlatformAdmin = user?.role === "platform_admin";
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <CardTitle>Organization</CardTitle>
+          {isPlatformAdmin ? (
+            <Button size="sm" onClick={() => setMoveOpen(true)} disabled={orgs.isLoading}>
+              Move to organization…
+            </Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardBody>
+        <dl className="grid gap-3 text-sm md:grid-cols-2">
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-slate-500">Current</dt>
+            <dd>
+              {currentOrg ? (
+                <Link
+                  to={`/organizations/${currentOrg.id}`}
+                  className="text-sm font-medium text-slate-700 hover:underline dark:text-slate-200"
+                >
+                  {currentOrg.name}
+                </Link>
+              ) : (
+                <span className="font-mono text-xs">{device.organization_id}</span>
+              )}
+            </dd>
+          </div>
+          {currentOrg?.description ? (
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Description</dt>
+              <dd className="text-xs text-slate-600 dark:text-slate-400">
+                {currentOrg.description}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </CardBody>
+      <MoveDeviceDialog
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        device={device}
+        ownership={ownership}
+      />
+    </Card>
+  );
+}
+
+// MoveDeviceDialog presents the org picker. The orgs list comes
+// from the platform-admin /organizations endpoint (the same gate
+// the move endpoint enforces, so an org admin never sees this
+// dialog). An inline warning appears when moving the device away
+// from the current owner's only org — the backend's cross-org
+// guard would unassign the ownership atomically, and we surface
+// that consequence before the user clicks Move.
+function MoveDeviceDialog({
+  open,
+  onClose,
+  device,
+  ownership,
+}: {
+  open: boolean;
+  onClose: () => void;
+  device: DeviceListItem;
+  ownership: { owner_id: string } | null;
+}) {
+  const orgs = useListOrganizations();
+  const move = useMoveDeviceToOrganization();
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setSelected("");
+      setError(null);
+    }
+  }, [open]);
+
+  // Lookup membership of the active owner in the candidate org
+  // *only* when one is picked. Done via useListOrganizationMembers
+  // for the selected org; cheap.
+  const targetMembers = useListOrganizationMembers(selected || undefined);
+  const ownerStillMember =
+    !ownership ||
+    !selected ||
+    !!targetMembers.data?.find((m) => m.user_id === ownership.owner_id);
+
+  const candidates = useMemo(
+    () => (orgs.data?.items ?? []).filter((o) => o.id !== device.organization_id),
+    [orgs.data?.items, device.organization_id],
+  );
+
+  async function onSubmit() {
+    if (!selected) {
+      setError("Pick an organization.");
+      return;
+    }
+    setError(null);
+    try {
+      await move.mutateAsync({
+        deviceID: device.id,
+        body: { organization_id: selected },
+      });
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not move the device.");
+        return;
+      }
+      setError("Could not move the device. Network error?");
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title="Move device to organization"
+      description={`Reassigns ${device.id.slice(0, 8)}… to a different organization.`}
+    >
+      <div className="flex flex-col gap-3">
+        <InputField label="Organization" htmlFor="md-org">
+          <Select id="md-org" value={selected} onChange={(e) => setSelected(e.target.value)}>
+            <option value="">Select an organization…</option>
+            {candidates.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </Select>
+        </InputField>
+        {selected && ownership && !targetMembers.isLoading && !ownerStillMember ? (
+          <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            The current owner is not a member of the target organization. The active ownership
+            will be unassigned as part of this move.
+          </div>
+        ) : null}
+        {error ? (
+          <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            {error}
+          </div>
+        ) : null}
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => void onSubmit()} disabled={!selected || move.isPending}>
+            {move.isPending ? "Moving…" : "Move"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

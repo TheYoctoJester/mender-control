@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useListDevices } from "../lib/queries/devices";
+import { useListOrganizations } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
 import { useAssignOwnership, useUnassignOwnership } from "../lib/queries/ownerships";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -59,6 +60,21 @@ export function DevicesPage() {
     }
     return map;
   }, [usersQ.data?.items]);
+
+  // Slice 11: resolve organization_id → name so the table column
+  // is human-readable. Org admins might not be able to fetch the
+  // full /organizations list (it's platform-only), but they CAN
+  // see their own orgs via /me/organizations — for the admin
+  // devices list page they'll only see devices in those orgs
+  // anyway. Falls back to a short UUID if the lookup is empty.
+  const orgsQ = useListOrganizations();
+  const orgByID = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of orgsQ.data?.items ?? []) {
+      map.set(o.id, o.name);
+    }
+    return map;
+  }, [orgsQ.data?.items]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -131,6 +147,7 @@ export function DevicesPage() {
                     <Th>Device</Th>
                     <Th>Status</Th>
                     <Th>Type</Th>
+                    <Th>Organization</Th>
                     <Th>Artifact</Th>
                     <Th>Owner</Th>
                     <Th>Last seen</Th>
@@ -147,6 +164,7 @@ export function DevicesPage() {
                           ? (userByID.get(d.active_owner_id)?.email ?? d.active_owner_id)
                           : null
                       }
+                      orgName={orgByID.get(d.organization_id) ?? null}
                       onAssign={() => setAssignTarget(d)}
                     />
                   ))}
@@ -169,10 +187,12 @@ export function DevicesPage() {
 function DeviceRow({
   device,
   ownerEmail,
+  orgName,
   onAssign,
 }: {
   device: DeviceListItem;
   ownerEmail: string | null;
+  orgName: string | null;
   onAssign: () => void;
 }) {
   const unassign = useUnassignOwnership();
@@ -207,6 +227,20 @@ function DeviceRow({
         <Pill tone={statusTone[device.status] ?? "neutral"}>{device.status}</Pill>
       </Td>
       <Td>{device.device_type || "—"}</Td>
+      <Td>
+        {orgName ? (
+          <Link
+            to={`/organizations/${device.organization_id}`}
+            className="text-xs text-slate-700 hover:underline dark:text-slate-300"
+          >
+            {orgName}
+          </Link>
+        ) : (
+          <span className="font-mono text-xs text-slate-400">
+            {device.organization_id.slice(0, 8)}…
+          </span>
+        )}
+      </Td>
       <Td>{device.installed_artifact || "—"}</Td>
       <Td>
         {ownerEmail ? (

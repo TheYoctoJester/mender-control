@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -55,18 +56,35 @@ func (r *DeviceRepository) Upsert(ctx context.Context, d device.Device) error {
 	if d.Tags == nil {
 		tags = []byte("{}")
 	}
+	// Mender's inventory listing omits updated_ts for devices in
+	// some lifecycle states (newly preauthorised, etc.); the
+	// InventoryDevice→Device mapping leaves both timestamps zero in
+	// that case. The devices table NOT NULLs created_at, so a zero
+	// time here would crash the INSERT phase even though the
+	// ON CONFLICT path doesn't update created_at on existing rows.
+	// Default to now() so the upsert is robust regardless of upstream
+	// shape.
+	now := time.Now().UTC()
+	created := d.CreatedAt
+	if created.IsZero() {
+		created = now
+	}
+	updated := d.UpdatedAt
+	if updated.IsZero() {
+		updated = now
+	}
 	return r.q().UpsertDevice(ctx, gen.UpsertDeviceParams{
-		ID:                 d.ID,
-		Name:               d.Name,
-		Status:             string(d.Status),
-		DeviceType:         d.DeviceType,
-		InstalledArtifact:  d.InstalledArtifact,
-		LastSeenAt:         toTimestamptzPtr(d.LastSeenAt),
-		LastInventorySync:  toTimestamptz(d.LastInventorySync),
-		InventoryAttrs:     attrs,
-		Tags:               tags,
-		CreatedAt:          toTimestamptz(d.CreatedAt),
-		UpdatedAt:          toTimestamptz(d.UpdatedAt),
+		ID:                d.ID,
+		Name:              d.Name,
+		Status:            string(d.Status),
+		DeviceType:        d.DeviceType,
+		InstalledArtifact: d.InstalledArtifact,
+		LastSeenAt:        toTimestamptzPtr(d.LastSeenAt),
+		LastInventorySync: toTimestamptz(d.LastInventorySync),
+		InventoryAttrs:    attrs,
+		Tags:              tags,
+		CreatedAt:         toTimestamptz(created),
+		UpdatedAt:         toTimestamptz(updated),
 	})
 }
 

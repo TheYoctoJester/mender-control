@@ -57,6 +57,39 @@ func TestDeviceRepository_UpsertAndGet(t *testing.T) {
 	}
 }
 
+// TestDeviceRepository_UpsertZeroCreatedAtDefaults pins the
+// regression where SyncDevices crashed on Mender inventory rows that
+// omit `updated_ts`. The InventoryDevice→Device mapping leaves both
+// timestamps zero in that case, and the devices table NOT NULLs
+// created_at — Upsert defaults the value to now() before issuing the
+// INSERT so the worker doesn't get stuck in a retry loop.
+func TestDeviceRepository_UpsertZeroCreatedAtDefaults(t *testing.T) {
+	pool := startContainer(t)
+	truncateAll(t, pool)
+	repo := NewDeviceRepository(pool)
+	ctx := t.Context()
+
+	d := device.Device{
+		ID:                uuid.New(),
+		Status:            device.StatusPending,
+		DeviceType:        "raspberrypi4",
+		LastInventorySync: time.Now().UTC(),
+		InventoryAttrs:    map[string]any{},
+		Tags:              map[string]string{},
+		// CreatedAt + UpdatedAt left zero deliberately.
+	}
+	if err := repo.Upsert(ctx, d); err != nil {
+		t.Fatalf("Upsert with zero timestamps: %v", err)
+	}
+	got, err := repo.Get(ctx, d.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.CreatedAt.IsZero() {
+		t.Errorf("CreatedAt should be defaulted to now, got zero")
+	}
+}
+
 func TestDeviceRepository_UpsertReplaces(t *testing.T) {
 	pool := startContainer(t)
 	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {

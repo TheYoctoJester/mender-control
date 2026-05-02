@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
@@ -131,4 +132,241 @@ func (s *Server) recordUserCreated(r *http.Request, created user.User) {
 			"display_name": created.DisplayName,
 		},
 	})
+}
+
+// GET /api/v1/users/{id} (platform_admin)
+//
+// Single-user fetch for the admin detail page. Returns the same
+// shape as the list endpoint's items.
+func (s *Server) handleGetUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseUserIDParam(w, r, "id")
+	if !ok {
+		return
+	}
+	u, err := s.users.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "user not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.ListUserItemFromDomain(u))
+}
+
+// PATCH /api/v1/users/{id} (platform_admin)
+//
+// Partial update for display_name, role, email, status. Each
+// field is optional; nil = leave unchanged. Email change goes
+// through the same Update query — uniqueness is enforced by the
+// existing unique index on lower(email), surfaced as 409.
+//
+// Self-edits are *allowed* but the SPA gates them behind a
+// confirm dialog (the user picked "allow with confirm step" when
+// scoping this slice). The handler does no special-casing on
+// self vs. other — admin power is a foot, with a gun.
+//
+// Status flips emit a separate audit action (user.disable /
+// user.enable) so the timeline reads cleanly; everything else
+// folds into user.update with diff metadata.
+func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseUserIDParam(w, r, "id")
+	if !ok {
+		return
+	}
+	var req dto.UpdateUserRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	current, err := s.users.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "user not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+
+	// Apply the diff onto a copy. Track which fields actually
+	// changed so audit metadata only mentions what moved.
+	updated := current
+	changes := map[string]any{}
+	if req.Email != nil && user.NormalizeEmail(*req.Email) != current.Email {
+		updated.Email = user.NormalizeEmail(*req.Email)
+		changes["email"] = map[string]any{"from": current.Email, "to": updated.Email}
+	}
+	if req.DisplayName != nil && *req.DisplayName != current.DisplayName {
+		updated.DisplayName = *req.DisplayName
+		changes["display_name"] = map[string]any{"from": current.DisplayName, "to": updated.DisplayName}
+	}
+	if req.Role != nil {
+		role := user.Role(*req.Role)
+		if !role.Valid() {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"role: must be 'platform_admin' or 'regular'")
+			return
+		}
+		if role != current.Role {
+			updated.Role = role
+			changes["role"] = map[string]any{"from": string(current.Role), "to": string(updated.Role)}
+		}
+	}
+	statusChanged := false
+	var newStatus user.Status
+	if req.Status != nil {
+		newStatus = user.Status(*req.Status)
+		if !newStatus.Valid() {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"status: must be 'active' or 'disabled'")
+			return
+		}
+		if newStatus != current.Status {
+			updated.Status = newStatus
+			statusChanged = true
+		}
+	}
+
+	if len(changes) == 0 && !statusChanged {
+		// No-op: nothing to write, nothing to audit, return the
+		// current row as the response so the SPA can refresh
+		// without a separate GET.
+		writeJSON(w, http.StatusOK, dto.ListUserItemFromDomain(current))
+		return
+	}
+
+	if err := s.users.Update(r.Context(), updated); err != nil {
+		if errors.Is(err, user.ErrAlreadyExists) {
+			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
+				"a user with that email already exists")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+
+	// If status flipped to disabled, also revoke any active
+	// sessions so a logged-in tab can't keep working past the
+	// disable. Best-effort: log and continue on error.
+	if statusChanged && newStatus == user.StatusDisabled {
+		if err := s.sessions.RevokeForUser(r.Context(), id); err != nil {
+			s.logger.Error("revoke sessions on disable failed", "user_id", id, "err", err)
+		}
+	}
+
+	if len(changes) > 0 {
+		s.recordUserAudit(r, audit.ActionUserUpdate, updated, map[string]any{
+			"changes": changes,
+		})
+	}
+	if statusChanged {
+		action := audit.ActionUserEnable
+		if newStatus == user.StatusDisabled {
+			action = audit.ActionUserDisable
+		}
+		s.recordUserAudit(r, action, updated, map[string]any{
+			"from": string(current.Status),
+			"to":   string(newStatus),
+		})
+	}
+	writeJSON(w, http.StatusOK, dto.ListUserItemFromDomain(updated))
+}
+
+// POST /api/v1/users/{id}/password (platform_admin)
+//
+// Admin-side password reset. The admin sets the new password
+// directly; the user is expected to communicate it out-of-band.
+// v1 has no welcome-email / token-based reset flow.
+//
+// All active sessions for the target user are revoked so a
+// previously-stolen cookie can't keep working past the reset.
+func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseUserIDParam(w, r, "id")
+	if !ok {
+		return
+	}
+	var req dto.ResetUserPasswordRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	target, err := s.users.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, user.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "user not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	hash, err := s.hasher.Hash(req.NewPassword)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if err := s.users.SetPassword(r.Context(), id, hash); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if err := s.sessions.RevokeForUser(r.Context(), id); err != nil {
+		s.logger.Error("revoke sessions on password reset failed", "user_id", id, "err", err)
+	}
+	s.recordUserAudit(r, audit.ActionUserPasswordReset, target, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// recordUserAudit emits a user.* audit event with the actor on
+// the request context (typically a platform admin acting on the
+// target). Subject is the target user; the supplied metadata
+// merges over a base set of (target email + display name) so
+// queries can group by target identity without an extra join.
+func (s *Server) recordUserAudit(r *http.Request, action string, target user.User, extra map[string]any) {
+	if s.auditSvc == nil {
+		return
+	}
+	var actorID *uuid.UUID
+	var actorEmail string
+	if actor, ok := userFromContext(r.Context()); ok {
+		id := actor.ID
+		actorID = &id
+		actorEmail = actor.Email
+	}
+	md := map[string]any{
+		"target_email":        target.Email,
+		"target_display_name": target.DisplayName,
+	}
+	for k, v := range extra {
+		md[k] = v
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
+		Action:     action,
+		Subject:    audit.Subject{Type: audit.SubjectUser, ID: target.ID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata:   md,
+	})
+}
+
+// parseUserIDParam pulls a UUID URL param under the supplied key.
+// Replicated locally rather than reusing parseDeviceID etc. so the
+// 400 error message is user-specific.
+func parseUserIDParam(w http.ResponseWriter, r *http.Request, key string) (uuid.UUID, bool) {
+	idStr := chi.URLParam(r, key)
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, key+": must be a UUID")
+		return uuid.Nil, false
+	}
+	return id, true
 }

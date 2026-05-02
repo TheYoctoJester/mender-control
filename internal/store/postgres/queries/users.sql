@@ -19,12 +19,16 @@ FROM users
 WHERE email = $1;
 
 -- name: UpdateUser :exec
+-- Slice 12.5 added role to the update set so an admin can promote
+-- or demote a user. Email change rides through the same query
+-- (uniqueness still enforced by the unique index on lower(email)).
 UPDATE users
 SET email = $2,
     display_name = $3,
-    status = $4,
-    last_login_at = $5,
-    updated_at = $6
+    role = $4,
+    status = $5,
+    last_login_at = $6,
+    updated_at = $7
 WHERE id = $1;
 
 -- name: SetUserPassword :exec

@@ -68,10 +68,14 @@ type Subject struct {
 // authentication and user-management actions; later slices extend the
 // vocabulary as more handlers gain audit emission.
 const (
-	ActionUserLogin       = "user.login"
-	ActionUserLoginFailed = "user.login_failed"
-	ActionUserLogout      = "user.logout"
-	ActionUserCreate      = "user.create"
+	ActionUserLogin         = "user.login"
+	ActionUserLoginFailed   = "user.login_failed"
+	ActionUserLogout        = "user.logout"
+	ActionUserCreate        = "user.create"
+	ActionUserUpdate        = "user.update"
+	ActionUserDisable       = "user.disable"
+	ActionUserEnable        = "user.enable"
+	ActionUserPasswordReset = "user.password_reset"
 
 	// Slice 11 organizations.
 	ActionOrgCreate           = "organization.create"

@@ -149,6 +149,24 @@ func CreateUserResponseFromDomain(u user.User) CreateUserResponse {
 	}
 }
 
+// UpdateUserRequest is the admin-side PATCH body. Every field is
+// optional; nil means "leave unchanged". Email change rides through
+// here too — uniqueness is enforced by the unique index on
+// lower(email), surfaced as 409.
+type UpdateUserRequest struct {
+	Email       *string `json:"email"        validate:"omitempty,email,max=320"`
+	DisplayName *string `json:"display_name" validate:"omitempty,min=1,max=256"`
+	Role        *string `json:"role"         validate:"omitempty,oneof=regular platform_admin"`
+	Status      *string `json:"status"       validate:"omitempty,oneof=active disabled"`
+}
+
+// ResetUserPasswordRequest carries the new plaintext password. The
+// admin types it once, communicates it to the user out-of-band; v1
+// has no welcome-email / password-reset-token flow.
+type ResetUserPasswordRequest struct {
+	NewPassword string `json:"new_password" validate:"required,min=12,max=256"`
+}
+
 // --- Audit (admin) ----------------------------------------------------------
 
 type AuditActor struct {

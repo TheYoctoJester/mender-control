@@ -74,6 +74,7 @@ func (r *UserRepository) Update(ctx context.Context, u user.User) error {
 		ID:          u.ID,
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
+		Role:        string(u.Role),
 		Status:      string(u.Status),
 		LastLoginAt: toTimestamptzPtr(u.LastLoginAt),
 		UpdatedAt:   toTimestamptz(time.Now().UTC()),

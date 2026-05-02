@@ -190,6 +190,14 @@ func (s *SessionStore) Revoke(ctx context.Context, id string) error {
 	return s.sessions.Delete(ctx, id)
 }
 
+// RevokeForUser deletes every session belonging to the user.
+// Used by the platform-admin disable flow and the admin
+// password-reset flow so a logged-in tab can't keep working
+// past the action. Idempotent.
+func (s *SessionStore) RevokeForUser(ctx context.Context, userID uuid.UUID) error {
+	return s.sessions.DeleteForUser(ctx, userID)
+}
+
 // RunCleanup blocks, periodically deleting expired sessions, until ctx is
 // canceled. Intended to be invoked as a goroutine from main.
 func (s *SessionStore) RunCleanup(ctx context.Context, period time.Duration) {

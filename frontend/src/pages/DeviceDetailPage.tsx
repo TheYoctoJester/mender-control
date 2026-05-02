@@ -8,13 +8,13 @@ import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Dialog } from "../lib/ui/Dialog";
-import { Field as InputField, Select } from "../lib/ui/Input";
+import { Field as InputField, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
 import { useAuth } from "../lib/auth/hooks";
 import { formatTimestamp } from "../lib/format";
-import type { DeploymentStatus, DeviceListItem } from "../lib/api/types";
+import type { DeploymentStatus, DeviceClaim, DeviceListItem } from "../lib/api/types";
 
 const statusTone = {
   accepted: "success",
@@ -194,6 +194,10 @@ function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner:
   const accept = useAcceptClaim();
   const reject = useRejectClaim();
   const [error, setError] = useState<string | null>(null);
+  // null = dialog closed; a DeviceClaim object = dialog open for that
+  // claim. Keeping the whole claim around lets the dialog show
+  // claimant context while collecting the rejection note.
+  const [rejectTarget, setRejectTarget] = useState<DeviceClaim | null>(null);
 
   if (claims.isError) {
     return null; // 403 for non-admins; nothing to show.
@@ -212,11 +216,11 @@ function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner:
       setError("Could not accept. Network error?");
     }
   }
-  async function onReject(claimID: string) {
-    const note = prompt("Reason for rejection (optional, sent to claimant):") ?? "";
+  async function onReject(claimID: string, note: string) {
     setError(null);
     try {
       await reject.mutateAsync({ claimID, body: { note } });
+      setRejectTarget(null);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message || "Could not reject.");
@@ -226,14 +230,21 @@ function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner:
     }
   }
 
+  // Card hides itself when the device has no pending claims AND
+  // is currently owned: there's nothing to surface and the
+  // previous "accepting auto-fails…" copy described a state that
+  // can't actually occur (handleCreateClaim 422s on owned
+  // devices, and direct-assign cascades existing pending claims).
+  if (hasOwner && items.length === 0) {
+    return null;
+  }
+
   return (
     <Card>
       <CardHeader>
         <CardTitle>Pending claims</CardTitle>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          {hasOwner
-            ? "This device already has an owner; pending claims are surfaced for completeness but accepting one auto-fails until the current ownership is revoked."
-            : "Members who've requested this device. Accepting one auto-rejects the others."}
+          Members who&rsquo;ve requested this device. Accepting one auto-rejects the others.
         </p>
       </CardHeader>
       <CardBody className="p-0">
@@ -260,7 +271,12 @@ function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner:
                   <Button size="sm" variant="primary" onClick={() => void onAccept(c.id)} disabled={accept.isPending}>
                     Accept
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => void onReject(c.id)} disabled={reject.isPending}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setRejectTarget(c)}
+                    disabled={reject.isPending}
+                  >
                     Reject
                   </Button>
                 </div>
@@ -272,7 +288,74 @@ function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner:
           <div className="px-4 pb-3 text-xs text-red-600">{error}</div>
         ) : null}
       </CardBody>
+      <RejectClaimDialog
+        claim={rejectTarget}
+        onClose={() => setRejectTarget(null)}
+        onReject={onReject}
+        pending={reject.isPending}
+      />
     </Card>
+  );
+}
+
+// RejectClaimDialog collects an optional rejection note and calls
+// onReject(claimID, note). Replaces the slice-12 prompt() — that
+// version returned "" on Cancel and rejected anyway; this one
+// requires an explicit Reject click and lets the user back out via
+// the Cancel button or the dialog's own dismiss.
+function RejectClaimDialog({
+  claim,
+  onClose,
+  onReject,
+  pending,
+}: {
+  claim: DeviceClaim | null;
+  onClose: () => void;
+  onReject: (claimID: string, note: string) => Promise<void>;
+  pending: boolean;
+}) {
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    // Reset the textarea each time a new claim is targeted so a
+    // half-typed note from a previous Reject doesn't bleed across
+    // rows. Keying the effect on claim?.id is the right
+    // granularity; the lint rule's "include claim" advice would
+    // refire on object-identity churn from useListClaimsForDevice
+    // refetches, blowing away in-progress notes during a poll.
+    if (claim) setNote("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claim?.id]);
+
+  if (!claim) return null;
+  return (
+    <Dialog
+      open={true}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      title="Reject claim"
+      description={`${claim.claimant_email || claim.claimant_id} wants ${claim.device_id.slice(0, 8)}…`}
+    >
+      <div className="flex flex-col gap-3">
+        <InputField label="Note (optional)" htmlFor="rj-note">
+          <Textarea
+            id="rj-note"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Sent to the claimant. Leave blank for no reason."
+          />
+        </InputField>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button onClick={() => void onReject(claim.id, note)} disabled={pending}>
+            {pending ? "Rejecting…" : "Reject"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 

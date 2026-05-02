@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -194,9 +195,12 @@ function DeviceRow({
   return (
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
       <Td>
-        <div className="font-mono text-xs text-slate-700 dark:text-slate-300">
+        <Link
+          to={`/devices/${device.id}`}
+          className="block font-mono text-xs text-slate-700 hover:underline dark:text-slate-300"
+        >
           {device.id.slice(0, 8)}…
-        </div>
+        </Link>
         {device.name ? <div className="text-xs text-slate-500">{device.name}</div> : null}
       </Td>
       <Td>

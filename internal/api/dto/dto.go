@@ -319,6 +319,18 @@ type ListDevicesResponse struct {
 	Total      *int         `json:"total"`
 }
 
+type DeviceOwnershipInfo struct {
+	OwnerID    uuid.UUID `json:"owner_id"`
+	AssignedAt time.Time `json:"assigned_at"`
+	AssignedBy uuid.UUID `json:"assigned_by"`
+	Notes      string    `json:"notes"`
+}
+
+type DeviceDetailResponse struct {
+	Device          DeviceItem           `json:"device"`
+	ActiveOwnership *DeviceOwnershipInfo `json:"active_ownership"`
+}
+
 // --- Ownerships (slice 5) ------------------------------------------------
 
 type AssignOwnershipRequest struct {

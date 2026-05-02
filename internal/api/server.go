@@ -181,6 +181,8 @@ func (s *Server) Routes() http.Handler {
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 			a.Put("/api/v1/system/mender/webhook-secret", s.handleRotateWebhookSecret)
 			a.Get("/api/v1/devices", s.handleListDevices)
+			a.Get("/api/v1/devices/{id}", s.handleGetDevice)
+			a.Get("/api/v1/devices/{id}/deployments", s.handleListDeviceDeployments)
 			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
 			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
 			a.Get("/api/v1/listings", s.handleListListings)

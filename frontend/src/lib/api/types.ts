@@ -178,6 +178,18 @@ export type DeviceStatus =
   | "preauthorized"
   | "noauth";
 
+export type DeviceOwnershipInfo = {
+  owner_id: string;
+  assigned_at: string;
+  assigned_by: string;
+  notes: string;
+};
+
+export type DeviceDetailResponse = {
+  device: DeviceListItem;
+  active_ownership: DeviceOwnershipInfo | null;
+};
+
 export type DeviceListItem = {
   id: string;
   name: string;
@@ -187,6 +199,9 @@ export type DeviceListItem = {
   last_seen_at?: string | null;
   last_inventory_sync?: string | null;
   inventory_attrs?: Record<string, unknown>;
+  tags?: Record<string, string>;
+  created_at?: string;
+  updated_at?: string;
   active_owner_id?: string | null;
 };
 

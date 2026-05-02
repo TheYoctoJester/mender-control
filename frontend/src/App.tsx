@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import { LoginPage } from "./pages/LoginPage";
 import { AppShell } from "./pages/AppShell";
 import { EndUserShell } from "./pages/EndUserShell";
+import { DeviceDetailPage } from "./pages/DeviceDetailPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -83,6 +84,7 @@ export function App() {
         <Route index element={<OverviewPage />} />
         <Route path="overview" element={<OverviewPage />} />
         <Route path="devices" element={<DevicesPage />} />
+        <Route path="devices/:id" element={<DeviceDetailPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="system" element={<SystemConfigPage />} />

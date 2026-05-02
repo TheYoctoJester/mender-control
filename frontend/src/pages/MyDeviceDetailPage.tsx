@@ -11,7 +11,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizeAutoRejectReason } from "../lib/format";
 import type { DeploymentStatus, DeviceClaim, DeviceListItem } from "../lib/api/types";
 
 const statusTone = {
@@ -287,16 +287,24 @@ function ClaimBanner({
   }
 
   if (myClaim && (myClaim.status === "rejected" || myClaim.status === "auto_rejected")) {
+    // For auto-rejections, resolution_note carries the
+    // AutoRejectReason enum string — never appropriate to show
+    // verbatim. For an admin-initiated reject, resolution_note is
+    // the admin's free-text reason and we surface it as-is.
+    const isAuto = myClaim.status === "auto_rejected";
+    const reasonText = isAuto
+      ? humanizeAutoRejectReason(myClaim.resolution_note)
+      : myClaim.resolution_note
+        ? `Reason: ${myClaim.resolution_note}`
+        : "Your claim was not accepted.";
     return (
       <Card>
         <CardBody>
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <div>
-              <Pill tone="danger">{myClaim.status === "auto_rejected" ? "auto-rejected" : "rejected"}</Pill>
+              <Pill tone="danger">{isAuto ? "auto-rejected" : "rejected"}</Pill>
               <span className="ml-2 text-slate-600 dark:text-slate-400">
-                {myClaim.resolution_note
-                  ? `Reason: ${myClaim.resolution_note}`
-                  : "Your previous claim was not accepted."}
+                {reasonText}
               </span>
             </div>
             {canClaim ? (

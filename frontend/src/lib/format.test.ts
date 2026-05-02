@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatTimestamp } from "./format";
+import { formatDate, formatTimestamp, humanizeAutoRejectReason } from "./format";
 
 // We pin the timezone via TZ at the test runner level if needed, but
 // for these assertions we feed timestamps that survive timezone drift
@@ -41,5 +41,23 @@ describe("formatDate", () => {
 
   it("falls back to dash on invalid input", () => {
     expect(formatDate("nope")).toBe("—");
+  });
+});
+
+describe("humanizeAutoRejectReason", () => {
+  it.each([
+    ["device_assigned", /admin assigned/i],
+    ["device_moved", /reassigned.*organization/i],
+    ["member_removed", /removed from the organization/i],
+    ["sibling_accepted", /another user.*accepted first/i],
+  ])("translates %s into prose", (input, want) => {
+    expect(humanizeAutoRejectReason(input)).toMatch(want);
+  });
+
+  it("falls through verbatim for unknown reasons", () => {
+    // The helper is forward-compatible: a future AutoRejectReason
+    // the SPA hasn't been updated for renders as the raw value
+    // rather than a vague placeholder, so debugging stays cheap.
+    expect(humanizeAutoRejectReason("future_reason_x")).toBe("future_reason_x");
   });
 });

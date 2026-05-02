@@ -49,6 +49,20 @@ type Deployment struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type DeviceClaim struct {
+	ID             uuid.UUID
+	DeviceID       uuid.UUID
+	OrganizationID uuid.UUID
+	ClaimantID     uuid.UUID
+	Status         string
+	Note           string
+	ResolvedAt     pgtype.Timestamptz
+	ResolvedBy     *uuid.UUID
+	ResolutionNote string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type Listing struct {
 	ID                uuid.UUID
 	Name              string

@@ -77,7 +77,7 @@ func startContainer(t *testing.T) *pgxpool.Pool {
 func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	if _, err := pool.Exec(t.Context(),
-		`TRUNCATE TABLE audit_events, mender_deployments, deployments, mender_releases, channel_subscribers, channel_listings, channels, sessions, ownerships, listings, devices, organization_members, organizations, users RESTART IDENTITY CASCADE`); err != nil {
+		`TRUNCATE TABLE audit_events, device_claims, mender_deployments, deployments, mender_releases, channel_subscribers, channel_listings, channels, sessions, ownerships, listings, devices, organization_members, organizations, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	// Recreate the bootstrap Default Organization the slice-11

@@ -79,6 +79,50 @@ valid, just not on the critical path.
 
 Active items now: smaller polish + the Helm chart (slice 10).
 
+### Polish log (post-slice-8.1)
+
+A grumpy-review pass on 2026-05-02 surfaced two real bugs that
+manual click-through had missed; the repair commits sit on `main`
+on top of slice 8.1:
+
+- `e5e3fc0` — response-shape contract test (Go reflection over DTOs
+  vs `frontend/src/lib/api/types.ts`). Sibling to the URL-drift
+  contract test. Caught real drift on `SystemConfig` (missing
+  `updated_at` / `updated_by` on the TS side, plus `SystemConfigActor`).
+- `2b36d19` — extracted `StatePanel` (loading/error/empty) and
+  `Table` (`Th`/`Td`) into `lib/ui/`; migrated 17 pages. Behavioural
+  no-op, –35 lines net.
+- `d0dd710` — fix end-user `/me/listings` route. The "Releases"
+  sidebar nav pointed at `/me/listings` but the Route was registered
+  under `path="channel"` (a slice-8.1 rename leftover); end users
+  bounced through the catch-all back to `/me/devices` and never
+  reached `MyListingsPage`.
+- `7b10b09` — fix audit `subject_type` for `channel.*` events. No
+  `SubjectChannel` constant existed, so `recordChannelEvent`
+  hardcoded `SubjectListing` for every event it emitted, including
+  channel.create/update/delete/listing.attach/listing.detach/
+  subscriber.add/subscriber.remove. New events stamp the right
+  type; pre-fix audit rows are not rewritten (append-only).
+- `6bdd3c1` — finished the slice-8.1 vocabulary cleanup that
+  hadn't propagated to UI strings ("Channel releases" → "Listings",
+  "New channel release" → "New listing", etc.). Replaced
+  `window.location.href` with `useNavigate()` in ChannelsPage's
+  Manage button.
+- `d1039a9` — pinned both fixes with tests:
+  `TestChannelAuditSubjectTypes` (Go) drives every channel/listing
+  handler and asserts the subject type pair on the resulting audit
+  events; `routing.test.ts` (Vitest) regex-parses `App.tsx`,
+  `AppShell.tsx`, and `EndUserShell.tsx` and asserts every NavLink
+  target resolves to a registered Route. Both verified to fail
+  when the corresponding fix is reverted. The Vitest test plugs the
+  exact gap left by the Go URL-contract test, which only checks
+  frontend↔backend paths, not SPA-internal routing.
+
+End-user "Channels" view is consciously deferred (grumpy-review
+finding #7): end users see a flat Releases list, never a Channel
+listing. Filed for slice 9 / a follow-up if the metaphor gets
+confusing in real customer use.
+
 ---
 
 ## Quick start: build and run on the LAN

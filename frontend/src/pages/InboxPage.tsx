@@ -85,9 +85,9 @@ function ClaimRow({ claim }: { claim: DeviceClaim }) {
             <span className="text-xs text-slate-500 dark:text-slate-400">wants</span>
             <Link
               to={`/devices/${claim.device_id}`}
-              className="font-mono text-xs text-slate-700 hover:underline dark:text-slate-300"
+              className="text-slate-900 hover:underline dark:text-slate-100"
             >
-              {claim.device_id.slice(0, 8)}…
+              {claim.device_name || claim.device_id.slice(0, 8) + "…"}
             </Link>
             {claim.device_type ? (
               <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -166,7 +166,7 @@ function RejectDialog({
         if (!o) onClose();
       }}
       title="Reject claim"
-      description={`${claim.claimant_email || claim.claimant_id} → ${claim.device_id.slice(0, 8)}…`}
+      description={`${claim.claimant_email || claim.claimant_id} → ${claim.device_name || claim.device_id.slice(0, 8) + "…"}`}
     >
       <div className="flex flex-col gap-3">
         <Field label="Note (optional)" htmlFor="rj-note">

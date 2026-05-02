@@ -13,6 +13,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Select } from "../lib/ui/Input";
+import { PasswordInput } from "../lib/ui/PasswordInput";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
@@ -606,9 +607,8 @@ function PasswordCard({
             hint="Minimum 12 characters."
             error={form.formState.errors.new_password?.message}
           >
-            <Input
+            <PasswordInput
               id="up-pw"
-              type="password"
               autoComplete="new-password"
               {...form.register("new_password")}
             />

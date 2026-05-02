@@ -9,6 +9,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useBranding } from "../lib/queries/branding";
 import { Field, Input } from "../lib/ui/Input";
+import { PasswordInput } from "../lib/ui/PasswordInput";
 import { ApiError } from "../lib/api/client";
 
 const schema = z.object({
@@ -96,9 +97,8 @@ export function LoginPage() {
               />
             </Field>
             <Field label="Password" htmlFor="password" error={errors.password?.message}>
-              <Input
+              <PasswordInput
                 id="password"
-                type="password"
                 autoComplete="current-password"
                 {...register("password")}
               />

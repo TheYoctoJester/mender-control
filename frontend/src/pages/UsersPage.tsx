@@ -7,6 +7,7 @@ import { useCreateUser, useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select } from "../lib/ui/Input";
+import { PasswordInput } from "../lib/ui/PasswordInput";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
@@ -193,7 +194,7 @@ export function UsersPage() {
                 hint="Minimum 12 characters."
                 error={form.formState.errors.initial_password?.message}
               >
-                <Input id="cu-pw" type="password" {...form.register("initial_password")} />
+                <PasswordInput id="cu-pw" {...form.register("initial_password")} />
               </Field>
               {serverError ? (
                 <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">

@@ -50,21 +50,13 @@ CREATE TABLE organization_members (
 CREATE INDEX ix_org_members_org_role ON organization_members (organization_id, role);
 CREATE INDEX ix_org_members_user     ON organization_members (user_id);
 
--- 2. Devices gain organization_id ---------------------------------------------
-
--- Devices always belong to exactly one organization. The DEFAULT
--- pins new arrivals to the Default Organization so the device-sync
--- worker keeps working out of the box; admins move them to other
--- orgs via the management API after the fact.
-ALTER TABLE devices ADD COLUMN organization_id UUID
-    DEFAULT '00000000-0000-0000-0000-000000000001'::UUID
-    REFERENCES organizations(id) ON DELETE RESTRICT;
-CREATE INDEX ix_devices_organization ON devices (organization_id);
-
--- 3. Bootstrap the Default Organization ---------------------------------------
+-- 2. Bootstrap the Default Organization ---------------------------------------
 --
 -- Hard-coded UUID so admin tooling can refer to it without an
--- extra lookup. Existing rows (users, devices) get folded in below.
+-- extra lookup. The row has to exist BEFORE the FK column on
+-- devices is added, otherwise ALTER TABLE ... ADD COLUMN with a
+-- DEFAULT triggers an immediate FK check on every existing row
+-- (PG eagerly applies the default at column-add time).
 
 INSERT INTO organizations (id, name, description)
 VALUES (
@@ -73,7 +65,7 @@ VALUES (
     'Auto-created during the slice-11 migration to host pre-org users and devices.'
 );
 
--- 4. Migrate existing users into the Default Org ------------------------------
+-- 3. Migrate existing users into the Default Org ------------------------------
 --
 -- customer_admin → admin in Default Org (so the existing platform
 -- admin retains org-admin powers there). end_user → member.
@@ -85,17 +77,28 @@ SELECT
     CASE WHEN role = 'customer_admin' THEN 'admin' ELSE 'member' END
 FROM users;
 
--- 5. Migrate existing devices to the Default Org ------------------------------
+-- 4. Devices gain organization_id ---------------------------------------------
+--
+-- Add nullable first so existing rows pass the FK (FK skips NULL).
+-- Backfill, lock NOT NULL, then attach the DEFAULT for future
+-- INSERTs. New worker-synced devices then land in the Default
+-- Organization automatically; admins reassign via the management
+-- API after the fact.
+
+ALTER TABLE devices ADD COLUMN organization_id UUID
+    REFERENCES organizations(id) ON DELETE RESTRICT;
 
 UPDATE devices
    SET organization_id = '00000000-0000-0000-0000-000000000001'
  WHERE organization_id IS NULL;
 
--- 6. Lock devices.organization_id NOT NULL ------------------------------------
-
 ALTER TABLE devices ALTER COLUMN organization_id SET NOT NULL;
+ALTER TABLE devices ALTER COLUMN organization_id
+    SET DEFAULT '00000000-0000-0000-0000-000000000001'::UUID;
 
--- 7. Role rename --------------------------------------------------------------
+CREATE INDEX ix_devices_organization ON devices (organization_id);
+
+-- 5. Role rename --------------------------------------------------------------
 
 ALTER TABLE users DROP CONSTRAINT ck_users_role;
 UPDATE users SET role = 'platform_admin' WHERE role = 'customer_admin';

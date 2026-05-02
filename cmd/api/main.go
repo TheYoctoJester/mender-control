@@ -86,6 +86,7 @@ func run(configFile string) error {
 	deviceRepo := postgres.NewDeviceRepository(pool)
 	ownershipRepo := postgres.NewOwnershipRepository(pool)
 	channelRepo := postgres.NewChannelRepository(pool)
+	organizationRepo := postgres.NewOrganizationRepository(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
 	releaseRepo := postgres.NewReleaseRepository(pool)
 	overviewRepo := postgres.NewOverviewRepository(pool)
@@ -119,7 +120,8 @@ func run(configFile string) error {
 		MenderPATStore: patStore,
 		Devices:        deviceRepo,
 		Ownerships:     ownershipRepo,
-		Channels: channelRepo,
+		Channels:       channelRepo,
+		Organizations:  organizationRepo,
 		Deployments:    deploymentRepo,
 		Releases:       releaseRepo,
 		Overview:       overviewRepo,

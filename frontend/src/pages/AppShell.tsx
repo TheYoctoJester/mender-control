@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
+import { useInboxSummary } from "../lib/queries/inbox";
 import { useListUsers } from "../lib/queries/users";
 import { roleHome } from "../lib/auth/routes";
 import { BrandLogo } from "../lib/ui/Branding";
@@ -21,7 +22,17 @@ import { ApiError } from "../lib/api/client";
 
 // Admin nav grouped by user task. The sidebar renders sections in
 // order; the mobile top-bar flattens them into one wrapping list.
-type NavItem = { to: string; label: string; end?: boolean };
+//
+// badgeKey signals to the SidebarLink that this entry should
+// display a numeric badge sourced from the auth/inbox queries.
+// Today only "inbox" is wired; the type widens trivially when we
+// add more.
+type NavItem = {
+  to: string;
+  label: string;
+  end?: boolean;
+  badgeKey?: "inbox";
+};
 type NavSection = { label: string; items: NavItem[] };
 
 // Platform-admin nav: full system view.
@@ -30,6 +41,7 @@ const platformAdminSections: NavSection[] = [
     label: "Fleet",
     items: [
       { to: "/overview", label: "Overview" },
+      { to: "/inbox", label: "Inbox", badgeKey: "inbox" },
       { to: "/devices", label: "Devices" },
       { to: "/users", label: "Users" },
       { to: "/organizations", label: "Organizations" },
@@ -60,7 +72,10 @@ const platformAdminSections: NavSection[] = [
 const orgAdminSections: NavSection[] = [
   {
     label: "Fleet",
-    items: [{ to: "/devices", label: "Devices" }],
+    items: [
+      { to: "/inbox", label: "Inbox", badgeKey: "inbox" },
+      { to: "/devices", label: "Devices" },
+    ],
   },
 ];
 
@@ -77,6 +92,15 @@ export function AppShell() {
 
   const orgAdminOnly = user?.role === "regular" && (adminOrganizationIDs?.length ?? 0) > 0;
   const sections = pickSections(user?.role, orgAdminOnly);
+
+  // Inbox badge counter — polls every 30s. Drives the small
+  // amber pill on the Inbox sidebar entry. Backed by a separate
+  // summary endpoint so the polling is cheap.
+  const inbox = useInboxSummary();
+  const badgeFor = (key: NavItem["badgeKey"]): number | undefined => {
+    if (key === "inbox") return inbox.data?.pending_claims_count;
+    return undefined;
+  };
 
   async function onLogout() {
     await logout();
@@ -108,7 +132,11 @@ export function AppShell() {
                 <ul className="flex flex-col gap-0.5">
                   {section.items.map((item) => (
                     <li key={item.to}>
-                      <SidebarLink to={item.to} end={item.end}>
+                      <SidebarLink
+                        to={item.to}
+                        end={item.end}
+                        badgeCount={badgeFor(item.badgeKey)}
+                      >
                         {item.label}
                       </SidebarLink>
                     </li>
@@ -178,10 +206,12 @@ function SidebarLink({
   to,
   end,
   children,
+  badgeCount,
 }: {
   to: string;
   end?: boolean;
   children: React.ReactNode;
+  badgeCount?: number;
 }) {
   return (
     <NavLink
@@ -189,14 +219,19 @@ function SidebarLink({
       end={end}
       className={({ isActive }) =>
         cn(
-          "block rounded-md px-3 py-2 text-sm",
+          "flex items-center justify-between rounded-md px-3 py-2 text-sm",
           isActive
             ? "bg-brand text-brand-fg"
             : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800",
         )
       }
     >
-      {children}
+      <span>{children}</span>
+      {badgeCount && badgeCount > 0 ? (
+        <span className="ml-2 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[0.65rem] font-semibold text-white">
+          {badgeCount > 99 ? "99+" : badgeCount}
+        </span>
+      ) : null}
     </NavLink>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
 import { useListOrganizationMembers, useListOrganizations, useMoveDeviceToOrganization } from "../lib/queries/organizations";
+import { useAcceptClaim, useListClaimsForDevice, useRejectClaim } from "../lib/queries/claims";
 import { useUnassignOwnership } from "../lib/queries/ownerships";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
@@ -99,6 +100,8 @@ function DeviceDetail({
 
       <OrganizationCard device={device} ownership={ownership} />
 
+      <PendingClaimsCard deviceID={device.id} hasOwner={ownership != null} />
+
       <OwnershipCard deviceID={device.id} ownership={ownership} />
 
       <Card>
@@ -178,6 +181,98 @@ function DeviceDetail({
         </CardBody>
       </Card>
     </div>
+  );
+}
+
+// PendingClaimsCard surfaces the slice-12 device-claim queue for
+// admins looking at a single device. The list endpoint
+// /api/v1/devices/{id}/claims is gated to platform admin or org
+// admin of the device's org; for everyone else this card simply
+// renders nothing (the query 403s and we hide the card).
+function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner: boolean }) {
+  const claims = useListClaimsForDevice(deviceID);
+  const accept = useAcceptClaim();
+  const reject = useRejectClaim();
+  const [error, setError] = useState<string | null>(null);
+
+  if (claims.isError) {
+    return null; // 403 for non-admins; nothing to show.
+  }
+  const items = claims.data?.items ?? [];
+
+  async function onAccept(claimID: string) {
+    setError(null);
+    try {
+      await accept.mutateAsync({ claimID, body: {} });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not accept.");
+        return;
+      }
+      setError("Could not accept. Network error?");
+    }
+  }
+  async function onReject(claimID: string) {
+    const note = prompt("Reason for rejection (optional, sent to claimant):") ?? "";
+    setError(null);
+    try {
+      await reject.mutateAsync({ claimID, body: { note } });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not reject.");
+        return;
+      }
+      setError("Could not reject. Network error?");
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Pending claims</CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {hasOwner
+            ? "This device already has an owner; pending claims are surfaced for completeness but accepting one auto-fails until the current ownership is revoked."
+            : "Members who've requested this device. Accepting one auto-rejects the others."}
+        </p>
+      </CardHeader>
+      <CardBody className="p-0">
+        {claims.isLoading ? (
+          <StatePanel kind="loading" />
+        ) : items.length === 0 ? (
+          <StatePanel kind="empty" message="No pending claims for this device." />
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {items.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-baseline justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">{c.claimant_email || c.claimant_id}</div>
+                  {c.note ? (
+                    <div className="mt-1 text-xs italic text-slate-600 dark:text-slate-400">
+                      &ldquo;{c.note}&rdquo;
+                    </div>
+                  ) : null}
+                  <div className="mt-1 text-xs font-mono text-slate-400">
+                    {formatTimestamp(c.created_at)}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="primary" onClick={() => void onAccept(c.id)} disabled={accept.isPending}>
+                    Accept
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void onReject(c.id)} disabled={reject.isPending}>
+                    Reject
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {error ? (
+          <div className="px-4 pb-3 text-xs text-red-600">{error}</div>
+        ) : null}
+      </CardBody>
+    </Card>
   );
 }
 

@@ -1,13 +1,18 @@
+import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import {
   useListMyDeviceDeployments,
   useListMyDevices,
 } from "../lib/queries/myDevices";
+import { useCancelMyClaim, useCreateClaim, useMyClaims } from "../lib/queries/claims";
+import { useAuth } from "../lib/auth/hooks";
+import { ApiError } from "../lib/api/client";
+import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
-import type { DeploymentStatus, DeviceListItem } from "../lib/api/types";
+import type { DeploymentStatus, DeviceClaim, DeviceListItem } from "../lib/api/types";
 
 const statusTone = {
   accepted: "success",
@@ -61,6 +66,18 @@ const deploymentStatusTone: Record<DeploymentStatus, "neutral" | "success" | "wa
 function DeviceDetail({ device }: { device: DeviceListItem }) {
   const inventory = Object.entries(device.inventory_attrs ?? {});
   const deps = useListMyDeviceDeployments(device.id);
+  const { user } = useAuth();
+
+  // Surface the caller's pending claim on this specific device (if
+  // any) plus the most recent resolved claim, so a rejected user
+  // sees the rejection note instead of a silent state flip.
+  const myClaims = useMyClaims({ include_resolved: true });
+  const myClaimForDevice = (myClaims.data?.items ?? []).find(
+    (c) => c.device_id === device.id,
+  );
+
+  const ownedByMe = device.active_owner_id === user?.id;
+  const canClaim = !device.active_owner_id && !ownedByMe && (!myClaimForDevice || myClaimForDevice.status !== "pending");
 
   return (
     <div className="flex flex-col gap-4">
@@ -72,6 +89,13 @@ function DeviceDetail({ device }: { device: DeviceListItem }) {
           ← All devices
         </Link>
       </div>
+
+      <ClaimBanner
+        deviceID={device.id}
+        deviceLabel={device.id.slice(0, 8) + "…"}
+        myClaim={myClaimForDevice ?? null}
+        canClaim={canClaim}
+      />
 
       <Card>
         <CardHeader>
@@ -197,4 +221,116 @@ function formatValue(v: unknown): string {
   if (typeof v === "string") return v;
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   return JSON.stringify(v);
+}
+
+// ClaimBanner shows the end-user the state of their claim on this
+// specific device. Pending → "awaiting approval" + Cancel button;
+// rejected/auto_rejected → the resolution note (if any) with a
+// re-claim button; otherwise (no claim, or accepted/cancelled) a
+// plain "Claim" button when the device is unassigned.
+function ClaimBanner({
+  deviceID,
+  deviceLabel,
+  myClaim,
+  canClaim,
+}: {
+  deviceID: string;
+  deviceLabel: string;
+  myClaim: DeviceClaim | null;
+  canClaim: boolean;
+}) {
+  const create = useCreateClaim();
+  const cancel = useCancelMyClaim();
+  const [error, setError] = useState<string | null>(null);
+
+  async function onClaim() {
+    setError(null);
+    try {
+      await create.mutateAsync({ deviceID, body: {} });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not claim.");
+        return;
+      }
+      setError("Could not claim. Network error?");
+    }
+  }
+  async function onCancel() {
+    if (!confirm("Cancel your claim on this device?")) return;
+    setError(null);
+    try {
+      await cancel.mutateAsync(deviceID);
+    } catch (err) {
+      setError((err as Error).message ?? "Could not cancel.");
+    }
+  }
+
+  if (myClaim?.status === "pending") {
+    return (
+      <Card>
+        <CardBody>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div>
+              <Pill tone="warning">claim pending</Pill>
+              <span className="ml-2 text-slate-600 dark:text-slate-400">
+                Submitted {formatTimestamp(myClaim.created_at)}. Your organization admin will accept or reject.
+              </span>
+            </div>
+            <Button size="sm" variant="ghost" onClick={() => void onCancel()} disabled={cancel.isPending}>
+              Cancel claim
+            </Button>
+          </div>
+          {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
+        </CardBody>
+      </Card>
+    );
+  }
+
+  if (myClaim && (myClaim.status === "rejected" || myClaim.status === "auto_rejected")) {
+    return (
+      <Card>
+        <CardBody>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div>
+              <Pill tone="danger">{myClaim.status === "auto_rejected" ? "auto-rejected" : "rejected"}</Pill>
+              <span className="ml-2 text-slate-600 dark:text-slate-400">
+                {myClaim.resolution_note
+                  ? `Reason: ${myClaim.resolution_note}`
+                  : "Your previous claim was not accepted."}
+              </span>
+            </div>
+            {canClaim ? (
+              <Button size="sm" variant="primary" onClick={() => void onClaim()} disabled={create.isPending}>
+                {create.isPending ? "Claiming…" : "Claim again"}
+              </Button>
+            ) : null}
+          </div>
+          {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
+        </CardBody>
+      </Card>
+    );
+  }
+
+  if (canClaim) {
+    return (
+      <Card>
+        <CardBody>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <div>
+              <Pill tone="neutral">unassigned</Pill>
+              <span className="ml-2 text-slate-600 dark:text-slate-400">
+                Device {deviceLabel} has no owner yet. Claim it to ask your admin to assign it to you.
+              </span>
+            </div>
+            <Button size="sm" variant="primary" onClick={() => void onClaim()} disabled={create.isPending}>
+              {create.isPending ? "Claiming…" : "Claim"}
+            </Button>
+          </div>
+          {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
+        </CardBody>
+      </Card>
+    );
+  }
+
+  return null;
 }

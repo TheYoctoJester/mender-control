@@ -12,7 +12,7 @@ import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import type { UserRole } from "../lib/api/types";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizeUserRole, humanizeUserStatus } from "../lib/format";
 
 const createSchema = z.object({
   email: z.string().email("Enter a valid email"),
@@ -131,13 +131,13 @@ export function UsersPage() {
                         </Td>
                         <Td>{u.display_name}</Td>
                         <Td>
-                          <Pill tone={u.role === "platform_admin" ? "neutral" : "neutral"}>
-                            {u.role}
+                          <Pill tone={u.role === "platform_admin" ? "warning" : "neutral"}>
+                            {humanizeUserRole(u.role)}
                           </Pill>
                         </Td>
                         <Td>
                           <Pill tone={u.status === "active" ? "success" : "warning"}>
-                            {u.status}
+                            {humanizeUserStatus(u.status)}
                           </Pill>
                         </Td>
                         <Td>

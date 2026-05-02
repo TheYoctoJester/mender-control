@@ -17,7 +17,7 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
 import { ApiError } from "../lib/api/client";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizeUserRole, humanizeUserStatus } from "../lib/format";
 import type { UserRole } from "../lib/api/types";
 
 // UserDetailPage hosts the four admin user-edit operations:
@@ -83,8 +83,12 @@ export function UserDetailPage() {
         </CardHeader>
         <CardBody>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Pill tone="neutral">{u.role}</Pill>
-            <Pill tone={u.status === "active" ? "success" : "warning"}>{u.status}</Pill>
+            <Pill tone={u.role === "platform_admin" ? "warning" : "neutral"}>
+              {humanizeUserRole(u.role)}
+            </Pill>
+            <Pill tone={u.status === "active" ? "success" : "warning"}>
+              {humanizeUserStatus(u.status)}
+            </Pill>
             {isSelf ? <Pill tone="neutral">you</Pill> : null}
             {typeof u.device_count === "number" ? (
               <span className="text-slate-500 dark:text-slate-400">
@@ -455,7 +459,9 @@ function StatusCard({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm">
             Currently{" "}
-            <Pill tone={status === "active" ? "success" : "warning"}>{status}</Pill>
+            <Pill tone={status === "active" ? "success" : "warning"}>
+              {humanizeUserStatus(status)}
+            </Pill>
           </div>
           <Button
             variant={isDisabling ? "danger" : "primary"}

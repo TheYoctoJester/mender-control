@@ -54,7 +54,51 @@ export function humanizeAutoRejectReason(reason: string): string {
       return "You were removed from the organization the device belongs to.";
     case "sibling_accepted":
       return "Another user's claim on this device was accepted first.";
+    case "claimant_disabled":
+      return "Your account was disabled, so the claim was withdrawn.";
     default:
       return reason;
+  }
+}
+
+// humanizeUserRole maps the UserRole enum into a label safe for
+// table cells, pills, and sentences. The raw enum values
+// ("platform_admin", "regular") are internal vocabulary; users
+// should read "Platform admin" / "Regular".
+export function humanizeUserRole(role: string): string {
+  switch (role) {
+    case "platform_admin":
+      return "Platform admin";
+    case "regular":
+      return "Regular";
+    default:
+      return role;
+  }
+}
+
+// humanizeUserStatus maps the UserStatus enum to capitalised words.
+// Mirrors humanizeUserRole; both exist so labels can be touched up
+// in one place if the underlying enum ever expands.
+export function humanizeUserStatus(status: string): string {
+  switch (status) {
+    case "active":
+      return "Active";
+    case "disabled":
+      return "Disabled";
+    default:
+      return status;
+  }
+}
+
+// humanizeOrgMemberRole maps the per-organization role enum
+// (admin/member) into capitalised labels.
+export function humanizeOrgMemberRole(role: string): string {
+  switch (role) {
+    case "admin":
+      return "Admin";
+    case "member":
+      return "Member";
+    default:
+      return role;
   }
 }

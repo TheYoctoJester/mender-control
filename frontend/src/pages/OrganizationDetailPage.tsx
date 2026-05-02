@@ -16,7 +16,7 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizeUserRole } from "../lib/format";
 
 // OrganizationDetailPage shows one org's metadata + members, with
 // add/remove/role-change controls. The ≥1-admin invariant is
@@ -260,7 +260,7 @@ function MembersCard({ orgID }: { orgID: string }) {
                     <Td>
                       <div className="flex items-center justify-end gap-2">
                         <Pill tone={m.global_role === "platform_admin" ? "warning" : "neutral"}>
-                          {m.global_role}
+                          {humanizeUserRole(m.global_role)}
                         </Pill>
                         <Button
                           size="sm"

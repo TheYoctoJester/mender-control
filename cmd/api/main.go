@@ -88,6 +88,7 @@ func run(configFile string) error {
 	channelRepo := postgres.NewChannelRepository(pool)
 	organizationRepo := postgres.NewOrganizationRepository(pool)
 	claimRepo := postgres.NewClaimRepository(pool)
+	claimAcceptTx := postgres.NewClaimAcceptTxRunner(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
 	releaseRepo := postgres.NewReleaseRepository(pool)
 	overviewRepo := postgres.NewOverviewRepository(pool)
@@ -124,6 +125,7 @@ func run(configFile string) error {
 		Channels:       channelRepo,
 		Organizations:  organizationRepo,
 		Claims:         claimRepo,
+		ClaimAcceptTx:  claimAcceptTx,
 		Deployments:    deploymentRepo,
 		Releases:       releaseRepo,
 		Overview:       overviewRepo,

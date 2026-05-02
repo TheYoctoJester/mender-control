@@ -16,15 +16,33 @@ import (
 )
 
 // OwnershipRepository implements ownership.Repository.
+//
+// db holds the connection used by sqlc queries (a pool or a tx).
+// pool is non-nil only on the pool-bound constructor; the
+// tx-bound clone (NewOwnershipRepositoryOn) leaves it nil because
+// it can't begin a new tx from inside one. Reassign uses pool;
+// Assign/Unassign/Get use db, so the tx-bound clone works for the
+// slice-12 accept flow which only calls Assign on its tx-bound
+// repo.
 type OwnershipRepository struct {
+	db   gen.DBTX
 	pool *pgxpool.Pool
 }
 
 func NewOwnershipRepository(pool *pgxpool.Pool) *OwnershipRepository {
-	return &OwnershipRepository{pool: pool}
+	return &OwnershipRepository{db: pool, pool: pool}
 }
 
-func (r *OwnershipRepository) q() *gen.Queries { return gen.New(r.pool) }
+// NewOwnershipRepositoryOn is the tx-bound constructor used by
+// service-layer multi-repo transactions (slice 12 acceptClaim).
+// Methods that begin their own transaction (Reassign) panic if
+// called on a tx-bound clone — the slice-12 accept path doesn't
+// use them.
+func NewOwnershipRepositoryOn(tx pgx.Tx) *OwnershipRepository {
+	return &OwnershipRepository{db: tx, pool: nil}
+}
+
+func (r *OwnershipRepository) q() *gen.Queries { return gen.New(r.db) }
 
 func (r *OwnershipRepository) GetActive(ctx context.Context, deviceID uuid.UUID) (ownership.Ownership, error) {
 	row, err := r.q().GetActiveOwnership(ctx, deviceID)

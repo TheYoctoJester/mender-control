@@ -11,6 +11,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -242,6 +243,195 @@ func (s *Server) handleListDeviceClaims(w http.ResponseWriter, r *http.Request) 
 		resp.Items = append(resp.Items, claimResponse(d.Claim, d))
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// POST /api/v1/claims/{id}/accept
+//
+// An org admin (or platform admin) accepts a pending claim. The
+// transaction does three things atomically: flips the claim to
+// "accepted", writes the ownership row, and auto-rejects every
+// other pending claim on the device with reason
+// "sibling_accepted".
+//
+// The handler also enforces the no-self-accept rule: the accepter
+// cannot be the claimant. Admins who want a device for themselves
+// use POST /api/v1/ownerships directly.
+func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	claimID, ok := parseClaimID(w, r)
+	if !ok {
+		return
+	}
+	var req dto.ResolveClaimRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+
+	// Pre-fetch for the route-gate equivalent + self-accept check.
+	c, err := s.claims.Get(r.Context(), claimID)
+	if err != nil {
+		if errors.Is(err, claim.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "claim not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if c.Status != claim.StatusPending {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"claim is no longer pending")
+		return
+	}
+	if c.ClaimantID == actor.ID {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"you cannot accept your own claim; assign yourself directly via POST /ownerships")
+		return
+	}
+	// Authorize: platform admin OR admin of the claim's org.
+	if actor.Role != user.RolePlatformAdmin {
+		m, err := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
+		if err != nil || m.Role != organization.RoleAdmin {
+			s.write403(w, r)
+			return
+		}
+	}
+
+	// Re-validate at accept time: device must still be unassigned
+	// (admin might have assigned via the other flow), claimant
+	// must still be a member of the org.
+	if _, err := s.ownerships.GetActive(r.Context(), c.DeviceID); err == nil {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"device already has an active owner; refresh and try again")
+		return
+	} else if !errors.Is(err, ownership.ErrNotFound) {
+		WriteError(w, r, err)
+		return
+	}
+	if _, err := s.organizations.MembershipFor(r.Context(), c.ClaimantID, c.OrganizationID); err != nil {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"claimant is no longer a member of the organization")
+		return
+	}
+
+	// One transaction across both repos.
+	var accepted claim.Claim
+	var newOwn ownership.Ownership
+	var siblings []claim.Claim
+	txErr := s.claimAcceptTx.InAcceptTx(r.Context(), func(claims claim.Repository, ownerships ownership.Repository) error {
+		var err error
+		accepted, err = claims.Resolve(r.Context(), claimID, claim.StatusAccepted, &actor.ID, req.Note)
+		if err != nil {
+			return err
+		}
+		newOwn, err = ownerships.Assign(r.Context(), c.DeviceID, c.ClaimantID, actor.ID, "")
+		if err != nil {
+			return err
+		}
+		siblings, err = claims.AutoRejectAllForDevice(r.Context(), c.DeviceID, &actor.ID, claim.ReasonSiblingAccepted)
+		return err
+	})
+	if txErr != nil {
+		WriteError(w, r, txErr)
+		return
+	}
+
+	s.recordClaim(r, audit.ActionClaimAccept, accepted, map[string]any{
+		"claim_id":     accepted.ID.String(),
+		"claimant_id":  accepted.ClaimantID.String(),
+		"ownership_id": newOwn.ID.String(),
+	})
+	for _, sib := range siblings {
+		s.recordClaim(r, audit.ActionClaimAutoReject, sib, map[string]any{
+			"claim_id":    sib.ID.String(),
+			"claimant_id": sib.ClaimantID.String(),
+			"reason":      string(claim.ReasonSiblingAccepted),
+		})
+	}
+
+	resp := dto.AcceptClaimResponse{
+		Claim:     claimResponse(accepted, detailFromClaim(accepted)),
+		Ownership: ownershipResponse(newOwn),
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// POST /api/v1/claims/{id}/reject
+func (s *Server) handleRejectClaim(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	claimID, ok := parseClaimID(w, r)
+	if !ok {
+		return
+	}
+	var req dto.ResolveClaimRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	c, err := s.claims.Get(r.Context(), claimID)
+	if err != nil {
+		if errors.Is(err, claim.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "claim not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	if c.Status != claim.StatusPending {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"claim is no longer pending")
+		return
+	}
+	if c.ClaimantID == actor.ID {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"you cannot reject your own claim; cancel it instead via DELETE /devices/{id}/claim")
+		return
+	}
+	if actor.Role != user.RolePlatformAdmin {
+		m, err := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
+		if err != nil || m.Role != organization.RoleAdmin {
+			s.write403(w, r)
+			return
+		}
+	}
+	rejected, err := s.claims.Resolve(r.Context(), claimID, claim.StatusRejected, &actor.ID, req.Note)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	s.recordClaim(r, audit.ActionClaimReject, rejected, map[string]any{
+		"claim_id":    rejected.ID.String(),
+		"claimant_id": rejected.ClaimantID.String(),
+		"reason":      req.Note,
+	})
+	writeJSON(w, http.StatusOK, claimResponse(rejected, detailFromClaim(rejected)))
+}
+
+// parseClaimID extracts the {id} chi parameter as a UUID.
+func parseClaimID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "id: must be a UUID")
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 // recordClaim emits a claim.* audit event. Subject is the device,

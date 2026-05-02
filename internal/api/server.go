@@ -61,6 +61,7 @@ type Server struct {
 	channels       channel.Repository
 	organizations  organization.Repository
 	claims         claim.Repository
+	claimAcceptTx  ClaimAcceptTxRunner
 	deployments    deployment.Repository
 	releases       release.Repository
 	overview       overview.Repository
@@ -87,6 +88,7 @@ type ServerDeps struct {
 	Channels       channel.Repository
 	Organizations  organization.Repository
 	Claims         claim.Repository
+	ClaimAcceptTx  ClaimAcceptTxRunner
 	Deployments    deployment.Repository
 	Releases       release.Repository
 	Overview       overview.Repository
@@ -97,6 +99,12 @@ type ServerDeps struct {
 func NewServer(d ServerDeps) *Server {
 	if d.MenderProber == nil {
 		d.MenderProber = LiveProber{}
+	}
+	// Default the accept-tx runner to the no-tx fake-friendly
+	// runner when wired with in-memory repos. Production deps
+	// (cmd/api) supply the Postgres-backed one.
+	if d.ClaimAcceptTx == nil && d.Claims != nil && d.Ownerships != nil {
+		d.ClaimAcceptTx = NewDirectClaimAcceptTxRunner(d.Claims, d.Ownerships)
 	}
 	return &Server{
 		cfg:            d.Config,
@@ -114,6 +122,7 @@ func NewServer(d ServerDeps) *Server {
 		channels:       d.Channels,
 		organizations:  d.Organizations,
 		claims:         d.Claims,
+		claimAcceptTx:  d.ClaimAcceptTx,
 		deployments:    d.Deployments,
 		releases:       d.Releases,
 		overview:       d.Overview,
@@ -210,6 +219,8 @@ func (s *Server) Routes() http.Handler {
 		deviceClaimsAdmin := middleware.OrgAdminOnly(
 			middleware.MembershipFromRepo(s.organizations), s.claimOrgIDFromURL, s.write403)
 		g.With(deviceClaimsAdmin).Get("/api/v1/devices/{id}/claims", s.handleListDeviceClaims)
+		g.Post("/api/v1/claims/{id}/accept", s.handleAcceptClaim)
+		g.Post("/api/v1/claims/{id}/reject", s.handleRejectClaim)
 
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)

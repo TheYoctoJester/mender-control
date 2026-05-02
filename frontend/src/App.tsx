@@ -23,10 +23,9 @@ import { MyListingsPage } from "./pages/MyListingsPage";
 import { MyDeploymentsPage } from "./pages/MyDeploymentsPage";
 import { MyAuditPage } from "./pages/MyAuditPage";
 import { useAuth } from "./lib/auth/hooks";
-import { roleHome } from "./lib/auth/routes";
+import { isAdminLike, roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
 import { useBrandTheme } from "./lib/ui/useBrandTheme";
-import type { UserRole } from "./lib/api/types";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, status } = useAuth();
@@ -39,30 +38,37 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-// RequireRole guards a route subtree against users whose role does
-// not match. End users sent to /devices land at /me/devices instead
-// of staring at a 403-decorated admin page.
-function RequireRole({
-  allow,
-  children,
-}: {
-  allow: UserRole[];
-  children: React.ReactNode;
-}) {
-  const { user } = useAuth();
+// RequireAdminLike gates the admin shell on platform admin OR
+// org-admin status. Plain regular users with no admin orgs are
+// bounced to their /me/devices home rather than staring at a 403-
+// decorated admin page.
+function RequireAdminLike({ children }: { children: React.ReactNode }) {
+  const { user, adminOrganizationIDs } = useAuth();
   if (!user) {
-    // RequireAuth runs above us; this is defensive.
     return <Navigate to="/login" replace />;
   }
-  if (!allow.includes(user.role)) {
-    return <Navigate to={roleHome(user.role)} replace />;
+  const access = { role: user.role, adminOrganizationIDs };
+  if (!isAdminLike(access)) {
+    return <Navigate to={roleHome(access)} replace />;
+  }
+  return <>{children}</>;
+}
+
+// RequireAuthAny gates the end-user shell on any authenticated
+// user. Admin-like callers can also visit /me/* (the "View as end
+// user" affordance); only the unauthenticated case is bounced.
+function RequireAuthAny({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) {
+    return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
 }
 
 function RoleHomeRedirect() {
-  const { user } = useAuth();
-  return <Navigate to={roleHome(user?.role)} replace />;
+  const { user, adminOrganizationIDs } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  return <Navigate to={roleHome({ role: user.role, adminOrganizationIDs })} replace />;
 }
 
 export function App() {
@@ -77,9 +83,9 @@ export function App() {
         path="/"
         element={
           <RequireAuth>
-            <RequireRole allow={["platform_admin"]}>
+            <RequireAdminLike>
               <AppShell />
-            </RequireRole>
+            </RequireAdminLike>
           </RequireAuth>
         }
       >
@@ -101,15 +107,15 @@ export function App() {
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="admin" />} />
       </Route>
 
-      {/* End-user shell. Admins are also allowed in (the "View as
-          end user" affordance) — RequireRole permits both roles. */}
+      {/* End-user shell. Admins (platform or org) are also allowed
+          in via the "View as end user" affordance. */}
       <Route
         path="/me"
         element={
           <RequireAuth>
-            <RequireRole allow={["regular", "platform_admin"]}>
+            <RequireAuthAny>
               <EndUserShell />
-            </RequireRole>
+            </RequireAuthAny>
           </RequireAuth>
         }
       >

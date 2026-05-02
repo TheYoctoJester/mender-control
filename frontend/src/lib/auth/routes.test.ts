@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAccessible, roleHome } from "./routes";
+import { isAccessible, isAdminLike, isOrgAdmin, roleHome } from "./routes";
 
 describe("roleHome", () => {
   it("returns /me/devices for regular users", () => {
@@ -70,5 +70,55 @@ describe("isAccessible", () => {
   it("rejects every path for null/undefined role", () => {
     expect(isAccessible("/devices", null)).toBe(false);
     expect(isAccessible("/me/devices", undefined)).toBe(false);
+  });
+
+  it("regular org-admin can visit /devices and /organizations only", () => {
+    const access = { role: "regular" as const, adminOrganizationIDs: ["org-1"] };
+    expect(isAccessible("/devices", access)).toBe(true);
+    expect(isAccessible("/devices/abc", access)).toBe(true);
+    expect(isAccessible("/organizations", access)).toBe(true);
+    expect(isAccessible("/organizations/org-1", access)).toBe(true);
+    expect(isAccessible("/me/devices", access)).toBe(true); // any-authenticated paths
+    // Platform-only paths still reject.
+    expect(isAccessible("/users", access)).toBe(false);
+    expect(isAccessible("/audit", access)).toBe(false);
+    expect(isAccessible("/system", access)).toBe(false);
+    expect(isAccessible("/listings", access)).toBe(false);
+  });
+
+  it("regular without admin orgs is treated as plain end user", () => {
+    const access = { role: "regular" as const, adminOrganizationIDs: [] };
+    expect(isAccessible("/devices", access)).toBe(false);
+    expect(isAccessible("/me/devices", access)).toBe(true);
+  });
+});
+
+describe("isOrgAdmin / isAdminLike", () => {
+  it("regular with admin orgs is org-admin and admin-like", () => {
+    const access = { role: "regular" as const, adminOrganizationIDs: ["a"] };
+    expect(isOrgAdmin(access)).toBe(true);
+    expect(isAdminLike(access)).toBe(true);
+  });
+  it("regular without admin orgs is neither", () => {
+    const access = { role: "regular" as const, adminOrganizationIDs: [] };
+    expect(isOrgAdmin(access)).toBe(false);
+    expect(isAdminLike(access)).toBe(false);
+  });
+  it("platform_admin is admin-like but not org-admin (semantically)", () => {
+    const access = { role: "platform_admin" as const, adminOrganizationIDs: [] };
+    expect(isOrgAdmin(access)).toBe(false);
+    expect(isAdminLike(access)).toBe(true);
+  });
+});
+
+describe("roleHome with AccessRole", () => {
+  it("platform_admin → /overview", () => {
+    expect(roleHome({ role: "platform_admin", adminOrganizationIDs: [] })).toBe("/overview");
+  });
+  it("regular org-admin → /devices", () => {
+    expect(roleHome({ role: "regular", adminOrganizationIDs: ["a"] })).toBe("/devices");
+  });
+  it("regular without admin orgs → /me/devices", () => {
+    expect(roleHome({ role: "regular", adminOrganizationIDs: [] })).toBe("/me/devices");
   });
 });

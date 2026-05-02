@@ -24,13 +24,15 @@ import { ApiError } from "../lib/api/client";
 type NavItem = { to: string; label: string; end?: boolean };
 type NavSection = { label: string; items: NavItem[] };
 
-const sections: NavSection[] = [
+// Platform-admin nav: full system view.
+const platformAdminSections: NavSection[] = [
   {
     label: "Fleet",
     items: [
       { to: "/overview", label: "Overview" },
       { to: "/devices", label: "Devices" },
       { to: "/users", label: "Users" },
+      { to: "/organizations", label: "Organizations" },
       { to: "/audit", label: "Audit log" },
     ],
   },
@@ -52,10 +54,29 @@ const sections: NavSection[] = [
   },
 ];
 
+// Org-admin nav: scoped to fleet management for the orgs they
+// admin. The platform-only entries (Users, Audit, Releases, System)
+// are intentionally absent.
+const orgAdminSections: NavSection[] = [
+  {
+    label: "Fleet",
+    items: [{ to: "/devices", label: "Devices" }],
+  },
+];
+
+function pickSections(role: string | undefined, isOrgAdmin: boolean): NavSection[] {
+  if (role === "platform_admin") return platformAdminSections;
+  if (isOrgAdmin) return orgAdminSections;
+  return platformAdminSections; // defensive fallback; the route gate keeps this unreachable
+}
+
 export function AppShell() {
-  const { user, logout, impersonate } = useAuth();
+  const { user, adminOrganizationIDs, logout, impersonate } = useAuth();
   const navigate = useNavigate();
   const [impersonateOpen, setImpersonateOpen] = useState(false);
+
+  const orgAdminOnly = user?.role === "regular" && (adminOrganizationIDs?.length ?? 0) > 0;
+  const sections = pickSections(user?.role, orgAdminOnly);
 
   async function onLogout() {
     await logout();

@@ -1,9 +1,9 @@
 import type { UserRole } from "../api/types";
 
-// Path prefixes the customer admin owns. Anything matching one of
-// these is forbidden to end users; the route gate redirects them
-// home rather than letting the API 403 decorate a half-rendered
-// admin page.
+// Path prefixes that live in the admin shell. Anything matching
+// one of these is forbidden to plain regular users (no admin
+// orgs); the route gate redirects them home rather than letting
+// the API 403 decorate a half-rendered admin page.
 //
 // /me/* is the end-user namespace. Admins are allowed to visit it
 // (the "View as end user" affordance), but the data they see is
@@ -18,15 +18,49 @@ const ADMIN_PREFIXES = [
   "/channels",
   "/listings",
   "/deployments",
+  "/organizations",
 ];
 
 const END_USER_PREFIXES = ["/me"];
 
+// Subset of admin paths that an org admin (regular user with
+// admin_organization_ids) can use. The rest stay platform-only —
+// the page renders the API's 403 if the org admin types the URL,
+// but the sidebar won't link them there.
+const ORG_ADMIN_PREFIXES = [
+  "/devices",
+  "/organizations",
+];
+
+// AccessRole bundles the global role with the slice-11 org-admin
+// status so callers can ask "should this user see the admin shell".
+// It mirrors the AuthContext fields without coupling to that file.
+export type AccessRole = {
+  role: UserRole | undefined | null;
+  adminOrganizationIDs?: readonly string[];
+};
+
+export function isOrgAdmin(role: AccessRole): boolean {
+  return role.role === "regular" && (role.adminOrganizationIDs?.length ?? 0) > 0;
+}
+
+export function isAdminLike(role: AccessRole): boolean {
+  return role.role === "platform_admin" || isOrgAdmin(role);
+}
+
 // roleHome is the canonical landing path for a role. The login
 // flow uses it as the post-login fallback when location.state.from
 // either isn't set or isn't accessible to the user's role.
-export function roleHome(role: UserRole | undefined | null): string {
-  if (role === "regular") return "/me/devices";
+//
+// Org admins land on /devices (their fleet view); platform admins
+// land on /overview; plain regular users land on /me/devices.
+export function roleHome(roleOrAccess: UserRole | AccessRole | undefined | null): string {
+  if (roleOrAccess && typeof roleOrAccess === "object" && "role" in roleOrAccess) {
+    if (roleOrAccess.role === "platform_admin") return "/overview";
+    if (isOrgAdmin(roleOrAccess)) return "/devices";
+    return "/me/devices";
+  }
+  if (roleOrAccess === "regular") return "/me/devices";
   return "/overview";
 }
 
@@ -34,19 +68,32 @@ export function roleHome(role: UserRole | undefined | null): string {
 // destination for the given role. The match is prefix-based so
 // nested routes (e.g. /devices/abc) inherit the parent's gating.
 //
+// Accepts either a UserRole (back-compat with the slice-5.5 call
+// sites) or the slice-11 AccessRole shape that includes
+// admin_organization_ids.
+//
 // "" / null / undefined / non-string inputs return false; callers
 // fall back to roleHome(role).
-export function isAccessible(path: unknown, role: UserRole | undefined | null): boolean {
+export function isAccessible(
+  path: unknown,
+  roleOrAccess: UserRole | AccessRole | undefined | null,
+): boolean {
   if (typeof path !== "string" || path === "" || !path.startsWith("/")) {
     return false;
   }
-  if (role === "platform_admin") {
+  const access: AccessRole =
+    roleOrAccess && typeof roleOrAccess === "object" && "role" in roleOrAccess
+      ? roleOrAccess
+      : { role: (roleOrAccess as UserRole | undefined | null) ?? null };
+  if (access.role === "platform_admin") {
     if (matchesAny(path, ADMIN_PREFIXES)) return true;
     if (matchesAny(path, END_USER_PREFIXES)) return true; // admins may visit /me/*
     return false;
   }
-  if (role === "regular") {
-    return matchesAny(path, END_USER_PREFIXES);
+  if (access.role === "regular") {
+    if (matchesAny(path, END_USER_PREFIXES)) return true;
+    if (isOrgAdmin(access) && matchesAny(path, ORG_ADMIN_PREFIXES)) return true;
+    return false;
   }
   return false;
 }

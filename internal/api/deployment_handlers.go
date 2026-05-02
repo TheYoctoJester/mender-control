@@ -163,6 +163,49 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GET /api/v1/me/devices/{id}/deployments (any auth)
+//
+// Returns deployments that have targeted the specified device.
+// End users may only ask about devices they actively own;
+// unowned ids 404 to avoid leaking existence.
+func (s *Server) handleListMyDeviceDeployments(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	deviceID, err := uuid.Parse(idStr)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "id: must be a UUID")
+		return
+	}
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	owned, err := s.ownerships.ActiveDeviceIDsForOwner(r.Context(), actor.ID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	hasIt := false
+	for _, id := range owned {
+		if id == deviceID {
+			hasIt = true
+			break
+		}
+	}
+	if !hasIt {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "device not found")
+		return
+	}
+	rows, err := s.deployments.ListForDevice(r.Context(), deviceID, 100)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.ListDeploymentsResponse{
+		Items: deploymentsToItems(rows),
+	})
+}
+
 // GET /api/v1/me/deployments (any auth)
 func (s *Server) handleListMyDeployments(w http.ResponseWriter, r *http.Request) {
 	actor, ok := userFromContext(r.Context())

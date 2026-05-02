@@ -196,6 +196,34 @@ func (r *DeploymentRepository) listFiltered(ctx context.Context, filter deployme
 	return paginateDeployments(rows, pr.PageSize)
 }
 
+func (r *DeploymentRepository) ListForDevice(ctx context.Context, deviceID uuid.UUID, limit int) ([]deployment.Deployment, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	// target_device_ids is a JSONB array of UUID strings; @>
+	// matches any row containing the supplied element.
+	needle, err := json.Marshal([]string{deviceID.String()})
+	if err != nil {
+		return nil, fmt.Errorf("marshalling device_id: %w", err)
+	}
+	rows, err := r.q().ListDeploymentsTargetingDevice(ctx, gen.ListDeploymentsTargetingDeviceParams{
+		DeviceIDJsonb: needle,
+		PageSize:      int32(limit), //nolint:gosec
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list deployments for device: %w", err)
+	}
+	out := make([]deployment.Deployment, 0, len(rows))
+	for _, row := range rows {
+		d, convErr := deploymentFromRow(row)
+		if convErr != nil {
+			return nil, convErr
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
 func (r *DeploymentRepository) GetMenderDeployment(ctx context.Context, id uuid.UUID) (deployment.MenderDeployment, error) {
 	row, err := r.q().GetMenderDeployment(ctx, id)
 	if err != nil {

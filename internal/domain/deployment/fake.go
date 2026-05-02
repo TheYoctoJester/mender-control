@@ -113,6 +113,30 @@ func (f *Fake) ListForUser(ctx context.Context, userID uuid.UUID, filter ListFil
 	return f.List(ctx, filter)
 }
 
+func (f *Fake) ListForDevice(_ context.Context, deviceID uuid.UUID, limit int) ([]Deployment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Deployment, 0)
+	for _, d := range f.parents {
+		for _, target := range d.TargetDeviceIDs {
+			if target == deviceID {
+				out = append(out, d)
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID.String() > out[j].ID.String()
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (f *Fake) GetMenderDeployment(_ context.Context, id uuid.UUID) (MenderDeployment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

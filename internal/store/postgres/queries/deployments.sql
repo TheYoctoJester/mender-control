@@ -142,3 +142,17 @@ WHERE initiated_by_user_id = sqlc.arg(initiated_by)::UUID
   )
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::INTEGER;
+
+-- name: ListDeploymentsTargetingDevice :many
+-- Used by the per-device detail page to show "what deployments
+-- has this device been part of". target_device_ids is a JSONB
+-- array of stringified UUIDs; @> with a single-element array
+-- benefits from the gin index on target_device_ids if one is
+-- defined later.
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
+       status, chunk_size, statistics, started_at, finished_at,
+       aborted_at, aborted_by, created_at, updated_at
+FROM deployments
+WHERE target_device_ids @> sqlc.arg(device_id_jsonb)::JSONB
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::INTEGER;

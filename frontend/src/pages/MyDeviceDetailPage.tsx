@@ -1,9 +1,12 @@
 import { Link, Navigate, useParams } from "react-router-dom";
-import { useListMyDevices } from "../lib/queries/myDevices";
+import {
+  useListMyDeviceDeployments,
+  useListMyDevices,
+} from "../lib/queries/myDevices";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
-import type { DeviceListItem } from "../lib/api/types";
+import type { DeploymentStatus, DeviceListItem } from "../lib/api/types";
 
 const statusTone = {
   accepted: "success",
@@ -49,8 +52,18 @@ export function MyDeviceDetailPage() {
   return <DeviceDetail device={device} />;
 }
 
+const deploymentStatusTone: Record<DeploymentStatus, "neutral" | "success" | "warning" | "danger"> = {
+  pending: "neutral",
+  in_progress: "warning",
+  finished: "success",
+  failed: "danger",
+  partial_failure: "warning",
+  aborted: "neutral",
+};
+
 function DeviceDetail({ device }: { device: DeviceListItem }) {
   const inventory = Object.entries(device.inventory_attrs ?? {});
+  const deps = useListMyDeviceDeployments(device.id);
 
   return (
     <div className="flex flex-col gap-4">
@@ -82,6 +95,48 @@ function DeviceDetail({ device }: { device: DeviceListItem }) {
             value={formatTimestamp(device.last_inventory_sync)}
             mono
           />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Deployments</CardTitle>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Rollouts that have targeted this device. Newest first.
+          </p>
+        </CardHeader>
+        <CardBody className="p-0">
+          {deps.isLoading ? (
+            <div className="p-6 text-center text-sm text-slate-500">Loading…</div>
+          ) : deps.isError ? (
+            <div className="p-6 text-center text-sm text-red-600">
+              {(deps.error as Error)?.message ?? "Failed to load deployments."}
+            </div>
+          ) : !deps.data?.items.length ? (
+            <div className="p-6 text-center text-sm text-slate-500">
+              No deployments have targeted this device yet.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {deps.data.items.map((d) => (
+                <li key={d.id} className="px-4 py-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <Link
+                      to={`/me/deployments/${d.id}`}
+                      className="text-sm font-medium text-slate-700 hover:underline dark:text-slate-200"
+                    >
+                      {d.name}
+                    </Link>
+                    <Pill tone={deploymentStatusTone[d.status] ?? "neutral"}>{d.status}</Pill>
+                  </div>
+                  <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    started {formatTimestamp(d.started_at ?? d.created_at)} ·{" "}
+                    {d.statistics.success + d.statistics.failed}/{d.statistics.total} done
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </CardBody>
       </Card>
 

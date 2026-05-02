@@ -253,6 +253,61 @@ func (q *Queries) ListDeployments(ctx context.Context, arg ListDeploymentsParams
 	return items, nil
 }
 
+const listDeploymentsTargetingDevice = `-- name: ListDeploymentsTargetingDevice :many
+SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
+       status, chunk_size, statistics, started_at, finished_at,
+       aborted_at, aborted_by, created_at, updated_at
+FROM deployments
+WHERE target_device_ids @> $1::JSONB
+ORDER BY created_at DESC, id DESC
+LIMIT $2::INTEGER
+`
+
+type ListDeploymentsTargetingDeviceParams struct {
+	DeviceIDJsonb []byte
+	PageSize      int32
+}
+
+// Used by the per-device detail page to show "what deployments
+// has this device been part of". target_device_ids is a JSONB
+// array of stringified UUIDs; @> with a single-element array
+// benefits from the gin index on target_device_ids if one is
+// defined later.
+func (q *Queries) ListDeploymentsTargetingDevice(ctx context.Context, arg ListDeploymentsTargetingDeviceParams) ([]Deployment, error) {
+	rows, err := q.db.Query(ctx, listDeploymentsTargetingDevice, arg.DeviceIDJsonb, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Deployment{}
+	for rows.Next() {
+		var i Deployment
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.InitiatedByUserID,
+			&i.ReleaseID,
+			&i.TargetDeviceIds,
+			&i.Status,
+			&i.ChunkSize,
+			&i.Statistics,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.AbortedAt,
+			&i.AbortedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMenderDeploymentsByDeployment = `-- name: ListMenderDeploymentsByDeployment :many
 SELECT id, deployment_id, chunk_index, chunk_total, mender_deployment_id,
        device_ids, status, creation_status, creation_error, creation_attempts,

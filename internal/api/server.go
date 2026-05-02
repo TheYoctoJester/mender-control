@@ -162,6 +162,7 @@ func (s *Server) Routes() http.Handler {
 		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
 		g.Get("/api/v1/me/audit", s.handleListMyAudit)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
+		g.Get("/api/v1/me/devices/{id}/deployments", s.handleListMyDeviceDeployments)
 		g.Get("/api/v1/me/listings", s.handleListMyListings)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)

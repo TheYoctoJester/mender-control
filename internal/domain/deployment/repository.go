@@ -32,6 +32,11 @@ type Repository interface {
 	List(ctx context.Context, filter ListFilter) (pagination.Page[Deployment], error)
 	ListForUser(ctx context.Context, userID uuid.UUID, filter ListFilter) (pagination.Page[Deployment], error)
 
+	// ListForDevice returns deployments whose target_device_ids
+	// contains the supplied device. Used by the per-device detail
+	// page; bounded by limit to keep the JSON @> scan cheap.
+	ListForDevice(ctx context.Context, deviceID uuid.UUID, limit int) ([]Deployment, error)
+
 	GetMenderDeployment(ctx context.Context, id uuid.UUID) (MenderDeployment, error)
 	ListChunks(ctx context.Context, deploymentID uuid.UUID) ([]MenderDeployment, error)
 

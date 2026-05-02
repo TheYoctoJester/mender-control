@@ -77,6 +77,17 @@ export type CreateUserRequest = {
   initial_password: string;
 };
 
+export type UpdateUserRequest = {
+  email?: string;
+  display_name?: string;
+  role?: UserRole;
+  status?: UserStatus;
+};
+
+export type ResetUserPasswordRequest = {
+  new_password: string;
+};
+
 export type AuditActor = {
   id: string;
   email: string;

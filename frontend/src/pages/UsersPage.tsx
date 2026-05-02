@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -120,7 +121,14 @@ export function UsersPage() {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {list.data.items.map((u) => (
                       <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
-                        <Td>{u.email}</Td>
+                        <Td>
+                          <Link
+                            to={`/users/${u.id}`}
+                            className="text-brand hover:underline"
+                          >
+                            {u.email}
+                          </Link>
+                        </Td>
                         <Td>{u.display_name}</Td>
                         <Td>
                           <Pill tone={u.role === "platform_admin" ? "neutral" : "neutral"}>

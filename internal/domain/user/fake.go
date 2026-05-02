@@ -159,6 +159,18 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[User]
 	return pagination.Page[User]{Items: out, Total: &total}, nil
 }
 
+func (f *Fake) CountActivePlatformAdmins(_ context.Context) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, u := range f.users {
+		if u.Role == RolePlatformAdmin && u.Status == StatusActive {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // --- Sessions ---------------------------------------------------------------
 
 func (f *Fake) CreateSession(_ context.Context, s Session) error {

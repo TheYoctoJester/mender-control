@@ -21,6 +21,13 @@ type Repository interface {
 	SetStatus(ctx context.Context, id uuid.UUID, status Status) error
 	TouchLastLogin(ctx context.Context, id uuid.UUID, when time.Time) error
 	List(ctx context.Context, filter ListFilter) (pagination.Page[User], error)
+
+	// CountActivePlatformAdmins returns the number of users with role
+	// 'platform_admin' AND status 'active'. Used by handleUpdateUser
+	// to enforce the ≥1-active-platform-admin invariant before
+	// letting an admin demote or disable themselves into a system
+	// with zero remaining admins.
+	CountActivePlatformAdmins(ctx context.Context) (int, error)
 }
 
 // ListFilter narrows the result set returned by Repository.List.

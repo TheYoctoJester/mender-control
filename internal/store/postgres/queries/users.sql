@@ -79,3 +79,11 @@ WHERE
         OR email ILIKE '%' || sqlc.narg(search)::TEXT || '%'
         OR display_name ILIKE '%' || sqlc.narg(search)::TEXT || '%'
     );
+
+-- name: CountActivePlatformAdmins :one
+-- Backs the "≥1 platform admin" invariant on user-edit. The handler
+-- consults this before letting an admin demote or disable themselves
+-- (or anyone else who happens to be the last active platform_admin).
+SELECT COUNT(*)::BIGINT
+FROM users
+WHERE role = 'platform_admin' AND status = 'active';

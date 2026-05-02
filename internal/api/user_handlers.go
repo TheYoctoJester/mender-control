@@ -241,6 +241,36 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// ≥1-active-platform-admin invariant. The system would deadlock
+	// if zero platform admins remain (no one to re-promote / re-
+	// enable anyone), so refuse changes that would take an admin
+	// away from a system that only has them. Two transitions fall
+	// under the guard:
+	//   - demoting a platform_admin to regular
+	//   - disabling an active platform_admin
+	// We check by counting the *current* active admin set and
+	// asking whether `current` is in it. There is a TOCTOU race with
+	// a parallel admin-edit, but the exposure is bounded — the worst
+	// case is "two admins demote each other simultaneously and we
+	// end up with zero." A future slice can wrap the read+update in
+	// a serializable tx; today we accept the race.
+	demoting := updated.Role == user.RoleRegular &&
+		current.Role == user.RolePlatformAdmin
+	disabling := statusChanged && newStatus == user.StatusDisabled &&
+		current.Role == user.RolePlatformAdmin && current.Status == user.StatusActive
+	if demoting || disabling {
+		n, err := s.users.CountActivePlatformAdmins(r.Context())
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if n <= 1 {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"cannot remove the last active platform admin from the system")
+			return
+		}
+	}
+
 	if err := s.users.Update(r.Context(), updated); err != nil {
 		if errors.Is(err, user.ErrAlreadyExists) {
 			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,

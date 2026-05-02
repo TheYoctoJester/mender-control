@@ -153,6 +153,14 @@ func (r *UserRepository) List(ctx context.Context, filter user.ListFilter) (pagi
 	return page, nil
 }
 
+func (r *UserRepository) CountActivePlatformAdmins(ctx context.Context) (int, error) {
+	n, err := r.q().CountActivePlatformAdmins(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("counting active platform admins: %w", err)
+	}
+	return int(n), nil
+}
+
 // --- mapping helpers --------------------------------------------------------
 
 func rowToUser(g gen.User) user.User {

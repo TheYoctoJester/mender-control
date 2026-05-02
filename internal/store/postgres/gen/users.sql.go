@@ -12,6 +12,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActivePlatformAdmins = `-- name: CountActivePlatformAdmins :one
+SELECT COUNT(*)::BIGINT
+FROM users
+WHERE role = 'platform_admin' AND status = 'active'
+`
+
+// Backs the "≥1 platform admin" invariant on user-edit. The handler
+// consults this before letting an admin demote or disable themselves
+// (or anyone else who happens to be the last active platform_admin).
+func (q *Queries) CountActivePlatformAdmins(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePlatformAdmins)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countUsers = `-- name: CountUsers :one
 SELECT COUNT(*)::BIGINT
 FROM users

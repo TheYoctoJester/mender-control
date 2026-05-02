@@ -251,6 +251,95 @@ func TestResetUserPassword_RejectsShortPassword(t *testing.T) {
 	}
 }
 
+func TestUpdateUser_LastAdminCannotDemoteSelf(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	// Sole platform admin in the system.
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.UpdateUserRequest{Role: patchString(string(user.RoleRegular))})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+admin.ID.String(), sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	// And the role on disk did not change.
+	got, _ := repo.Get(t.Context(), admin.ID)
+	if got.Role != user.RolePlatformAdmin {
+		t.Errorf("role = %q, want platform_admin (rejected save should not have written)", got.Role)
+	}
+}
+
+func TestUpdateUser_LastAdminCannotDisableSelf(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.UpdateUserRequest{Status: patchString("disabled")})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+admin.ID.String(), sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+}
+
+func TestUpdateUser_DemoteWithSecondAdminAllowed(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	other := seedUser(t, repo, "second-admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	// Demote `other` (the non-actor admin) → fine, two active admins
+	// before the call so one remains afterwards.
+	body, _ := json.Marshal(dto.UpdateUserRequest{Role: patchString(string(user.RoleRegular))})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+other.ID.String(), sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestUpdateUser_DemoteAlreadyRegularStaysOK(t *testing.T) {
+	// Edge case: admin sends role=regular for someone who is already
+	// regular. This is a no-op for the role, so the last-admin guard
+	// must NOT trip even if there are zero platform admins.
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	target := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.UpdateUserRequest{
+		Role:        patchString(string(user.RoleRegular)),
+		DisplayName: patchString("Alice 2"),
+	})
+	req := authedRequest(t, http.MethodPatch,
+		httpSrv.URL+"/api/v1/users/"+target.ID.String(), sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp.StatusCode)
+	}
+}
+
 func TestUpdateUser_RegularUserForbidden(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)

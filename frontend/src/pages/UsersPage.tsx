@@ -16,7 +16,7 @@ import { formatTimestamp } from "../lib/format";
 const createSchema = z.object({
   email: z.string().email("Enter a valid email"),
   display_name: z.string().min(1, "Display name is required"),
-  role: z.enum(["customer_admin", "end_user"]),
+  role: z.enum(["platform_admin", "regular"]),
   initial_password: z.string().min(12, "At least 12 characters"),
 });
 
@@ -38,7 +38,7 @@ export function UsersPage() {
 
   const form = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
-    defaultValues: { email: "", display_name: "", role: "end_user", initial_password: "" },
+    defaultValues: { email: "", display_name: "", role: "regular", initial_password: "" },
   });
 
   async function onCreate(values: CreateValues) {
@@ -47,7 +47,7 @@ export function UsersPage() {
     try {
       const u = await create.mutateAsync(values);
       setCreatedNotice(`Created ${u.email}.`);
-      form.reset({ email: "", display_name: "", role: "end_user", initial_password: "" });
+      form.reset({ email: "", display_name: "", role: "regular", initial_password: "" });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 409) {
@@ -87,8 +87,8 @@ export function UsersPage() {
                   onChange={(e) => setRole(e.target.value as UserRole | "")}
                 >
                   <option value="">Any</option>
-                  <option value="customer_admin">Customer admin</option>
-                  <option value="end_user">End user</option>
+                  <option value="platform_admin">Platform admin</option>
+                  <option value="regular">Regular</option>
                 </Select>
               </Field>
             </div>
@@ -123,7 +123,7 @@ export function UsersPage() {
                         <Td>{u.email}</Td>
                         <Td>{u.display_name}</Td>
                         <Td>
-                          <Pill tone={u.role === "customer_admin" ? "neutral" : "neutral"}>
+                          <Pill tone={u.role === "platform_admin" ? "neutral" : "neutral"}>
                             {u.role}
                           </Pill>
                         </Td>
@@ -175,8 +175,8 @@ export function UsersPage() {
                 error={form.formState.errors.role?.message}
               >
                 <Select id="cu-role" {...form.register("role")}>
-                  <option value="end_user">End user</option>
-                  <option value="customer_admin">Customer admin</option>
+                  <option value="regular">Regular</option>
+                  <option value="platform_admin">Platform admin</option>
                 </Select>
               </Field>
               <Field

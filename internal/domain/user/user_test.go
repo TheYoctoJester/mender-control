@@ -66,7 +66,7 @@ func TestService_Create_HappyPath(t *testing.T) {
 	u, err := svc.Create(ctx, CreateInput{
 		Email:       "  Alice@Example.com",
 		DisplayName: " Alice ",
-		Role:        RoleEndUser,
+		Role:        RoleRegular,
 		Password:    "hunter2",
 	}, stubHasher{prefix: "h:"})
 	if err != nil {
@@ -93,7 +93,7 @@ func TestService_Create_RejectsDuplicateEmail(t *testing.T) {
 	repo := NewFake()
 	svc := NewService(repo)
 	ctx := context.Background()
-	in := CreateInput{Email: "x@y.co", DisplayName: "X", Role: RoleEndUser, Password: "p"}
+	in := CreateInput{Email: "x@y.co", DisplayName: "X", Role: RoleRegular, Password: "p"}
 
 	if _, err := svc.Create(ctx, in, stubHasher{}); err != nil {
 		t.Fatalf("first create: %v", err)
@@ -110,11 +110,11 @@ func TestService_Create_RejectsBadInput(t *testing.T) {
 	ctx := context.Background()
 
 	cases := map[string]CreateInput{
-		"empty email":    {Email: "", DisplayName: "X", Role: RoleEndUser, Password: "p"},
-		"bad email":      {Email: "not-an-email", DisplayName: "X", Role: RoleEndUser, Password: "p"},
+		"empty email":    {Email: "", DisplayName: "X", Role: RoleRegular, Password: "p"},
+		"bad email":      {Email: "not-an-email", DisplayName: "X", Role: RoleRegular, Password: "p"},
 		"bad role":       {Email: "x@y.co", DisplayName: "X", Role: Role("bogus"), Password: "p"},
-		"empty password": {Email: "x@y.co", DisplayName: "X", Role: RoleEndUser, Password: ""},
-		"long display":   {Email: "x@y.co", DisplayName: strings.Repeat("a", 257), Role: RoleEndUser, Password: "p"},
+		"empty password": {Email: "x@y.co", DisplayName: "X", Role: RoleRegular, Password: ""},
+		"long display":   {Email: "x@y.co", DisplayName: strings.Repeat("a", 257), Role: RoleRegular, Password: "p"},
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -127,7 +127,7 @@ func TestService_Create_RejectsBadInput(t *testing.T) {
 }
 
 func TestRoleAndStatus_Valid(t *testing.T) {
-	if !RoleEndUser.Valid() || !RoleCustomerAdmin.Valid() {
+	if !RoleRegular.Valid() || !RolePlatformAdmin.Valid() {
 		t.Error("declared roles must validate")
 	}
 	if Role("foo").Valid() {

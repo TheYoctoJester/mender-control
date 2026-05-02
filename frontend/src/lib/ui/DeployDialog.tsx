@@ -34,7 +34,7 @@ type Props = {
 export function DeployDialog({ open, onClose, release }: Props) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isAdmin = user?.role === "customer_admin";
+  const isAdmin = user?.role === "platform_admin";
   const create = useCreateDeployment();
 
   const adminDevices = useListDevices({ page_size: 200 });

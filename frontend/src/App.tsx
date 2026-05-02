@@ -75,7 +75,7 @@ export function App() {
         path="/"
         element={
           <RequireAuth>
-            <RequireRole allow={["customer_admin"]}>
+            <RequireRole allow={["platform_admin"]}>
               <AppShell />
             </RequireRole>
           </RequireAuth>
@@ -103,7 +103,7 @@ export function App() {
         path="/me"
         element={
           <RequireAuth>
-            <RequireRole allow={["end_user", "customer_admin"]}>
+            <RequireRole allow={["regular", "platform_admin"]}>
               <EndUserShell />
             </RequireRole>
           </RequireAuth>

@@ -48,7 +48,7 @@ func seedReleaseInCache(t *testing.T, srv *Server, name string) {
 
 func TestCreateListing_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	seedReleaseInCache(t, srv, "widgetos-3.2.1")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
@@ -86,7 +86,7 @@ func TestCreateListing_HappyPath(t *testing.T) {
 
 func TestCreateListing_RejectsUnknownReleaseName(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
 	body, _ := json.Marshal(dto.CreateListingRequest{
@@ -110,7 +110,7 @@ func TestCreateListing_RejectsUnknownReleaseName(t *testing.T) {
 
 func TestCreateChannel_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
 	body, _ := json.Marshal(dto.CreateChannelRequest{
@@ -135,7 +135,7 @@ func TestCreateChannel_HappyPath(t *testing.T) {
 
 func TestChannelListings_AddRemove(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	cat, err := srv.channels.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
@@ -182,8 +182,8 @@ func TestChannelListings_AddRemove(t *testing.T) {
 
 func TestChannelSubscriber_AddRemove(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 
 	cat, err := srv.channels.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
@@ -226,7 +226,7 @@ func TestChannelSubscriber_AddRemove(t *testing.T) {
 // changes display metadata only.
 func TestUpdateListing_PatchAndImmutableReleaseName(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	created, err := srv.channels.CreateListing(t.Context(), channel.Listing{
 		Name: "v1", MenderReleaseName: "rel-x", DeviceTypes: []string{"a"},
@@ -281,8 +281,8 @@ var _ = uuid.UUID{}
 // test guards the fix.
 func TestChannelAuditSubjectTypes(t *testing.T) {
 	httpSrv, repo, auditFake, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	seedReleaseInCache(t, srv, "widgetos-3.2.1")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 

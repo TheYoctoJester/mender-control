@@ -26,7 +26,7 @@ func TestBcryptIdentitySource_Authenticate(t *testing.T) {
 		ID:           uuid.New(),
 		Email:        "auth-test@example.com",
 		DisplayName:  "Auth",
-		Role:         user.RoleCustomerAdmin,
+		Role:         user.RolePlatformAdmin,
 		Status:       user.StatusActive,
 		PasswordHash: hash,
 		CreatedAt:    now,

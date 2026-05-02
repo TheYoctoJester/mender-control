@@ -56,7 +56,7 @@ func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if target.Role == user.RoleCustomerAdmin {
+	if target.Role == user.RolePlatformAdmin {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"impersonation of customer_admin users is not allowed")
 		return

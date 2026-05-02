@@ -226,7 +226,7 @@ function ImpersonateDialog({
   onClose: () => void;
   onSelect: (userID: string) => Promise<void>;
 }) {
-  const users = useListUsers({ role: "end_user", page_size: 200 });
+  const users = useListUsers({ role: "regular", page_size: 200 });
   const [selected, setSelected] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

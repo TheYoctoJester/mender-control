@@ -31,7 +31,7 @@ export function MyDevicesPage() {
     page_size: 50,
   });
 
-  const isAdminPreview = user?.role === "customer_admin";
+  const isAdminPreview = user?.role === "platform_admin";
 
   // Admins can own devices too, so the empty state isn't a "wrong
   // role" hint anymore — it's just "you don't have any". The

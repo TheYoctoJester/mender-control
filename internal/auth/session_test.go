@@ -22,7 +22,7 @@ func newFakeStore(t *testing.T) (*SessionStore, *user.Fake, user.User) {
 		ID:           uuid.New(),
 		Email:        "session-test@example.com",
 		DisplayName:  "Session",
-		Role:         user.RoleEndUser,
+		Role:         user.RoleRegular,
 		Status:       user.StatusActive,
 		PasswordHash: "ignored",
 		CreatedAt:    now,

@@ -119,7 +119,7 @@ func runCreateAdmin(args []string, stdin io.Reader, stdout io.Writer) error {
 	u, err := svc.Create(ctx, user.CreateInput{
 		Email:       *email,
 		DisplayName: *displayName,
-		Role:        user.RoleCustomerAdmin,
+		Role:        user.RolePlatformAdmin,
 		Password:    password,
 	}, hasher)
 	if err != nil {

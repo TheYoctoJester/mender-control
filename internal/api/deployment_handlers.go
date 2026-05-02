@@ -55,7 +55,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		WriteError(w, r, err)
 		return
 	}
-	if actor.Role == user.RoleEndUser {
+	if actor.Role == user.RoleRegular {
 		visible, vErr := s.channels.IsListingVisibleToUser(r.Context(), req.ReleaseID, actor.ID)
 		if vErr != nil {
 			WriteError(w, r, vErr)
@@ -71,7 +71,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	// Ownership scoping. Admin: any device in the local cache.
 	// End user: only devices that map to a row in their active
 	// ownerships.
-	if actor.Role == user.RoleEndUser {
+	if actor.Role == user.RoleRegular {
 		ids, ownerErr := s.ownerships.ActiveDeviceIDsForOwner(r.Context(), actor.ID)
 		if ownerErr != nil {
 			WriteError(w, r, ownerErr)
@@ -253,7 +253,7 @@ func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if actor.Role == user.RoleEndUser && dep.InitiatedByUserID != actor.ID {
+	if actor.Role == user.RoleRegular && dep.InitiatedByUserID != actor.ID {
 		// Don't leak existence; return 404.
 		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
 		return
@@ -291,7 +291,7 @@ func (s *Server) handleAbortDeployment(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if actor.Role == user.RoleEndUser && dep.InitiatedByUserID != actor.ID {
+	if actor.Role == user.RoleRegular && dep.InitiatedByUserID != actor.ID {
 		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
 		return
 	}

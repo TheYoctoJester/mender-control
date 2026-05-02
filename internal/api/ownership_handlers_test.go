@@ -36,8 +36,8 @@ func seedFakeDevice(t *testing.T, df *device.Fake, status device.Status) device.
 
 func TestAssignOwnership_HappyPath(t *testing.T) {
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	enduser := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	enduser := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
@@ -73,8 +73,8 @@ func TestAssignOwnership_AdminTargetIsAllowed(t *testing.T) {
 	// users, exercised in TestAssignOwnership_RejectsDisabledTarget
 	// below.
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	otherAdmin := seedUser(t, repo, "admin2@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	otherAdmin := seedUser(t, repo, "admin2@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
@@ -98,8 +98,8 @@ func TestAssignOwnership_AdminTargetIsAllowed(t *testing.T) {
 
 func TestAssignOwnership_RejectsDisabledTarget(t *testing.T) {
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	disabled := seedUser(t, repo, "disabled@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	disabled := seedUser(t, repo, "disabled@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	// Flip the seeded user into the disabled state on the repo so
 	// the handler's status check fires.
 	if err := repo.SetStatus(t.Context(), disabled.ID, user.StatusDisabled); err != nil {
@@ -128,9 +128,9 @@ func TestAssignOwnership_RejectsDisabledTarget(t *testing.T) {
 
 func TestAssignOwnership_409OnDouble_200OnReassign(t *testing.T) {
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	a := seedUser(t, repo, "a@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	b := seedUser(t, repo, "b@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	a := seedUser(t, repo, "a@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	b := seedUser(t, repo, "b@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
@@ -165,8 +165,8 @@ func TestAssignOwnership_409OnDouble_200OnReassign(t *testing.T) {
 
 func TestUnassignOwnership_204AndThen404(t *testing.T) {
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	a := seedUser(t, repo, "a@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	a := seedUser(t, repo, "a@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
@@ -202,9 +202,9 @@ func TestUnassignOwnership_204AndThen404(t *testing.T) {
 
 func TestListMyDevices_FiltersByCallerOwnership(t *testing.T) {
 	srv, repo, _, _, _, df := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	d1 := seedFakeDevice(t, df, device.StatusAccepted)
 	d2 := seedFakeDevice(t, df, device.StatusAccepted)
 	_ = seedFakeDevice(t, df, device.StatusAccepted) // unowned

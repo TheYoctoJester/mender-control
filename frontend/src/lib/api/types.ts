@@ -1,7 +1,11 @@
 // Mirrors the Go DTO shapes in internal/api/dto. We hand-maintain these
 // types in slice 4.5; later slices may generate them from OpenAPI.
 
-export type UserRole = "customer_admin" | "end_user";
+// Slice 11 renamed the global role enum:
+//   customer_admin -> platform_admin   (system-wide admin)
+//   end_user       -> regular          (everyone else)
+// Per-organization role lives on OrganizationMember (not here).
+export type UserRole = "platform_admin" | "regular";
 export type UserStatus = "active" | "disabled";
 
 // /auth/login and /auth/me return a thinner user shape (no status,

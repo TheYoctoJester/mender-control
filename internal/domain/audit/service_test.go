@@ -112,7 +112,7 @@ func TestService_Record_StampsActor(t *testing.T) {
 		Action:     ActionUserCreate,
 		Subject:    Subject{Type: SubjectUser, ID: uuid.NewString()},
 		Severity:   SeverityInfo,
-		Metadata:   map[string]any{"role": "end_user"},
+		Metadata:   map[string]any{"role": "regular"},
 	})
 
 	got := repo.Snapshot()
@@ -126,7 +126,7 @@ func TestService_Record_StampsActor(t *testing.T) {
 	if e.ActorEmail != "admin@example.com" {
 		t.Errorf("actor email = %q", e.ActorEmail)
 	}
-	if e.Metadata["role"] != "end_user" {
+	if e.Metadata["role"] != "regular" {
 		t.Errorf("metadata not preserved: %+v", e.Metadata)
 	}
 }

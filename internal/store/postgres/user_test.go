@@ -34,7 +34,7 @@ func TestUserRepository_CreateAndGet(t *testing.T) {
 	repo := NewUserRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "alice@example.com", user.RoleEndUser)
+	u := mustNewUser(t, "alice@example.com", user.RoleRegular)
 	if err := repo.Create(ctx, u); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestUserRepository_GetByEmail(t *testing.T) {
 	repo := NewUserRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "bob@example.com", user.RoleCustomerAdmin)
+	u := mustNewUser(t, "bob@example.com", user.RolePlatformAdmin)
 	if err := repo.Create(ctx, u); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -81,11 +81,11 @@ func TestUserRepository_DuplicateEmail(t *testing.T) {
 	repo := NewUserRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "dup@example.com", user.RoleEndUser)
+	u := mustNewUser(t, "dup@example.com", user.RoleRegular)
 	if err := repo.Create(ctx, u); err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	u2 := mustNewUser(t, "dup@example.com", user.RoleEndUser)
+	u2 := mustNewUser(t, "dup@example.com", user.RoleRegular)
 	err := repo.Create(ctx, u2)
 	if !errors.Is(err, user.ErrAlreadyExists) {
 		t.Errorf("expected ErrAlreadyExists, got %v", err)
@@ -98,7 +98,7 @@ func TestUserRepository_SetPasswordAndStatus(t *testing.T) {
 	repo := NewUserRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "carol@example.com", user.RoleCustomerAdmin)
+	u := mustNewUser(t, "carol@example.com", user.RolePlatformAdmin)
 	if err := repo.Create(ctx, u); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestUserRepository_TouchLastLogin(t *testing.T) {
 	repo := NewUserRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "dan@example.com", user.RoleEndUser)
+	u := mustNewUser(t, "dan@example.com", user.RoleRegular)
 	if err := repo.Create(ctx, u); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestUserRepository_ListPagination(t *testing.T) {
 	// Insert 5 users with increasing CreatedAt; they sort by created_at DESC.
 	base := time.Now().UTC().Truncate(time.Second)
 	for i := 0; i < 5; i++ {
-		u := mustNewUser(t, "u"+string(rune('a'+i))+"@example.com", user.RoleEndUser)
+		u := mustNewUser(t, "u"+string(rune('a'+i))+"@example.com", user.RoleRegular)
 		u.CreatedAt = base.Add(time.Duration(i) * time.Second)
 		u.UpdatedAt = u.CreatedAt
 		if err := repo.Create(ctx, u); err != nil {
@@ -204,10 +204,10 @@ func TestUserRepository_ListFilters(t *testing.T) {
 		email string
 		role  user.Role
 	}{
-		{"admin1@example.com", user.RoleCustomerAdmin},
-		{"admin2@example.com", user.RoleCustomerAdmin},
-		{"end1@example.com", user.RoleEndUser},
-		{"end2@example.com", user.RoleEndUser},
+		{"admin1@example.com", user.RolePlatformAdmin},
+		{"admin2@example.com", user.RolePlatformAdmin},
+		{"end1@example.com", user.RoleRegular},
+		{"end2@example.com", user.RoleRegular},
 	} {
 		u := mustNewUser(t, spec.email, spec.role)
 		if err := repo.Create(ctx, u); err != nil {
@@ -215,7 +215,7 @@ func TestUserRepository_ListFilters(t *testing.T) {
 		}
 	}
 
-	role := user.RoleCustomerAdmin
+	role := user.RolePlatformAdmin
 	page, err := repo.List(ctx, user.ListFilter{
 		Role:        &role,
 		PageRequest: pagination.PageRequest{PageSize: 50},
@@ -246,7 +246,7 @@ func TestSessionRepository_RoundTrip(t *testing.T) {
 	sessions := NewSessionRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "session@example.com", user.RoleEndUser)
+	u := mustNewUser(t, "session@example.com", user.RoleRegular)
 	if err := users.Create(ctx, u); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestSessionRepository_DeleteExpired(t *testing.T) {
 	sessions := NewSessionRepository(pool)
 	ctx := t.Context()
 
-	u := mustNewUser(t, "expired@example.com", user.RoleEndUser)
+	u := mustNewUser(t, "expired@example.com", user.RoleRegular)
 	if err := users.Create(ctx, u); err != nil {
 		t.Fatalf("create user: %v", err)
 	}

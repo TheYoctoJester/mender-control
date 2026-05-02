@@ -17,8 +17,8 @@ import (
 
 func TestHandleListMyAudit_FiltersToActorOrOwnedDevice(t *testing.T) {
 	httpSrv, repo, auditFake, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 
 	// Alice owns one device. The lookup the Fake uses is wired
 	// through SetOwnedDevicesLookup; the production path joins

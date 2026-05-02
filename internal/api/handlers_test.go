@@ -209,15 +209,15 @@ func authedRequest(t *testing.T, method, url string, sessionCookie, csrfCookie s
 
 func TestLogin_HappyPath(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	u := seedUser(t, repo, "alice@example.com", "hunter2!", user.RoleEndUser)
+	u := seedUser(t, repo, "alice@example.com", "hunter2!", user.RoleRegular)
 
 	sessionCookie, csrfCookie, body := login(t, srv, "Alice@Example.com", "hunter2!")
 
 	if body.User.ID != u.ID {
 		t.Errorf("user.id mismatch: %v want %v", body.User.ID, u.ID)
 	}
-	if body.User.Role != string(user.RoleEndUser) {
-		t.Errorf("role = %q, want end_user", body.User.Role)
+	if body.User.Role != string(user.RoleRegular) {
+		t.Errorf("role = %q, want regular", body.User.Role)
 	}
 	if sessionCookie == "" || csrfCookie == "" {
 		t.Errorf("cookies missing")
@@ -226,7 +226,7 @@ func TestLogin_HappyPath(t *testing.T) {
 
 func TestLogin_WrongPassword(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "bob@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "bob@example.com", "hunter2!", user.RoleRegular)
 
 	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{Email: "bob@example.com", Password: "wrong!!!"})
 	defer resp.Body.Close()
@@ -248,7 +248,7 @@ func TestLogin_UnknownUser(t *testing.T) {
 
 func TestLogin_DisabledUser(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	u := seedUser(t, repo, "carol@example.com", "hunter2!", user.RoleEndUser)
+	u := seedUser(t, repo, "carol@example.com", "hunter2!", user.RoleRegular)
 	if err := repo.SetStatus(t.Context(), u.ID, user.StatusDisabled); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestLogin_DisabledUser(t *testing.T) {
 
 func TestLogout_HappyPath(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "dan@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "dan@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "dan@example.com", "hunter2!")
 
 	req := authedRequest(t, http.MethodPost, srv.URL+"/api/v1/auth/logout", session, csrf, nil)
@@ -291,7 +291,7 @@ func TestLogout_HappyPath(t *testing.T) {
 
 func TestMe_HappyPath(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	u := seedUser(t, repo, "eve@example.com", "hunter2!", user.RoleEndUser)
+	u := seedUser(t, repo, "eve@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "eve@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/auth/me", session, csrf, nil))
@@ -329,7 +329,7 @@ func TestMe_Unauthenticated(t *testing.T) {
 
 func TestCSRF_RefreshEndpoint(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "frank@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "frank@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "frank@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/auth/csrf", session, csrf, nil))
@@ -353,11 +353,11 @@ func TestCSRF_RefreshEndpoint(t *testing.T) {
 
 func TestCSRF_RejectsMissingHeaderOnPost(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "gail@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "gail@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "gail@example.com", "hunter2!")
 
 	// Build a POST without the X-CSRF-Token header.
-	body, _ := json.Marshal(dto.CreateUserRequest{Email: "new@example.com", DisplayName: "n", Role: "end_user", InitialPassword: "hunter22!"})
+	body, _ := json.Marshal(dto.CreateUserRequest{Email: "new@example.com", DisplayName: "n", Role: "regular", InitialPassword: "hunter22!"})
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/users", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: session})
@@ -378,7 +378,7 @@ func TestCSRF_RejectsMissingHeaderOnPost(t *testing.T) {
 
 func TestListUsers_AdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/users", session, csrf, nil))
@@ -393,9 +393,9 @@ func TestListUsers_AdminOnly(t *testing.T) {
 
 func TestListUsers_HappyPath(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
-	seedUser(t, repo, "u1@example.com", "hunter2!", user.RoleEndUser)
-	seedUser(t, repo, "u2@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	seedUser(t, repo, "u1@example.com", "hunter2!", user.RoleRegular)
+	seedUser(t, repo, "u2@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/users", session, csrf, nil))
@@ -417,13 +417,13 @@ func TestListUsers_HappyPath(t *testing.T) {
 
 func TestCreateUser_HappyPath(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	body := dto.CreateUserRequest{
 		Email:           "fresh@example.com",
 		DisplayName:     "Fresh",
-		Role:            string(user.RoleEndUser),
+		Role:            string(user.RoleRegular),
 		InitialPassword: "fresh-pass-1!",
 	}
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
@@ -448,10 +448,10 @@ func TestCreateUser_HappyPath(t *testing.T) {
 
 func TestCreateUser_DuplicateConflict(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
-	body := dto.CreateUserRequest{Email: "admin@example.com", DisplayName: "X", Role: "end_user", InitialPassword: "hunter22!"}
+	body := dto.CreateUserRequest{Email: "admin@example.com", DisplayName: "X", Role: "regular", InitialPassword: "hunter22!"}
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
 	if err != nil {
 		t.Fatalf("request: %v", err)
@@ -465,10 +465,10 @@ func TestCreateUser_DuplicateConflict(t *testing.T) {
 
 func TestCreateUser_UnknownFields(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
-	raw := []byte(`{"email":"x@y.co","display_name":"X","role":"end_user","initial_password":"hunter22!","extra":"nope"}`)
+	raw := []byte(`{"email":"x@y.co","display_name":"X","role":"regular","initial_password":"hunter22!","extra":"nope"}`)
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/users", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: session})
@@ -515,7 +515,7 @@ func expectErrorCode(t *testing.T, resp *http.Response, want string) {
 
 func TestAudit_LoginSucceededEmitsEvent(t *testing.T) {
 	srv, repo, auditFake := testServer(t)
-	u := seedUser(t, repo, "audit-login@example.com", "hunter2!", user.RoleEndUser)
+	u := seedUser(t, repo, "audit-login@example.com", "hunter2!", user.RoleRegular)
 
 	login(t, srv, "audit-login@example.com", "hunter2!")
 
@@ -539,7 +539,7 @@ func TestAudit_LoginSucceededEmitsEvent(t *testing.T) {
 
 func TestAudit_LoginFailedEmitsWarning(t *testing.T) {
 	srv, repo, auditFake := testServer(t)
-	seedUser(t, repo, "audit-fail@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "audit-fail@example.com", "hunter2!", user.RoleRegular)
 
 	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{
 		Email: "audit-fail@example.com", Password: "wrongpassword!",
@@ -580,7 +580,7 @@ func TestAudit_LoginFailed_UnknownUserEmits(t *testing.T) {
 
 func TestAudit_LogoutEmitsEvent(t *testing.T) {
 	srv, repo, auditFake := testServer(t)
-	u := seedUser(t, repo, "audit-logout@example.com", "hunter2!", user.RoleEndUser)
+	u := seedUser(t, repo, "audit-logout@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "audit-logout@example.com", "hunter2!")
 
 	req := authedRequest(t, http.MethodPost, srv.URL+"/api/v1/auth/logout", session, csrf, nil)
@@ -603,7 +603,7 @@ func TestAudit_LogoutEmitsEvent(t *testing.T) {
 
 func TestListAudit_AdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "enduser-audit@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "enduser-audit@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-audit@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/audit", session, csrf, nil))
@@ -618,7 +618,7 @@ func TestListAudit_AdminOnly(t *testing.T) {
 
 func TestListAudit_ReturnsEvents(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/audit", session, csrf, nil))
@@ -657,11 +657,11 @@ func TestListAudit_ReturnsEvents(t *testing.T) {
 
 func TestListAudit_FilterByAction(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	// Create an end user to seed user.create + user.login events.
-	createBody := dto.CreateUserRequest{Email: "second@example.com", DisplayName: "S", Role: "end_user", InitialPassword: "secondpass1!"}
+	createBody := dto.CreateUserRequest{Email: "second@example.com", DisplayName: "S", Role: "regular", InitialPassword: "secondpass1!"}
 	if resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, createBody)); err != nil {
 		t.Fatalf("create: %v", err)
 	} else {
@@ -689,7 +689,7 @@ func TestListAudit_FilterByAction(t *testing.T) {
 
 func TestListAudit_RejectsTooWideDateRange(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	from := time.Now().UTC().Add(-200 * 24 * time.Hour).Format(time.RFC3339)
@@ -717,7 +717,7 @@ const samplePATEnterprise = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0." +
 
 func TestSystemMenderTest_AdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "enduser-system@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "enduser-system@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-system@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
@@ -741,7 +741,7 @@ func TestSystemMenderTest_HappyPath(t *testing.T) {
 		},
 	}
 	srv, repo, _, _ := testServerWithProber(t, prober)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
@@ -784,7 +784,7 @@ func TestSystemMenderTest_BadPATFromMender(t *testing.T) {
 		err: &mender.Error{Cat: mender.CategoryAuthInvalid, Status: 401, Method: "GET", Path: "/api/management/v1/useradm/users/me"},
 	}
 	srv, repo, _, _ := testServerWithProber(t, prober)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
@@ -816,7 +816,7 @@ func TestPutMenderPAT_HappyPath(t *testing.T) {
 		user: mender.UserMe{ID: "ae23", Email: "josef@example.com", TenantID: "tenant-1"},
 	}
 	srv, repo, auditFake, sysconfigFake, patFake, _ := testServerFull(t, prober)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	// PAT with jti=becee and exp=9999999999.
@@ -884,7 +884,7 @@ func TestPutMenderPAT_HappyPath(t *testing.T) {
 func TestPutMenderPAT_ProbeFailure_422(t *testing.T) {
 	prober := &fakeProber{err: &mender.Error{Cat: mender.CategoryAuthInvalid, Status: 401, Method: "GET", Path: "/x"}}
 	srv, repo, _, _, patFake, _ := testServerFull(t, prober)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf,
@@ -907,7 +907,7 @@ func TestPutMenderPAT_ProbeFailure_422(t *testing.T) {
 func TestPutMenderPAT_RejectsPATWithoutJTI(t *testing.T) {
 	prober := &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}}
 	srv, repo, _, _, _, _ := testServerFull(t, prober)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	patNoJTI := makeTestPAT(t, map[string]any{
@@ -928,7 +928,7 @@ func TestPutMenderPAT_RejectsPATWithoutJTI(t *testing.T) {
 
 func TestPutMenderPAT_AdminOnly(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}})
-	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf,
@@ -955,7 +955,7 @@ func makeTestPAT(t *testing.T, body map[string]any) string {
 
 func TestListDevices_AdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "enduser-dev@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "enduser-dev@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-dev@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices", session, csrf, nil))
@@ -970,7 +970,7 @@ func TestListDevices_AdminOnly(t *testing.T) {
 
 func TestListDevices_EmptyCache(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices", session, csrf, nil))
@@ -995,7 +995,7 @@ func TestListDevices_EmptyCache(t *testing.T) {
 
 func TestListDevices_PopulatedAndFilters(t *testing.T) {
 	srv, repo, _, _, _, deviceFake, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -1080,7 +1080,7 @@ func TestListDevices_PopulatedAndFilters(t *testing.T) {
 
 func TestListDevices_RejectsBadStatus(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/devices?status=bogus", session, csrf, nil))
@@ -1098,7 +1098,7 @@ func TestListDevices_RejectsBadStatus(t *testing.T) {
 
 func TestGetSystemConfig_AdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "enduser-cfg@example.com", "hunter2!", user.RoleEndUser)
+	seedUser(t, repo, "enduser-cfg@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-cfg@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/system/config", session, csrf, nil))
@@ -1113,7 +1113,7 @@ func TestGetSystemConfig_AdminOnly(t *testing.T) {
 
 func TestGetSystemConfig_DefaultsAndMasking(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/system/config", session, csrf, nil))
@@ -1155,7 +1155,7 @@ func TestGetSystemConfig_DefaultsAndMasking(t *testing.T) {
 
 func TestPatchSystemConfig_BrandingAndOperational(t *testing.T) {
 	srv, repo, auditFake, sysconfigFake, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	color := "#1a2b3c"
@@ -1208,7 +1208,7 @@ func TestPatchSystemConfig_BrandingAndOperational(t *testing.T) {
 
 func TestPatchSystemConfig_NoBodyFields_400(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf,
@@ -1224,7 +1224,7 @@ func TestPatchSystemConfig_NoBodyFields_400(t *testing.T) {
 
 func TestPatchSystemConfig_RejectsBadColor(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	bad := "not-a-color"
@@ -1241,7 +1241,7 @@ func TestPatchSystemConfig_RejectsBadColor(t *testing.T) {
 
 func TestPatchSystemConfig_RejectsTooSmallInterval(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	tiny := 1
@@ -1258,7 +1258,7 @@ func TestPatchSystemConfig_RejectsTooSmallInterval(t *testing.T) {
 
 func TestSystemMenderTest_RequiresBody(t *testing.T) {
 	srv, repo, _ := testServer(t)
-	seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
@@ -1276,13 +1276,13 @@ func TestSystemMenderTest_RequiresBody(t *testing.T) {
 
 func TestAudit_UserCreateEmitsEvent(t *testing.T) {
 	srv, repo, auditFake := testServer(t)
-	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	body := dto.CreateUserRequest{
 		Email:           "audit-new@example.com",
 		DisplayName:     "Audit New",
-		Role:            string(user.RoleEndUser),
+		Role:            string(user.RoleRegular),
 		InitialPassword: "auditnewpass1!",
 	}
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
@@ -1304,7 +1304,7 @@ func TestAudit_UserCreateEmitsEvent(t *testing.T) {
 	if e.Subject.Type != audit.SubjectUser {
 		t.Errorf("subject type = %q", e.Subject.Type)
 	}
-	if got := e.Metadata["role"]; got != "end_user" {
-		t.Errorf("metadata.role = %v", got)
+	if got := e.Metadata["role"]; got != "regular" {
+		t.Errorf("metadata.role = %v, want regular", got)
 	}
 }

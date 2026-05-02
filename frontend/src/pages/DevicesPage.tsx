@@ -46,10 +46,10 @@ export function DevicesPage() {
     page_size: 50,
   });
 
-  // Full users list — both end_users and admins are valid owners
-  // per 04-domain-model.md §4.2 (revised 2026-05-01). Used both
-  // for the dialog dropdown and for resolving owner_id → email in
-  // the table. Pagination is a later-slice concern.
+  // Full users list — both regular users and platform admins are
+  // valid owners per 04-domain-model.md §4.2 (revised 2026-05-01).
+  // Used both for the dialog dropdown and for resolving owner_id
+  // → email in the table. Pagination is a later-slice concern.
   const usersQ = useListUsers({ page_size: 200 });
 
   const userByID = useMemo(() => {
@@ -316,11 +316,11 @@ function AssignDialog({
             <option value="">Select an owner…</option>
             <OwnerOptgroup
               label="End users"
-              users={candidates.filter((u) => u.role === "end_user")}
+              users={candidates.filter((u) => u.role === "regular")}
             />
             <OwnerOptgroup
               label="Admins"
-              users={candidates.filter((u) => u.role === "customer_admin")}
+              users={candidates.filter((u) => u.role === "platform_admin")}
             />
           </Select>
         </Field>

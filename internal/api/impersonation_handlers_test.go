@@ -42,8 +42,8 @@ func stopImpersonation(t *testing.T, srv *httptest.Server, sess, csrf string) *h
 func TestImpersonate_HappyPath(t *testing.T) {
 	srv, repo, audit, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
 	_ = audit
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 	resp := impersonate(t, srv, sess, csrf, alice.ID)
@@ -81,8 +81,8 @@ func TestImpersonate_HappyPath(t *testing.T) {
 
 func TestImpersonate_RefusesAdminTarget(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	other := seedUser(t, repo, "admin2@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	other := seedUser(t, repo, "admin2@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 	resp := impersonate(t, srv, sess, csrf, other.ID)
@@ -94,7 +94,7 @@ func TestImpersonate_RefusesAdminTarget(t *testing.T) {
 
 func TestImpersonate_RefusesSelf(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 	resp := impersonate(t, srv, sess, csrf, admin.ID)
@@ -106,7 +106,7 @@ func TestImpersonate_RefusesSelf(t *testing.T) {
 
 func TestImpersonate_404OnUnknownTarget(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 	resp := impersonate(t, srv, sess, csrf, uuid.New())
@@ -118,7 +118,7 @@ func TestImpersonate_404OnUnknownTarget(t *testing.T) {
 
 func TestStopImpersonation_NoOpWhenNotImpersonating(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 	resp := stopImpersonation(t, srv, sess, csrf)
@@ -137,8 +137,8 @@ func TestStopImpersonation_NoOpWhenNotImpersonating(t *testing.T) {
 
 func TestImpersonate_ThenStop_Roundtrip(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 
@@ -164,8 +164,8 @@ func TestImpersonate_ThenStop_Roundtrip(t *testing.T) {
 
 func TestImpersonate_AdminOnlyEndpointsBlockedDuringImpersonation(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 
 	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
 	resp := impersonate(t, srv, sess, csrf, alice.ID)
@@ -195,8 +195,8 @@ func TestImpersonate_AdminOnlyEndpointsBlockedDuringImpersonation(t *testing.T) 
 
 func TestImpersonate_RejectsBareAuthRequiredCallers(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
-	end := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	other := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	end := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	other := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 
 	sess, csrf, _ := login(t, srv, end.Email, "pw-pwwwwwwww")
 	resp := impersonate(t, srv, sess, csrf, other.ID)

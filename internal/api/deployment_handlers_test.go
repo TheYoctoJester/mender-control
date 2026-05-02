@@ -90,7 +90,7 @@ func seedUnsubscribedRelease(t *testing.T, srv *Server, name, release string) ch
 func TestCreateDeployment_AdminHappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	ins := installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 	cat := seedPublishedListing(t, srv, "WidgetOS 1.0", "widgetos-1.0", []string{"tester"})
 
@@ -128,7 +128,7 @@ func TestCreateDeployment_AdminHappyPath(t *testing.T) {
 func TestCreateDeployment_EndUserCannotTargetUnownedDevice(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	other := seedFakeDevice(t, df, device.StatusAccepted)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
@@ -152,8 +152,8 @@ func TestCreateDeployment_EndUserCannotTargetUnownedDevice(t *testing.T) {
 func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	ins := installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 	if _, err := srv.ownerships.Assign(t.Context(), dev.ID, alice.ID, admin.ID, ""); err != nil {
 		t.Fatalf("assign: %v", err)
@@ -188,8 +188,8 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 	if _, err := srv.ownerships.Assign(t.Context(), dev.ID, alice.ID, admin.ID, ""); err != nil {
 		t.Fatalf("assign: %v", err)
@@ -216,7 +216,7 @@ func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 func TestCreateDeployment_UnknownListing(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
@@ -238,8 +238,8 @@ func TestCreateDeployment_UnknownListing(t *testing.T) {
 
 func TestListMyDeployments_OnlyReturnsOwn(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
@@ -274,8 +274,8 @@ func TestListMyDeployments_OnlyReturnsOwn(t *testing.T) {
 
 func TestGetDeployment_EndUserSeesOnlyOwn(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
@@ -318,8 +318,8 @@ func TestGetDeployment_EndUserSeesOnlyOwn(t *testing.T) {
 func TestAbortDeployment_AdminAbortsAny(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	ins := installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
@@ -352,7 +352,7 @@ func TestAbortDeployment_AdminAbortsAny(t *testing.T) {
 func TestAbortDeployment_TerminalReturns422(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
@@ -382,8 +382,8 @@ func TestAbortDeployment_TerminalReturns422(t *testing.T) {
 func TestAbortDeployment_EndUserCannotAbortOthers(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{

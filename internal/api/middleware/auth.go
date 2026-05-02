@@ -61,12 +61,12 @@ func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.
 }
 
 // AdminOnly enforces that the user already on the context has
-// RoleCustomerAdmin. Must be installed AFTER AuthRequired.
+// RolePlatformAdmin. Must be installed AFTER AuthRequired.
 func AdminOnly(write403 func(http.ResponseWriter, *http.Request)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			u, ok := User[user.User](r.Context())
-			if !ok || u.Role != user.RoleCustomerAdmin {
+			if !ok || u.Role != user.RolePlatformAdmin {
 				write403(w, r)
 				return
 			}

@@ -26,7 +26,7 @@ const END_USER_PREFIXES = ["/me"];
 // flow uses it as the post-login fallback when location.state.from
 // either isn't set or isn't accessible to the user's role.
 export function roleHome(role: UserRole | undefined | null): string {
-  if (role === "end_user") return "/me/devices";
+  if (role === "regular") return "/me/devices";
   return "/overview";
 }
 
@@ -40,12 +40,12 @@ export function isAccessible(path: unknown, role: UserRole | undefined | null): 
   if (typeof path !== "string" || path === "" || !path.startsWith("/")) {
     return false;
   }
-  if (role === "customer_admin") {
+  if (role === "platform_admin") {
     if (matchesAny(path, ADMIN_PREFIXES)) return true;
     if (matchesAny(path, END_USER_PREFIXES)) return true; // admins may visit /me/*
     return false;
   }
-  if (role === "end_user") {
+  if (role === "regular") {
     return matchesAny(path, END_USER_PREFIXES);
   }
   return false;

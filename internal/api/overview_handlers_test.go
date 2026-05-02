@@ -14,7 +14,7 @@ import (
 
 func TestAdminOverview_AdminOnly(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 
 	r := authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/admin/overview", sess, csrf, nil)
@@ -30,7 +30,7 @@ func TestAdminOverview_AdminOnly(t *testing.T) {
 
 func TestAdminOverview_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 
 	// Seed the overview fake with a known snapshot. The handler
 	// merges sysconfig (PAT health) on top, so the fake doesn't

@@ -118,7 +118,7 @@ func ListUserItemFromDomain(u user.User) ListUserItem {
 type CreateUserRequest struct {
 	Email            string `json:"email"               validate:"required,email,max=320"`
 	DisplayName      string `json:"display_name"        validate:"required,min=1,max=256"`
-	Role             string `json:"role"                validate:"required,oneof=end_user customer_admin"`
+	Role             string `json:"role"                validate:"required,oneof=regular platform_admin"`
 	InitialPassword  string `json:"initial_password"    validate:"omitempty,min=8,max=256"`
 	SendWelcomeEmail *bool  `json:"send_welcome_email"`
 }

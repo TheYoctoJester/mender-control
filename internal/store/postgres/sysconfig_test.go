@@ -134,7 +134,7 @@ func TestSystemConfigRepository_UpdatedByForeignKey(t *testing.T) {
 		t.Fatalf("seed system_config: %v", err)
 	}
 
-	admin := mustNewUser(t, "admin@example.com", user.RoleCustomerAdmin)
+	admin := mustNewUser(t, "admin@example.com", user.RolePlatformAdmin)
 	if err := users.Create(t.Context(), admin); err != nil {
 		t.Fatalf("create user: %v", err)
 	}

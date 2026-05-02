@@ -29,7 +29,7 @@ const sections = [
 export function EndUserShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const isAdminPreview = user?.role === "customer_admin";
+  const isAdminPreview = user?.role === "platform_admin";
 
   async function onLogout() {
     await logout();

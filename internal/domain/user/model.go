@@ -20,12 +20,20 @@ import (
 type Role string
 
 const (
-	RoleEndUser       Role = "end_user"
-	RoleCustomerAdmin Role = "customer_admin"
+	// RoleRegular is the default role for any user that is not a
+	// platform administrator. Slice 11 introduces organizations
+	// as the user/device scope; per-org role lives on the
+	// organization_members edge, not here.
+	RoleRegular Role = "regular"
+	// RolePlatformAdmin is the system-wide administrator role.
+	// Platform admins manage organizations, system config,
+	// Mender bootstrap, and the Mender PAT. They are implicitly
+	// admins of every organization for permission checks.
+	RolePlatformAdmin Role = "platform_admin"
 )
 
 func (r Role) Valid() bool {
-	return r == RoleEndUser || r == RoleCustomerAdmin
+	return r == RoleRegular || r == RolePlatformAdmin
 }
 
 type Status string

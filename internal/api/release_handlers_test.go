@@ -15,7 +15,7 @@ import (
 
 func TestListMenderReleases_AdminHappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	releaseFake := srv.releases.(*release.Fake)
 	if _, err := releaseFake.Upsert(t.Context(), release.Release{
 		Name:          "widgetos-3.2.1",
@@ -47,7 +47,7 @@ func TestListMenderReleases_AdminHappyPath(t *testing.T) {
 
 func TestListMenderReleases_EndUserForbidden(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 
 	r := authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/mender-releases", sess, csrf, nil)
@@ -64,7 +64,7 @@ func TestListMenderReleases_EndUserForbidden(t *testing.T) {
 func TestSyncMenderReleases_EnqueuesJob(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	ins := installFakeInserter(srv)
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/mender-releases/sync", sess, csrf, nil)

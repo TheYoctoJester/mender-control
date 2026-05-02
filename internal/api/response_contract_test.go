@@ -82,6 +82,15 @@ func TestResponseShapesMatchTypeScript(t *testing.T) {
 		{"MenderProbeResponse", dto.TestMenderResponse{}},
 		{"PutMenderPATResponse", dto.PutMenderPATResponse{}},
 		{"RotateWebhookSecretResponse", dto.RotateWebhookSecretResponse{}},
+		// Slice 11 organizations.
+		{"Organization", dto.OrganizationResponse{}},
+		{"OrganizationMember", dto.OrganizationMemberResponse{}},
+		{"MyOrganizationItem", dto.MyOrganizationItem{}},
+		// Slice 12 claims + inbox.
+		{"DeviceClaim", dto.ClaimResponse{}},
+		{"AcceptClaimResponse", dto.AcceptClaimResponse{}},
+		{"InboxItem", dto.InboxItem{}},
+		{"InboxResponse", dto.InboxResponse{}},
 	}
 
 	for _, p := range pairs {

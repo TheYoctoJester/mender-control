@@ -63,11 +63,12 @@ out per-chunk through a background job.
 
 Slice 7.5 (Mender releases cache + browse page + strict catalog
 validation) and slice 8 (catalogs as named collections of
-releases) shipped on 2026-05-01. The flat slice-6 "catalog
-entries" model split into Releases (per-Mender-release wrappers
-with display metadata) and Catalogs (named admin-curated
-collections). End users now see only releases reachable through a
-catalog they're explicitly subscribed to.
+releases) shipped on 2026-05-01; slice 8.1 (vocabulary rename to
+Channel + Listing, app-store metaphor) followed on 2026-05-02.
+The flat slice-6 "catalog entries" model is now Listings (per-
+Mender-release wrappers with display metadata) and Channels
+(named admin-curated collections). End users see only listings
+reachable through a channel they're explicitly subscribed to.
 
 The next slice is **9 — PAT rotation**: automatic 60–30 day
 rotation, manual recovery for plan-change-induced revocation, and
@@ -296,7 +297,8 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 6 | Catalog (release curation) — backend + admin SPA + end-user Releases page | ✅ done |
 | 7 | Deployments — chunking + status polling + abort (backend + admin/end-user UI) | ✅ done |
 | 7.5 | Mender releases cache + browse page + catalog picker validation | ✅ done |
-| 8 | Catalogs as named collections of releases (catalogs / memberships / subscribers) | ✅ done |
+| 8 | Channels as named collections of listings (was Catalogs / Releases; renamed in 8.1) | ✅ done |
+| 8.1 | Catalog→Channel + CatalogRelease→Listing vocabulary rename across the stack | ✅ done |
 | **9** | **PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`)** | **next** |
 | 10 | Helm chart | future |
 
@@ -316,6 +318,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 - `09-conventions.md` §1.1 — handlers fold into `internal/api/` instead of a `handlers/` subpackage.
 - `04-domain-model.md` §7.2 — audit action vocabulary gained `user.login` / `user.login_failed` / `user.logout`.
 - `04-domain-model.md` §5 (revised 2026-05-01) — split CatalogEntry into Release + Catalog + Membership + Subscription; per-user assignment, per-release metadata, channel field dropped (catalog membership replaces it).
+- `04-domain-model.md` §5 (revised 2026-05-02) — slice 8.1 vocabulary rename: Catalog→Channel, Release/CatalogRelease→Listing across schema, code, and API paths. Behavioural no-op.
 
 The slice-4.2 commit message also documents a *non-doc* deviation: the
 device-sync uses only `/api/management/v1/inventory/devices` instead of

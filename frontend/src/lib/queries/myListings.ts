@@ -14,6 +14,6 @@ export function useListMyChannel(params: ListListingsParams) {
   return useQuery({
     queryKey: myListingsKeys.list(params),
     queryFn: ({ signal }) =>
-      apiRequest<Page<Listing>>("/api/v1/me/channel", { signal, query: params }),
+      apiRequest<Page<Listing>>("/api/v1/me/listings", { signal, query: params }),
   });
 }

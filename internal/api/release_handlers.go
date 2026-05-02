@@ -12,7 +12,7 @@ import (
 // GET /api/v1/mender-releases (admin only)
 //
 // Read-only listing of the local Mender-releases cache, populated by
-// the worker's release_sync job. The Catalog "Create entry" picker is
+// the worker's release_sync job. The Listing "Create" picker is
 // the primary consumer; the dedicated browse page mirrors it for
 // debugging.
 func (s *Server) handleListMenderReleases(w http.ResponseWriter, r *http.Request) {

@@ -89,4 +89,4 @@ func TestSyncMenderReleases_EnqueuesJob(t *testing.T) {
 }
 
 // Strict validation against the Mender releases cache is covered by
-// TestCreateCatalogRelease_RejectsUnknownReleaseName in catalog_handlers_test.go.
+// TestCreateListing_RejectsUnknownReleaseName in channel_handlers_test.go.

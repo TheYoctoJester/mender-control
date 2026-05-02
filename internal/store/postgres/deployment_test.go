@@ -14,11 +14,11 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 )
 
-// seedCatalogEntry creates a release row so deployments can
+// seedListing creates a release row so deployments can
 // reference it via FK. Renamed-but-kept-as-helper for the existing
-// deployment tests — they don't care about catalog membership, only
+// deployment tests — they don't care about channel membership, only
 // that a valid release_id exists.
-func seedCatalogEntry(t *testing.T, pool *pgxpool.Pool, releaseName string) channel.Listing {
+func seedListing(t *testing.T, pool *pgxpool.Pool, releaseName string) channel.Listing {
 	t.Helper()
 	repo := NewChannelRepository(pool)
 	rel, err := repo.CreateListing(t.Context(), channel.Listing{
@@ -27,18 +27,18 @@ func seedCatalogEntry(t *testing.T, pool *pgxpool.Pool, releaseName string) chan
 		DeviceTypes:       []string{"tester"},
 	})
 	if err != nil {
-		t.Fatalf("seed catalog release: %v", err)
+		t.Fatalf("seed channel release: %v", err)
 	}
 	return rel
 }
 
 // makeDeployment is a tiny helper that produces a Deployment +
 // matching chunk slice ready for Repository.Create.
-func makeDeployment(initiator, catalogID uuid.UUID, deviceIDs []uuid.UUID) (deployment.Deployment, []deployment.MenderDeployment) {
+func makeDeployment(initiator, channelID uuid.UUID, deviceIDs []uuid.UUID) (deployment.Deployment, []deployment.MenderDeployment) {
 	parent := deployment.Deployment{
 		Name:              "test-rollout",
 		InitiatedByUserID: initiator,
-		ReleaseID:    catalogID,
+		ReleaseID:    channelID,
 		TargetDeviceIDs:   deviceIDs,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,
@@ -62,7 +62,7 @@ func TestDeploymentRepository_CreateRoundTrip(t *testing.T) {
 
 	admin := seedAdmin(t, pool, "admin@example.com")
 	dev := seedDevice(t, pool)
-	cat := seedCatalogEntry(t, pool, "widgetos-1.0")
+	cat := seedListing(t, pool, "widgetos-1.0")
 
 	parent, chunks := makeDeployment(admin.ID, cat.ID, []uuid.UUID{dev.ID})
 	created, persistedChunks, err := repo.Create(t.Context(), parent, chunks)
@@ -95,7 +95,7 @@ func TestDeploymentRepository_AbortSetsFields(t *testing.T) {
 
 	admin := seedAdmin(t, pool, "admin@example.com")
 	dev := seedDevice(t, pool)
-	cat := seedCatalogEntry(t, pool, "widgetos-1.0")
+	cat := seedListing(t, pool, "widgetos-1.0")
 
 	parent, chunks := makeDeployment(admin.ID, cat.ID, []uuid.UUID{dev.ID})
 	created, _, err := repo.Create(t.Context(), parent, chunks)
@@ -124,7 +124,7 @@ func TestDeploymentRepository_ListPollable(t *testing.T) {
 
 	admin := seedAdmin(t, pool, "admin@example.com")
 	dev := seedDevice(t, pool)
-	cat := seedCatalogEntry(t, pool, "widgetos-1.0")
+	cat := seedListing(t, pool, "widgetos-1.0")
 
 	// Three deployments with one chunk each, in different states.
 	// 1) pending_create — should NOT show up.
@@ -174,7 +174,7 @@ func TestDeploymentRepository_MarkChunkCreateFailed(t *testing.T) {
 
 	admin := seedAdmin(t, pool, "admin@example.com")
 	dev := seedDevice(t, pool)
-	cat := seedCatalogEntry(t, pool, "widgetos-1.0")
+	cat := seedListing(t, pool, "widgetos-1.0")
 
 	parent, chunks := makeDeployment(admin.ID, cat.ID, []uuid.UUID{dev.ID})
 	_, persisted, err := repo.Create(t.Context(), parent, chunks)
@@ -212,7 +212,7 @@ func TestDeploymentRepository_ListForUser(t *testing.T) {
 	alice := seedEndUser(t, pool, "alice@example.com")
 	bob := seedEndUser(t, pool, "bob@example.com")
 	dev := seedDevice(t, pool)
-	cat := seedCatalogEntry(t, pool, "widgetos-1.0")
+	cat := seedListing(t, pool, "widgetos-1.0")
 
 	aliceP, aliceC := makeDeployment(alice.ID, cat.ID, []uuid.UUID{dev.ID})
 	if _, _, err := repo.Create(t.Context(), aliceP, aliceC); err != nil {

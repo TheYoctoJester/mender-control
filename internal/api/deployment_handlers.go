@@ -43,9 +43,9 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Release must exist. End-user visibility check goes through
-	// the catalog subscription graph (slice 8): the user must be
-	// subscribed to at least one visible catalog that contains the
-	// release. Admins can deploy any release.
+	// the channel subscription graph (slice 8): the user must be
+	// subscribed to at least one visible channel that contains the
+	// listing. Admins can deploy any listing.
 	if _, err := s.channels.GetListing(r.Context(), req.ReleaseID); err != nil {
 		if errors.Is(err, channel.ErrNotFound) {
 			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
@@ -63,7 +63,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		}
 		if !visible {
 			WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
-				"release is not available through any catalog you're subscribed to")
+				"release is not available through any channel you're subscribed to")
 			return
 		}
 	}

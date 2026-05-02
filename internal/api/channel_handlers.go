@@ -18,7 +18,7 @@ import (
 // --- Listings ---------------------------------------------------------------
 //
 // /api/v1/listings is the per-release wrapper surface (was
-// /api/v1/catalog-releases before the slice-8.1 rename). Each row
+// /api/v1/listings (was /api/v1/catalog-releases before slice 8.1). Each row
 // pairs a Mender release with admin display metadata. Channels (the
 // named admin-curated containers that hold listings) live in a
 // separate API below.

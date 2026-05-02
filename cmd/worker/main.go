@@ -5,7 +5,7 @@
 //
 // Slice 4.3 starts with a single recurring job (device_sync); future
 // slices add deployment polling, PAT health checks, audit retention, and
-// catalog reconciliation.
+// channel reconciliation.
 package main
 
 import (

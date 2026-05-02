@@ -35,11 +35,11 @@ func deploymentFakeFromServer(t *testing.T, srv *Server) *deployment.Fake {
 	return f
 }
 
-// seedPublishedCatalogEntry creates a release row in the catalog
+// seedPublishedListing creates a listing in the channel
 // fake so deployment tests can target it. It also subscribes
-// optEndUser to a fresh visible catalog containing this release if
+// optEndUser to a fresh visible channel containing this listing if
 // non-nil; that satisfies the slice-8 end-user visibility check.
-func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, deviceTypes []string) channel.Listing {
+func seedPublishedListing(t *testing.T, srv *Server, name, release string, deviceTypes []string) channel.Listing {
 	t.Helper()
 	rel, err := srv.channels.CreateListing(context.Background(), channel.Listing{
 		Name:              name,
@@ -52,17 +52,17 @@ func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, 
 	return rel
 }
 
-// subscribeToReleaseFor creates a default visible catalog, adds the
+// subscribeToListingFor creates a default visible channel, adds the
 // release as a member, and subscribes the user. Used by end-user
 // happy-path tests.
-func subscribeToReleaseFor(t *testing.T, srv *Server, releaseID, userID uuid.UUID) {
+func subscribeToListingFor(t *testing.T, srv *Server, releaseID, userID uuid.UUID) {
 	t.Helper()
 	cat, err := srv.channels.CreateChannel(context.Background(), channel.Channel{
-		Name:    "test-catalog-" + uuid.New().String(),
+		Name:    "test-channel-" + uuid.New().String(),
 		Visible: true,
 	})
 	if err != nil {
-		t.Fatalf("seed catalog: %v", err)
+		t.Fatalf("seed channel: %v", err)
 	}
 	if err := srv.channels.AttachListing(context.Background(), cat.ID, releaseID, nil); err != nil {
 		t.Fatalf("add membership: %v", err)
@@ -92,7 +92,7 @@ func TestCreateDeployment_AdminHappyPath(t *testing.T) {
 	ins := installFakeInserter(srv)
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	dev := seedFakeDevice(t, df, device.StatusAccepted)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS 1.0", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS 1.0", "widgetos-1.0", []string{"tester"})
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
@@ -130,7 +130,7 @@ func TestCreateDeployment_EndUserCannotTargetUnownedDevice(t *testing.T) {
 	installFakeInserter(srv)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
 	other := seedFakeDevice(t, df, device.StatusAccepted)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
@@ -158,8 +158,8 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 	if _, err := srv.ownerships.Assign(t.Context(), dev.ID, alice.ID, admin.ID, ""); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
-	subscribeToReleaseFor(t, srv, cat.ID, alice.ID)
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	subscribeToListingFor(t, srv, cat.ID, alice.ID)
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
@@ -182,9 +182,9 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 }
 
 // TestCreateDeployment_EndUserBlockedWithoutSubscription pins the
-// slice-8 visibility check: an end user with no catalog subscription
+// slice-8 visibility check: an end user with no channel subscription
 // to a release gets 403 even if they own the targeted device. The
-// slice-6 "internal channel" gate is gone — catalogs replace it.
+// slice-6 "internal channel" gate is gone — channels replace it.
 func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
@@ -213,7 +213,7 @@ func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 	}
 }
 
-func TestCreateDeployment_UnknownCatalogEntry(t *testing.T) {
+func TestCreateDeployment_UnknownListing(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
@@ -240,7 +240,7 @@ func TestListMyDeployments_OnlyReturnsOwn(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
 	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
@@ -276,7 +276,7 @@ func TestGetDeployment_EndUserSeesOnlyOwn(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
 	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
@@ -320,7 +320,7 @@ func TestAbortDeployment_AdminAbortsAny(t *testing.T) {
 	ins := installFakeInserter(srv)
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
@@ -353,7 +353,7 @@ func TestAbortDeployment_TerminalReturns422(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
 		Name:              "rollout",
@@ -384,7 +384,7 @@ func TestAbortDeployment_EndUserCannotAbortOthers(t *testing.T) {
 	installFakeInserter(srv)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
 	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleEndUser)
-	cat := seedPublishedCatalogEntry(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
 
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",

@@ -18,7 +18,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
-func catalogFakeFromServer(t *testing.T, srv *Server) *channel.Fake {
+func channelFakeFromServer(t *testing.T, srv *Server) *channel.Fake {
 	t.Helper()
 	f, ok := srv.channels.(*channel.Fake)
 	if !ok {
@@ -44,7 +44,7 @@ func seedReleaseInCache(t *testing.T, srv *Server, name string) {
 	}
 }
 
-func TestCreateCatalogRelease_HappyPath(t *testing.T) {
+func TestCreateListing_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	seedReleaseInCache(t, srv, "widgetos-3.2.1")
@@ -63,7 +63,7 @@ func TestCreateCatalogRelease_HappyPath(t *testing.T) {
 
 	resp, err := httpSrv.Client().Do(r)
 	if err != nil {
-		t.Fatalf("POST /catalog-releases: %v", err)
+		t.Fatalf("POST /listings: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
@@ -77,12 +77,12 @@ func TestCreateCatalogRelease_HappyPath(t *testing.T) {
 		t.Errorf("response shape wrong: %+v", out)
 	}
 
-	if _, err := catalogFakeFromServer(t, srv).GetListingByMenderReleaseName(context.Background(), "widgetos-3.2.1"); err != nil {
+	if _, err := channelFakeFromServer(t, srv).GetListingByMenderReleaseName(context.Background(), "widgetos-3.2.1"); err != nil {
 		t.Errorf("expected fake to have the new release: %v", err)
 	}
 }
 
-func TestCreateCatalogRelease_RejectsUnknownReleaseName(t *testing.T) {
+func TestCreateListing_RejectsUnknownReleaseName(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
@@ -106,7 +106,7 @@ func TestCreateCatalogRelease_RejectsUnknownReleaseName(t *testing.T) {
 	}
 }
 
-func TestCreateCatalog_HappyPath(t *testing.T) {
+func TestCreateChannel_HappyPath(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
@@ -123,7 +123,7 @@ func TestCreateCatalog_HappyPath(t *testing.T) {
 
 	resp, err := httpSrv.Client().Do(r)
 	if err != nil {
-		t.Fatalf("POST /catalogs: %v", err)
+		t.Fatalf("POST /channels: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
@@ -131,13 +131,13 @@ func TestCreateCatalog_HappyPath(t *testing.T) {
 	}
 }
 
-func TestCatalogMembership_AddRemove(t *testing.T) {
+func TestChannelListings_AddRemove(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 
 	cat, err := srv.channels.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
-		t.Fatalf("seed catalog: %v", err)
+		t.Fatalf("seed channel: %v", err)
 	}
 	rel, err := srv.channels.CreateListing(t.Context(), channel.Listing{
 		Name: "WidgetOS", MenderReleaseName: "widgetos-1",
@@ -178,14 +178,14 @@ func TestCatalogMembership_AddRemove(t *testing.T) {
 	}
 }
 
-func TestCatalogSubscriber_AddRemove(t *testing.T) {
+func TestChannelSubscriber_AddRemove(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
 
 	cat, err := srv.channels.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
-		t.Fatalf("seed catalog: %v", err)
+		t.Fatalf("seed channel: %v", err)
 	}
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
@@ -203,10 +203,10 @@ func TestCatalogSubscriber_AddRemove(t *testing.T) {
 
 	cats, err := srv.channels.ListChannelsForUser(t.Context(), alice.ID)
 	if err != nil {
-		t.Fatalf("ListCatalogsForUser: %v", err)
+		t.Fatalf("ListChannelsForUser: %v", err)
 	}
 	if len(cats) != 1 || cats[0].ID != cat.ID {
-		t.Errorf("expected alice subscribed to the catalog, got %+v", cats)
+		t.Errorf("expected alice subscribed to the channel, got %+v", cats)
 	}
 
 	delReq := authedRequest(t, http.MethodDelete, url, sess, csrf, nil)
@@ -222,7 +222,7 @@ func TestCatalogSubscriber_AddRemove(t *testing.T) {
 
 // In v1 the Mender release name is immutable; PATCH on a release
 // changes display metadata only.
-func TestUpdateCatalogRelease_PatchAndImmutableReleaseName(t *testing.T) {
+func TestUpdateListing_PatchAndImmutableReleaseName(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 

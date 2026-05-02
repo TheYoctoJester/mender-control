@@ -21,7 +21,7 @@ func newRelease(name, releaseName string, deviceTypes []string) channel.Listing 
 	}
 }
 
-func TestCatalogRepository_ReleaseRoundTrip(t *testing.T) {
+func TestChannelRepository_ListingRoundTrip(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
 	repo := NewChannelRepository(pool)
@@ -43,7 +43,7 @@ func TestCatalogRepository_ReleaseRoundTrip(t *testing.T) {
 	}
 }
 
-func TestCatalogRepository_DuplicateReleaseName(t *testing.T) {
+func TestChannelRepository_DuplicateListingName(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
 	repo := NewChannelRepository(pool)
@@ -57,7 +57,7 @@ func TestCatalogRepository_DuplicateReleaseName(t *testing.T) {
 	}
 }
 
-func TestCatalogRepository_CatalogCRUD(t *testing.T) {
+func TestChannelRepository_ChannelCRUD(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
 	repo := NewChannelRepository(pool)
@@ -66,35 +66,35 @@ func TestCatalogRepository_CatalogCRUD(t *testing.T) {
 		Name: "Industrial", Description: "Sensors et al.", Visible: true,
 	})
 	if err != nil {
-		t.Fatalf("CreateCatalog: %v", err)
+		t.Fatalf("CreateChannel: %v", err)
 	}
 	if c.ID == uuid.Nil {
-		t.Errorf("CreateCatalog returned zero ID")
+		t.Errorf("CreateChannel returned zero ID")
 	}
 
 	c.Name = "Industrial v2"
 	c.Visible = false
 	if _, uErr := repo.UpdateChannel(t.Context(), c); uErr != nil {
-		t.Fatalf("UpdateCatalog: %v", uErr)
+		t.Fatalf("UpdateChannel: %v", uErr)
 	}
 
 	all, err := repo.ListChannels(t.Context(), channel.ChannelListFilter{PageSize: 10})
 	if err != nil {
-		t.Fatalf("ListCatalogs: %v", err)
+		t.Fatalf("ListChannels: %v", err)
 	}
 	if len(all) != 1 || all[0].Name != "Industrial v2" {
-		t.Errorf("unexpected catalogs: %+v", all)
+		t.Errorf("unexpected channels: %+v", all)
 	}
 
 	if err := repo.DeleteChannel(t.Context(), c.ID); err != nil {
-		t.Fatalf("DeleteCatalog: %v", err)
+		t.Fatalf("DeleteChannel: %v", err)
 	}
 	if _, err := repo.GetChannel(t.Context(), c.ID); !errors.Is(err, channel.ErrNotFound) {
-		t.Errorf("post-Delete GetCatalog: want ErrNotFound, got %v", err)
+		t.Errorf("post-Delete GetChannel: want ErrNotFound, got %v", err)
 	}
 }
 
-func TestCatalogRepository_DuplicateCatalogName(t *testing.T) {
+func TestChannelRepository_DuplicateChannelName(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
 	repo := NewChannelRepository(pool)
@@ -108,7 +108,7 @@ func TestCatalogRepository_DuplicateCatalogName(t *testing.T) {
 	}
 }
 
-func TestCatalogRepository_MembershipAndVisibility(t *testing.T) {
+func TestChannelRepository_MembershipAndVisibility(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
 	repo := NewChannelRepository(pool)
@@ -122,11 +122,11 @@ func TestCatalogRepository_MembershipAndVisibility(t *testing.T) {
 	}
 	cat, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
-		t.Fatalf("CreateCatalog: %v", err)
+		t.Fatalf("CreateChannel: %v", err)
 	}
 
 	// Membership and subscription gates: alice should not see it
-	// until both are in place AND the catalog stays visible.
+	// until both are in place AND the channel stays visible.
 	visible, err := repo.IsListingVisibleToUser(t.Context(), rel.ID, alice.ID)
 	if err != nil {
 		t.Fatalf("IsReleaseVisibleToUser: %v", err)
@@ -149,16 +149,16 @@ func TestCatalogRepository_MembershipAndVisibility(t *testing.T) {
 		t.Errorf("expected visible after membership+subscription")
 	}
 
-	// Hiding the catalog kills visibility.
+	// Hiding the channel kills visibility.
 	cat.Visible = false
 	if _, uErr := repo.UpdateChannel(t.Context(), cat); uErr != nil {
-		t.Fatalf("UpdateCatalog: %v", uErr)
+		t.Fatalf("UpdateChannel: %v", uErr)
 	}
 	visible, err = repo.IsListingVisibleToUser(t.Context(), rel.ID, alice.ID)
 	if err != nil {
 		t.Fatalf("IsReleaseVisibleToUser after hide: %v", err)
 	}
 	if visible {
-		t.Errorf("expected not visible after catalog hidden")
+		t.Errorf("expected not visible after channel hidden")
 	}
 }

@@ -283,7 +283,33 @@ Notes:
 - `ON DELETE CASCADE` for device: if the device is hard-deleted (because Mender Server decommissioned it), all its ownership history goes too. This is intentional — historical ownership of a no-longer-extant device isn't a Mender Control concern.
 - `ON DELETE RESTRICT` for users: we do not allow deleting a user who has historical ownership records. (We don't delete users in v1 anyway; this is a guard.)
 
-### 4.6 `catalog_entries`
+### 4.6 `listings` and `channels` (revised on 2026-05-02)
+
+> **Revised on 2026-05-01:** Slice 8 split this table into two:
+> a per-Mender-release wrapper (`catalog_releases`) holding display
+> metadata, and a top-level container (`catalogs`) holding M:N
+> memberships and per-user subscriptions. The `channel`, `visible`,
+> `published_at`, `published_by` columns moved out of the per-release
+> table — channel membership replaces all of them.
+>
+> **Revised on 2026-05-02:** Slice 8.1 renamed the tables to match
+> the user-facing vocabulary chosen for the SPA (app-store metaphor):
+>
+>   * `catalog_releases`     → `listings`
+>   * `catalogs`             → `channels`
+>   * `catalog_memberships`  → `channel_listings` (catalog_id→channel_id, release_id→listing_id)
+>   * `catalog_subscribers`  → `channel_subscribers` (catalog_id→channel_id)
+>
+> `deployments.catalog_entry_id` was renamed to `deployments.release_id` in
+> slice 8 (still pointing at the listings table after the rename;
+> Postgres tracks FKs by OID so the constraint follows the rename).
+> The CREATE TABLE block below remains the slice-6 shape for
+> historical reference — see `migrations/20260501190000_deployments.up.sql`,
+> `migrations/20260501210000_catalogs.up.sql`, and
+> `migrations/20260502090000_channels_and_listings.up.sql` for the
+> authoritative current-shape DDL.
+
+### 4.6 `catalog_entries` (slice-6 shape, superseded — see revisions above)
 
 ```sql
 CREATE TABLE catalog_entries (

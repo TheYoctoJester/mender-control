@@ -15,6 +15,10 @@ Current operational state, end-to-end test recipe, and resume notes for the
 next session live in **[`docs/PROGRESS.md`](docs/PROGRESS.md)**. Read that
 first if you're picking up after a break.
 
+AI coding agents (Claude Code, Cursor, Aider, Codex CLI, …) should start at
+**[`AGENTS.md`](AGENTS.md)** for the bootstrap reading order, build/test/run
+commands, and the load-bearing decisions that are easy to "improve" away.
+
 ## Layout
 
 The repository follows the layout in [`docs/planning/09-conventions.md`](docs/planning/09-conventions.md) §1:

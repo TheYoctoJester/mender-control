@@ -15,6 +15,7 @@ import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 import type { UserRole } from "../lib/api/types";
@@ -113,7 +114,7 @@ function ProfileCard({
 }) {
   const update = useUpdateUser();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useAutoDismiss();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingValues, setPendingValues] = useState<ProfileValues | null>(null);
 
@@ -215,7 +216,10 @@ function ProfileCard({
             </div>
           ) : null}
           <div className="flex justify-end">
-            <Button type="submit" disabled={update.isPending}>
+            <Button
+              type="submit"
+              disabled={update.isPending || !form.formState.isDirty}
+            >
               {update.isPending ? "Saving…" : "Save"}
             </Button>
           </div>
@@ -261,7 +265,7 @@ function EmailCard({
 }) {
   const update = useUpdateUser();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useAutoDismiss();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingValues, setPendingValues] = useState<EmailValues | null>(null);
 
@@ -278,10 +282,6 @@ function EmailCard({
   function onSubmit(values: EmailValues) {
     setServerError(null);
     setSavedNotice(null);
-    if (values.email === initialEmail) {
-      setSavedNotice("No change.");
-      return;
-    }
     if (isSelf) {
       setPendingValues(values);
       setConfirmOpen(true);
@@ -346,7 +346,10 @@ function EmailCard({
             </div>
           ) : null}
           <div className="flex justify-end">
-            <Button type="submit" disabled={update.isPending}>
+            <Button
+              type="submit"
+              disabled={update.isPending || !form.formState.isDirty}
+            >
               {update.isPending ? "Saving…" : "Update email"}
             </Button>
           </div>
@@ -493,7 +496,7 @@ function PasswordCard({
   const reset = useResetUserPassword();
   const [open, setOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useAutoDismiss(6000);
 
   const form = useForm<PasswordValues>({
     resolver: zodResolver(passwordSchema),

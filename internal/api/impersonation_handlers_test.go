@@ -162,7 +162,7 @@ func TestImpersonate_ThenStop_Roundtrip(t *testing.T) {
 	}
 }
 
-func TestImpersonate_AdminOnlyEndpointsBlockedDuringImpersonation(t *testing.T) {
+func TestImpersonate_PlatformPlatformAdminOnlyEndpointsBlockedDuringImpersonation(t *testing.T) {
 	srv, repo, _, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
@@ -185,7 +185,7 @@ func TestImpersonate_AdminOnlyEndpointsBlockedDuringImpersonation(t *testing.T) 
 	}
 
 	// And starting another impersonation also 403s — the
-	// AdminOnly gate sees alice as the effective user.
+	// PlatformAdminOnly gate sees alice as the effective user.
 	startAgainResp := impersonate(t, srv, sess, csrf, alice.ID)
 	defer startAgainResp.Body.Close()
 	if startAgainResp.StatusCode != http.StatusForbidden {

@@ -12,7 +12,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
-func TestAdminOverview_AdminOnly(t *testing.T) {
+func TestAdminOverview_PlatformAdminOnly(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")

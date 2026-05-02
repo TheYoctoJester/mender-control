@@ -233,7 +233,7 @@ func (s *Server) handleListMyDeployments(w http.ResponseWriter, r *http.Request)
 //
 // Auth-aware: end users can fetch only their own deployments;
 // admins can fetch any. We mount this in the AuthRequired group
-// (not AdminOnly) because end users need read access to their own.
+// (not PlatformAdminOnly) because end users need read access to their own.
 func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseDeploymentID(w, r)
 	if !ok {

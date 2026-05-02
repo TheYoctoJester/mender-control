@@ -158,7 +158,7 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/auth/csrf", s.handleCSRF)
 		// stop-impersonation must be reachable while the effective
 		// role is the impersonated end_user, so it sits OUTSIDE
-		// the AdminOnly subgroup below.
+		// the PlatformAdminOnly subgroup below.
 		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
 		g.Get("/api/v1/me/audit", s.handleListMyAudit)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
@@ -171,7 +171,7 @@ func (s *Server) Routes() http.Handler {
 
 		// Admin-only routes.
 		g.Group(func(a chi.Router) {
-			a.Use(middleware.AdminOnly(s.write403))
+			a.Use(middleware.PlatformAdminOnly(s.write403))
 			a.Get("/api/v1/users", s.handleListUsers)
 			a.Post("/api/v1/users", s.handleCreateUser)
 			a.Get("/api/v1/audit", s.handleListAudit)

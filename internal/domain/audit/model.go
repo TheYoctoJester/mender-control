@@ -49,8 +49,14 @@ const (
 	// rewritten — filtering by "channel" surfaces only events
 	// emitted after the fix.
 	SubjectChannel SubjectType = "channel"
-	SubjectPAT     SubjectType = "pat"
-	SubjectSystem  SubjectType = "system"
+	// SubjectOrganization covers the slice-11 organizations table.
+	// organization.* events stamp subject_type="organization" with
+	// the organization UUID in subject.id; for membership events
+	// (organization.member.add / remove / role_change) the affected
+	// user id rides in metadata.user_id.
+	SubjectOrganization SubjectType = "organization"
+	SubjectPAT          SubjectType = "pat"
+	SubjectSystem       SubjectType = "system"
 )
 
 type Subject struct {

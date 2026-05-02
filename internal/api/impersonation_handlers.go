@@ -18,7 +18,7 @@ import (
 // admin's session row is unchanged; only the impersonated_user_id
 // column flips. After this call /auth/me reports the target user
 // (with `impersonator` set) and every other endpoint behaves as
-// if the target had logged in directly. AdminOnly middleware
+// if the target had logged in directly. PlatformAdminOnly middleware
 // applies, so an admin who is already impersonating cannot start
 // a new impersonation without stopping first (the effective role
 // would be end_user → 403).
@@ -91,7 +91,7 @@ func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 //
 // Clears the impersonated_user_id on the current session row,
 // returning the request's effective identity to the session owner
-// (the admin). Mounted in the AuthRequired group, NOT AdminOnly,
+// (the admin). Mounted in the AuthRequired group, NOT PlatformAdminOnly,
 // because while impersonation is active the effective role is the
 // impersonated user's; an end_user-effective request still needs
 // to be able to "step out" of impersonation. The handler is a

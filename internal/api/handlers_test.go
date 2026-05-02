@@ -376,7 +376,7 @@ func TestCSRF_RejectsMissingHeaderOnPost(t *testing.T) {
 
 // --- Users (admin) ----------------------------------------------------------
 
-func TestListUsers_AdminOnly(t *testing.T) {
+func TestListUsers_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser@example.com", "hunter2!")
@@ -601,7 +601,7 @@ func TestAudit_LogoutEmitsEvent(t *testing.T) {
 
 // --- Audit read endpoint ---------------------------------------------------
 
-func TestListAudit_AdminOnly(t *testing.T) {
+func TestListAudit_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "enduser-audit@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-audit@example.com", "hunter2!")
@@ -715,7 +715,7 @@ const samplePATEnterprise = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0." +
 	"eyJtZW5kZXIucGxhbiI6ImVudGVycHJpc2UiLCJtZW5kZXIudGVuYW50IjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwic3ViIjoiYWUyMyIsImlzcyI6Imhvc3RlZC5tZW5kZXIuaW8iLCJleHAiOjk5OTk5OTk5OTksImlhdCI6MSwibWVuZGVyLmFkZG9ucyI6W3sibmFtZSI6InRyb3VibGVzaG9vdCIsImVuYWJsZWQiOnRydWV9XX0." +
 	"sig"
 
-func TestSystemMenderTest_AdminOnly(t *testing.T) {
+func TestSystemMenderTest_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "enduser-system@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-system@example.com", "hunter2!")
@@ -926,7 +926,7 @@ func TestPutMenderPAT_RejectsPATWithoutJTI(t *testing.T) {
 	}
 }
 
-func TestPutMenderPAT_AdminOnly(t *testing.T) {
+func TestPutMenderPAT_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}})
 	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser@example.com", "hunter2!")
@@ -953,7 +953,7 @@ func makeTestPAT(t *testing.T, body map[string]any) string {
 
 // --- Devices list ----------------------------------------------------------
 
-func TestListDevices_AdminOnly(t *testing.T) {
+func TestListDevices_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "enduser-dev@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-dev@example.com", "hunter2!")
@@ -1096,7 +1096,7 @@ func TestListDevices_RejectsBadStatus(t *testing.T) {
 
 // --- System config GET / PATCH ---------------------------------------------
 
-func TestGetSystemConfig_AdminOnly(t *testing.T) {
+func TestGetSystemConfig_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "enduser-cfg@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-cfg@example.com", "hunter2!")

@@ -80,6 +80,14 @@ const (
 	ActionOrgMemberAdd        = "organization.member.add"
 	ActionOrgMemberRemove     = "organization.member.remove"
 	ActionOrgMemberRoleChange = "organization.member.role_change"
+
+	// Slice 12 claim workflow. All stamped subject_type=device
+	// with claim_id (and other relevant ids) in metadata.
+	ActionClaimCreate     = "claim.create"
+	ActionClaimCancel     = "claim.cancel"
+	ActionClaimAccept     = "claim.accept"
+	ActionClaimReject     = "claim.reject"
+	ActionClaimAutoReject = "claim.auto_reject"
 )
 
 // Event is the audit record persisted in the audit_events table. ActorID is

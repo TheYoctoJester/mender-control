@@ -627,3 +627,58 @@ type MyOrganizationItem struct {
 type MyOrganizationsResponse struct {
 	Items []MyOrganizationItem `json:"items"`
 }
+
+// --- Claims (slice 12) ----------------------------------------------------
+
+type ClaimResponse struct {
+	ID                  uuid.UUID  `json:"id"`
+	DeviceID            uuid.UUID  `json:"device_id"`
+	OrganizationID      uuid.UUID  `json:"organization_id"`
+	ClaimantID          uuid.UUID  `json:"claimant_id"`
+	ClaimantEmail       string     `json:"claimant_email"`
+	ClaimantDisplayName string     `json:"claimant_display_name"`
+	DeviceName          string     `json:"device_name"`
+	DeviceType          string     `json:"device_type"`
+	Status              string     `json:"status"`
+	Note                string     `json:"note"`
+	ResolvedAt          *time.Time `json:"resolved_at"`
+	ResolvedBy          *uuid.UUID `json:"resolved_by"`
+	ResolutionNote      string     `json:"resolution_note"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+}
+
+type CreateClaimRequest struct {
+	Note string `json:"note" validate:"omitempty,max=4096"`
+}
+
+type ResolveClaimRequest struct {
+	Note string `json:"note" validate:"omitempty,max=4096"`
+}
+
+type ListClaimsResponse struct {
+	Items []ClaimResponse `json:"items"`
+}
+
+// AcceptClaimResponse echoes both the resolved Claim and the
+// freshly-created Ownership so the SPA can update both queries
+// without a follow-up round-trip.
+type AcceptClaimResponse struct {
+	Claim     ClaimResponse     `json:"claim"`
+	Ownership OwnershipResponse `json:"ownership"`
+}
+
+// --- Inbox (slice 12) -----------------------------------------------------
+
+type InboxResponse struct {
+	PendingClaimsCount int         `json:"pending_claims_count"`
+	Items              []InboxItem `json:"items"`
+}
+
+// InboxItem is a typed envelope so the SPA can dispatch on Type.
+// Today the only Type is "device_claim"; future entry types
+// (PAT expiring, deployment failed) can land beside it.
+type InboxItem struct {
+	Type  string         `json:"type"`
+	Claim *ClaimResponse `json:"claim,omitempty"`
+}

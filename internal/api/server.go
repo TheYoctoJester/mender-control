@@ -19,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
+	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
@@ -59,6 +60,7 @@ type Server struct {
 	ownerships     ownership.Repository
 	channels       channel.Repository
 	organizations  organization.Repository
+	claims         claim.Repository
 	deployments    deployment.Repository
 	releases       release.Repository
 	overview       overview.Repository
@@ -84,6 +86,7 @@ type ServerDeps struct {
 	Ownerships     ownership.Repository
 	Channels       channel.Repository
 	Organizations  organization.Repository
+	Claims         claim.Repository
 	Deployments    deployment.Repository
 	Releases       release.Repository
 	Overview       overview.Repository
@@ -110,6 +113,7 @@ func NewServer(d ServerDeps) *Server {
 		ownerships:     d.Ownerships,
 		channels:       d.Channels,
 		organizations:  d.Organizations,
+		claims:         d.Claims,
 		deployments:    d.Deployments,
 		releases:       d.Releases,
 		overview:       d.Overview,
@@ -194,6 +198,18 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/devices/{id}", s.handleGetDevice)
 		g.Get("/api/v1/devices/{id}/deployments", s.handleListDeviceDeployments)
 		g.Patch("/api/v1/devices/{id}/organization", s.handleMoveDeviceToOrganization)
+
+		// Slice 12: claim workflow. Create/cancel are
+		// member-scoped (any authenticated user with a shared
+		// org with the device). The pending-list per device is
+		// admin-scoped via OrgAdminOnly resolved against the
+		// device's organization_id.
+		g.Post("/api/v1/devices/{id}/claim", s.handleCreateClaim)
+		g.Delete("/api/v1/devices/{id}/claim", s.handleCancelClaim)
+		g.Get("/api/v1/me/claims", s.handleListMyClaims)
+		deviceClaimsAdmin := middleware.OrgAdminOnly(
+			middleware.MembershipFromRepo(s.organizations), s.claimOrgIDFromURL, s.write403)
+		g.With(deviceClaimsAdmin).Get("/api/v1/devices/{id}/claims", s.handleListDeviceClaims)
 
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)

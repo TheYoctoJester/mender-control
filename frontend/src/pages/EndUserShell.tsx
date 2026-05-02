@@ -19,7 +19,8 @@ const sections = [
     label: "Yours",
     items: [
       { to: "/me/devices", label: "Devices" },
-      { to: "/me/channel", label: "Releases" },
+      { to: "/me/listings", label: "Releases" },
+      { to: "/me/audit", label: "Activity" },
       { to: "/me/deployments", label: "Deployments" },
     ],
   },

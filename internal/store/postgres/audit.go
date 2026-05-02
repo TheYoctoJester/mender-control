@@ -113,6 +113,55 @@ func (r *AuditRepository) List(ctx context.Context, filter audit.ListFilter) (pa
 	return page, nil
 }
 
+// ListForEndUser is the /me/audit feed: events the user is the
+// actor of, OR events whose subject is a device they actively own.
+// All rows are auth-scoped at the SQL level so a misuse on the
+// handler side can't leak someone else's events.
+func (r *AuditRepository) ListForEndUser(ctx context.Context, userID uuid.UUID, filter audit.ListFilter) (pagination.Page[audit.Event], error) {
+	pr := filter.PageRequest.Normalized()
+	cursor, err := DecodeCursor(pr.Cursor)
+	if err != nil {
+		return pagination.Page[audit.Event]{}, err
+	}
+	params := gen.ListEndUserAuditParams{
+		UserID:   userID,
+		PageSize: int32(pr.PageSize) + 1, //nolint:gosec
+	}
+	if filter.From != nil {
+		params.FromTs = toTimestamptz(*filter.From)
+	}
+	if filter.To != nil {
+		params.ToTs = toTimestamptz(*filter.To)
+	}
+	if !cursor.K.IsZero() {
+		params.CursorOccurredAt = toTimestamptz(cursor.K)
+		id := cursor.I
+		params.CursorID = &id
+	}
+	rows, err := r.q().ListEndUserAudit(ctx, params)
+	if err != nil {
+		return pagination.Page[audit.Event]{}, fmt.Errorf("listing end-user audit events: %w", err)
+	}
+	more := len(rows) > pr.PageSize
+	if more {
+		rows = rows[:pr.PageSize]
+	}
+	items := make([]audit.Event, 0, len(rows))
+	for _, row := range rows {
+		ev, convErr := rowToAuditEvent(row)
+		if convErr != nil {
+			return pagination.Page[audit.Event]{}, fmt.Errorf("converting audit row %s: %w", row.ID, convErr)
+		}
+		items = append(items, ev)
+	}
+	page := pagination.Page[audit.Event]{Items: items}
+	if more && len(items) > 0 {
+		last := items[len(items)-1]
+		page.NextCursor = EncodeCursor(Cursor{K: last.OccurredAt, I: last.ID})
+	}
+	return page, nil
+}
+
 func rowToAuditEvent(g gen.AuditEvent) (audit.Event, error) {
 	var meta map[string]any
 	if len(g.Metadata) > 0 {

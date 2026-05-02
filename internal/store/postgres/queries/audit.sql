@@ -24,3 +24,34 @@ WHERE
     )
 ORDER BY occurred_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::INTEGER;
+
+-- name: ListEndUserAudit :many
+-- End-user audit feed: events where the caller is the actor, OR
+-- the subject is a device they actively own. The
+-- actively_owned_devices CTE is materialised once per call;
+-- subject_id values are stored as TEXT so we compare to the
+-- string form of the device UUID.
+WITH actively_owned_devices AS (
+    SELECT device_id::TEXT AS device_id_text
+    FROM ownerships
+    WHERE owner_id = sqlc.arg(user_id)::UUID
+      AND unassigned_at IS NULL
+)
+SELECT id, occurred_at, actor_id, actor_email, action,
+       subject_type, subject_id, severity, metadata
+FROM audit_events
+WHERE (
+        actor_id = sqlc.arg(user_id)::UUID
+        OR (
+            subject_type = 'device'
+            AND subject_id IN (SELECT device_id_text FROM actively_owned_devices)
+        )
+    )
+    AND (sqlc.narg(from_ts)::TIMESTAMPTZ IS NULL OR occurred_at >= sqlc.narg(from_ts)::TIMESTAMPTZ)
+    AND (sqlc.narg(to_ts)::TIMESTAMPTZ IS NULL OR occurred_at <= sqlc.narg(to_ts)::TIMESTAMPTZ)
+    AND (
+        sqlc.narg(cursor_occurred_at)::TIMESTAMPTZ IS NULL
+        OR (occurred_at, id) < (sqlc.narg(cursor_occurred_at)::TIMESTAMPTZ, sqlc.narg(cursor_id)::UUID)
+    )
+ORDER BY occurred_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::INTEGER;

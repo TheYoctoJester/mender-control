@@ -44,6 +44,11 @@ func (s *Service) List(ctx context.Context, filter ListFilter) (pagination.Page[
 	return s.repo.List(ctx, filter)
 }
 
+// ListForEndUser proxies the repository's user-scoped list.
+func (s *Service) ListForEndUser(ctx context.Context, userID uuid.UUID, filter ListFilter) (pagination.Page[Event], error) {
+	return s.repo.ListForEndUser(ctx, userID, filter)
+}
+
 // Record builds an Event from the input and persists it. It never returns an
 // error to the caller: persistence failures are logged at WARN with the full
 // event payload so the operator can recover the missing entry from logs if

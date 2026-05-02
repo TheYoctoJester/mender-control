@@ -160,6 +160,7 @@ func (s *Server) Routes() http.Handler {
 		// role is the impersonated end_user, so it sits OUTSIDE
 		// the AdminOnly subgroup below.
 		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
+		g.Get("/api/v1/me/audit", s.handleListMyAudit)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
 		g.Get("/api/v1/me/listings", s.handleListMyListings)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)

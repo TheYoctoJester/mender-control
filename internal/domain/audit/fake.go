@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/google/uuid"
+
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 )
 
@@ -14,8 +16,9 @@ import (
 // packages. It preserves insertion order and supports the filters used by
 // the read endpoint.
 type Fake struct {
-	mu     sync.Mutex
-	events []Event
+	mu                  sync.Mutex
+	events              []Event
+	endUserOwnedDevices func(userID uuid.UUID) []string
 }
 
 func NewFake() *Fake { return &Fake{} }
@@ -67,6 +70,63 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Event
 		return matches[i].ID.String() > matches[j].ID.String()
 	})
 
+	if len(matches) > pr.PageSize {
+		matches = matches[:pr.PageSize]
+	}
+	total := len(matches)
+	return pagination.Page[Event]{Items: matches, Total: &total}, nil
+}
+
+// SetOwnedDevicesLookup wires a function that returns the device
+// IDs (as strings — matching audit_events.subject_id) the user
+// actively owns. Tests that exercise ListForEndUser register one;
+// tests that don't can leave the default (no devices) in place.
+func (f *Fake) SetOwnedDevicesLookup(fn func(userID uuid.UUID) []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.endUserOwnedDevices = fn
+}
+
+// ListForEndUser implements the /me/audit predicate: events where
+// the user is the actor, OR the subject is a device they own. Time
+// filters apply; the user-supplied filters that the admin path
+// uses (ActorID, SubjectType, SubjectID, Action, Severity) are
+// ignored to keep the predicate simple and consistent with the
+// SQL implementation.
+func (f *Fake) ListForEndUser(_ context.Context, userID uuid.UUID, filter ListFilter) (pagination.Page[Event], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr := filter.PageRequest.Normalized()
+	owned := map[string]struct{}{}
+	if f.endUserOwnedDevices != nil {
+		for _, id := range f.endUserOwnedDevices(userID) {
+			owned[id] = struct{}{}
+		}
+	}
+	matches := make([]Event, 0, len(f.events))
+	for _, e := range f.events {
+		if filter.From != nil && e.OccurredAt.Before(*filter.From) {
+			continue
+		}
+		if filter.To != nil && e.OccurredAt.After(*filter.To) {
+			continue
+		}
+		isActor := e.ActorID != nil && *e.ActorID == userID
+		isOwnedDevice := e.Subject.Type == SubjectDevice
+		if isOwnedDevice {
+			_, isOwnedDevice = owned[e.Subject.ID]
+		}
+		if !isActor && !isOwnedDevice {
+			continue
+		}
+		matches = append(matches, e)
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		if !matches[i].OccurredAt.Equal(matches[j].OccurredAt) {
+			return matches[i].OccurredAt.After(matches[j].OccurredAt)
+		}
+		return matches[i].ID.String() > matches[j].ID.String()
+	})
 	if len(matches) > pr.PageSize {
 		matches = matches[:pr.PageSize]
 	}

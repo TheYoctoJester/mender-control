@@ -96,6 +96,9 @@ func (f failingRepo) Append(_ context.Context, _ Event) error { return f.err }
 func (f failingRepo) List(_ context.Context, _ ListFilter) (pagination.Page[Event], error) {
 	return pagination.Page[Event]{}, f.err
 }
+func (f failingRepo) ListForEndUser(_ context.Context, _ uuid.UUID, _ ListFilter) (pagination.Page[Event], error) {
+	return pagination.Page[Event]{}, f.err
+}
 
 func TestService_Record_StampsActor(t *testing.T) {
 	repo := NewFake()

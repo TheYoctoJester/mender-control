@@ -121,3 +121,81 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 	}
 	return items, nil
 }
+
+const listEndUserAudit = `-- name: ListEndUserAudit :many
+WITH actively_owned_devices AS (
+    SELECT device_id::TEXT AS device_id_text
+    FROM ownerships
+    WHERE owner_id = $1::UUID
+      AND unassigned_at IS NULL
+)
+SELECT id, occurred_at, actor_id, actor_email, action,
+       subject_type, subject_id, severity, metadata
+FROM audit_events
+WHERE (
+        actor_id = $1::UUID
+        OR (
+            subject_type = 'device'
+            AND subject_id IN (SELECT device_id_text FROM actively_owned_devices)
+        )
+    )
+    AND ($2::TIMESTAMPTZ IS NULL OR occurred_at >= $2::TIMESTAMPTZ)
+    AND ($3::TIMESTAMPTZ IS NULL OR occurred_at <= $3::TIMESTAMPTZ)
+    AND (
+        $4::TIMESTAMPTZ IS NULL
+        OR (occurred_at, id) < ($4::TIMESTAMPTZ, $5::UUID)
+    )
+ORDER BY occurred_at DESC, id DESC
+LIMIT $6::INTEGER
+`
+
+type ListEndUserAuditParams struct {
+	UserID           uuid.UUID
+	FromTs           pgtype.Timestamptz
+	ToTs             pgtype.Timestamptz
+	CursorOccurredAt pgtype.Timestamptz
+	CursorID         *uuid.UUID
+	PageSize         int32
+}
+
+// End-user audit feed: events where the caller is the actor, OR
+// the subject is a device they actively own. The
+// actively_owned_devices CTE is materialised once per call;
+// subject_id values are stored as TEXT so we compare to the
+// string form of the device UUID.
+func (q *Queries) ListEndUserAudit(ctx context.Context, arg ListEndUserAuditParams) ([]AuditEvent, error) {
+	rows, err := q.db.Query(ctx, listEndUserAudit,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.CursorOccurredAt,
+		arg.CursorID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditEvent{}
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.ActorID,
+			&i.ActorEmail,
+			&i.Action,
+			&i.SubjectType,
+			&i.SubjectID,
+			&i.Severity,
+			&i.Metadata,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

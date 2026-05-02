@@ -110,6 +110,84 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GET /api/v1/me/audit (any authenticated user)
+//
+// Returns audit events the caller is allowed to see: events
+// where they are the actor, OR the subject is a device they
+// actively own. The user filters from the admin endpoint
+// (action, subject_type, etc.) are not exposed here — the
+// end-user feed is intentionally narrow.
+func (s *Server) handleListMyAudit(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	q := r.URL.Query()
+	filter := audit.ListFilter{
+		PageRequest: pagination.PageRequest{
+			Cursor:  q.Get("cursor"),
+			SortBy:  "occurred_at",
+			SortDir: pagination.Direction(q.Get("sort_dir")),
+		},
+	}
+	if v := q.Get("from"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "from: must be RFC 3339")
+			return
+		}
+		filter.From = &t
+	}
+	if v := q.Get("to"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "to: must be RFC 3339")
+			return
+		}
+		filter.To = &t
+	}
+	if filter.From != nil && filter.To != nil {
+		if filter.To.Before(*filter.From) {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "to: must not be before from")
+			return
+		}
+		if filter.To.Sub(*filter.From) > MaxAuditDateRange {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"date range exceeds 90 days; paginate across multiple requests")
+			return
+		}
+	}
+	if v := q.Get("page_size"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "page_size: must be an integer")
+			return
+		}
+		filter.PageSize = n
+	}
+
+	page, err := s.auditSvc.ListForEndUser(r.Context(), actor.ID, filter)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	actors, err := s.resolveAuditActors(r, page.Items)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	items := make([]dto.AuditEventItem, 0, len(page.Items))
+	for _, e := range page.Items {
+		items = append(items, dto.AuditEventItemFromDomain(e, actors[actorKey(e)]))
+	}
+	writeJSON(w, http.StatusOK, dto.ListAuditResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+		Total:      page.Total,
+	})
+}
+
 // resolveAuditActors returns a map keyed by actor UUID -> AuditActor with
 // display name filled from the users table. Events with nil ActorID get nil
 // in the output map; deleted/missing users get their denormalized email and

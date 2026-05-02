@@ -51,6 +51,12 @@ type MeResponse struct {
 	// impersonation. The SPA reads it to render a "you are
 	// impersonating X — stop" banner across both shells.
 	Impersonator *UserBrief `json:"impersonator,omitempty"`
+	// AdminOrganizationIDs lists every organization the caller is
+	// an admin of (slice 11). The SPA uses it to decide whether to
+	// render the admin shell at all and to show org-admin-only nav
+	// entries; the backend still enforces authorization on every
+	// request, so this is a UX hint rather than a security boundary.
+	AdminOrganizationIDs []uuid.UUID `json:"admin_organization_ids"`
 }
 
 func MeResponseFromDomain(u user.User) MeResponse {

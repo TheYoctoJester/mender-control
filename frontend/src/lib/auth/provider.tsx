@@ -12,6 +12,7 @@ import { AuthContext, type AuthContextValue, type AuthStatus } from "./context";
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserBrief | null>(null);
   const [impersonator, setImpersonator] = useState<UserBrief | null>(null);
+  const [adminOrganizationIDs, setAdminOrganizationIDs] = useState<string[]>([]);
   const [status, setStatus] = useState<AuthStatus>("loading");
   const inFlight = useRef<Promise<void> | null>(null);
 
@@ -25,11 +26,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const me = await apiRequest<AuthMeResponse>("/api/v1/auth/me");
         setUser(me);
         setImpersonator(me.impersonator ?? null);
+        setAdminOrganizationIDs(me.admin_organization_ids ?? []);
         setStatus("authenticated");
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           setUser(null);
           setImpersonator(null);
+          setAdminOrganizationIDs([]);
           setStatus("anonymous");
           return;
         }
@@ -38,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // login page renders.
         setUser(null);
         setImpersonator(null);
+        setAdminOrganizationIDs([]);
         setStatus("anonymous");
       }
     })();
@@ -70,6 +74,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     setUser(res.user);
     setImpersonator(null);
+    // login response is thinner than /auth/me — we don't get the
+    // admin_organization_ids list here. Trigger an /auth/me round-trip
+    // so the org-admin gates resolve correctly on first paint.
+    void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
+      setAdminOrganizationIDs(me.admin_organization_ids ?? []);
+    }).catch(() => {
+      // best-effort: leave the list empty until refresh.
+      setAdminOrganizationIDs([]);
+    });
     setStatus("authenticated");
     return res.user;
   }, []);
@@ -83,6 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setUser(null);
     setImpersonator(null);
+    setAdminOrganizationIDs([]);
     setStatus("anonymous");
   }, []);
 
@@ -93,6 +107,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setUser(res.user);
     setImpersonator(res.impersonator ?? null);
+    // The impersonated user's admin orgs differ from the
+    // impersonator's; pull the fresh list.
+    void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
+      setAdminOrganizationIDs(me.admin_organization_ids ?? []);
+    }).catch(() => setAdminOrganizationIDs([]));
     setStatus("authenticated");
     return res.user;
   }, []);
@@ -104,6 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setUser(res.user);
     setImpersonator(null);
+    void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
+      setAdminOrganizationIDs(me.admin_organization_ids ?? []);
+    }).catch(() => setAdminOrganizationIDs([]));
     setStatus("authenticated");
     return res.user;
   }, []);
@@ -112,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       impersonator,
+      adminOrganizationIDs,
       status,
       login,
       logout,
@@ -119,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       impersonate,
       stopImpersonating,
     }),
-    [user, impersonator, status, login, logout, refresh, impersonate, stopImpersonating],
+    [user, impersonator, adminOrganizationIDs, status, login, logout, refresh, impersonate, stopImpersonating],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

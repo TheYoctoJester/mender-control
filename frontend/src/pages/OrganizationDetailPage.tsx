@@ -1,0 +1,283 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useListUsers } from "../lib/queries/users";
+import {
+  useAddOrganizationMember,
+  useGetOrganization,
+  useListOrganizationMembers,
+  useRemoveOrganizationMember,
+  useUpdateOrganization,
+  useUpdateOrganizationMember,
+} from "../lib/queries/organizations";
+import { Button } from "../lib/ui/Button";
+import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { Field, Input, Select, Textarea } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
+import { Pill } from "../lib/ui/Status";
+import { Td, Th } from "../lib/ui/Table";
+import { ApiError } from "../lib/api/client";
+import { formatTimestamp } from "../lib/format";
+
+// OrganizationDetailPage shows one org's metadata + members, with
+// add/remove/role-change controls. The ≥1-admin invariant is
+// enforced server-side; the UI surfaces the 422 cleanly.
+export function OrganizationDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const detail = useGetOrganization(id);
+  const update = useUpdateOrganization();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (detail.data) {
+      setName(detail.data.name);
+      setDescription(detail.data.description);
+    }
+  }, [detail.data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (detail.isLoading) {
+    return <StatePanel kind="loading" />;
+  }
+  if (detail.isError || !detail.data) {
+    return <StatePanel kind="error" error={detail.error} message="Failed to load organization." />;
+  }
+
+  const o = detail.data;
+
+  async function onSaveMeta() {
+    setSaveError(null);
+    try {
+      await update.mutateAsync({ id: o.id, body: { name, description } });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSaveError(err.message || "Could not save.");
+        return;
+      }
+      setSaveError("Could not save. Network error?");
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="text-xs">
+        <Link to="/organizations" className="text-slate-500 hover:underline dark:text-slate-400">
+          ← All organizations
+        </Link>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>{o.name}</CardTitle>
+        </CardHeader>
+        <CardBody>
+          <Field label="Name" htmlFor="od-name">
+            <Input id="od-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Description" htmlFor="od-desc">
+            <Textarea
+              id="od-desc"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Field>
+          {saveError ? (
+            <div className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+              {saveError}
+            </div>
+          ) : null}
+          <div className="mt-3 flex justify-end">
+            <Button onClick={() => void onSaveMeta()} disabled={update.isPending}>
+              {update.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
+
+      <MembersCard orgID={o.id} />
+    </div>
+  );
+}
+
+function MembersCard({ orgID }: { orgID: string }) {
+  const members = useListOrganizationMembers(orgID);
+  const users = useListUsers({ page_size: 200 });
+  const add = useAddOrganizationMember();
+  const remove = useRemoveOrganizationMember();
+  const updateRole = useUpdateOrganizationMember();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [selectedUser, setSelectedUser] = useState("");
+  const [selectedRole, setSelectedRole] = useState<"admin" | "member">("member");
+  const [error, setError] = useState<string | null>(null);
+
+  const candidates = useMemo(() => {
+    const have = new Set((members.data ?? []).map((m) => m.user_id));
+    return (users.data?.items ?? []).filter((u) => !have.has(u.id));
+  }, [members.data, users.data?.items]);
+
+  async function onAdd() {
+    if (!selectedUser) return;
+    setError(null);
+    try {
+      await add.mutateAsync({
+        orgID,
+        body: { user_id: selectedUser, role: selectedRole },
+      });
+      setSelectedUser("");
+      setSelectedRole("member");
+      setPickerOpen(false);
+    } catch (err) {
+      setError((err as Error).message ?? "Could not add member.");
+    }
+  }
+
+  async function onRoleChange(userID: string, role: "admin" | "member") {
+    setError(null);
+    try {
+      await updateRole.mutateAsync({ orgID, userID, body: { role } });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        setError("Cannot demote the last admin. Add another admin first.");
+        return;
+      }
+      setError((err as Error).message ?? "Could not change role.");
+    }
+  }
+
+  async function onRemove(userID: string, email: string) {
+    if (!confirm(`Remove ${email} from this organization?`)) return;
+    setError(null);
+    try {
+      await remove.mutateAsync({ orgID, userID });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        setError(`Cannot remove ${email}: would leave the org without an admin.`);
+        return;
+      }
+      setError((err as Error).message ?? "Could not remove.");
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <CardTitle>Members</CardTitle>
+          {!pickerOpen ? (
+            <Button size="sm" onClick={() => setPickerOpen(true)} disabled={!candidates.length}>
+              {candidates.length ? "Add member" : "All users in org"}
+            </Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardBody>
+        {pickerOpen ? (
+          <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800">
+            <div className="flex-1 min-w-[16rem]">
+              <Field label="User" htmlFor="om-user">
+                <Select
+                  id="om-user"
+                  value={selectedUser}
+                  onChange={(e) => setSelectedUser(e.target.value)}
+                >
+                  <option value="">Select a user…</option>
+                  {candidates.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.email} — {u.display_name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <div className="w-40">
+              <Field label="Role" htmlFor="om-role">
+                <Select
+                  id="om-role"
+                  value={selectedRole}
+                  onChange={(e) => setSelectedRole(e.target.value as "admin" | "member")}
+                >
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                </Select>
+              </Field>
+            </div>
+            <Button onClick={() => void onAdd()} disabled={!selectedUser || add.isPending}>
+              {add.isPending ? "Adding…" : "Add"}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPickerOpen(false);
+                setSelectedUser("");
+                setSelectedRole("member");
+                setError(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : null}
+        {error ? (
+          <div className="mb-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            {error}
+          </div>
+        ) : null}
+        {members.isLoading ? (
+          <StatePanel kind="loading" />
+        ) : members.isError ? (
+          <StatePanel kind="error" error={members.error} message="Failed to load members." />
+        ) : !members.data?.length ? (
+          <StatePanel kind="empty" message="No members yet. Click Add member above." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+              <thead className="bg-slate-50 dark:bg-slate-950">
+                <tr>
+                  <Th>Email</Th>
+                  <Th>Name</Th>
+                  <Th>Role</Th>
+                  <Th>Joined</Th>
+                  <Th>{" "}</Th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {members.data.map((m) => (
+                  <tr key={m.user_id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                    <Td>{m.email}</Td>
+                    <Td>{m.display_name}</Td>
+                    <Td>
+                      <Select
+                        value={m.role}
+                        onChange={(e) => void onRoleChange(m.user_id, e.target.value as "admin" | "member")}
+                      >
+                        <option value="member">Member</option>
+                        <option value="admin">Admin</option>
+                      </Select>
+                    </Td>
+                    <Td>
+                      <span className="font-mono text-xs">{formatTimestamp(m.joined_at)}</span>
+                    </Td>
+                    <Td>
+                      <div className="flex items-center justify-end gap-2">
+                        <Pill tone={m.global_role === "platform_admin" ? "warning" : "neutral"}>
+                          {m.global_role}
+                        </Pill>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void onRemove(m.user_id, m.email)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  );
+}

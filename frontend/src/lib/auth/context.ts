@@ -14,6 +14,10 @@ export type AuthContextValue = {
   // `user` on behalf of an admin. The SPA reads it to render the
   // banner; the underlying session cookie is unchanged.
   impersonator: UserBrief | null;
+  // adminOrganizationIDs is the slice-11 list of orgs the caller is
+  // org-admin of. Empty for regular non-admin users; ignored when
+  // user.role === "platform_admin" (those are admins of every org).
+  adminOrganizationIDs: string[];
   status: AuthStatus;
   login: (req: LoginRequest) => Promise<UserBrief>;
   logout: () => Promise<void>;

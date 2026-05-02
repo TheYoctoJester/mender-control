@@ -32,6 +32,10 @@ export type User = UserBrief & {
 // impersonation banner.
 export type AuthMeResponse = UserBrief & {
   impersonator?: UserBrief;
+  // Slice 11: organization ids the caller holds the org-admin role
+  // in. Empty for regular users without admin membership; ignored
+  // for platform_admin (they are admins of every org implicitly).
+  admin_organization_ids: string[];
 };
 
 export type ImpersonationStateResponse = {
@@ -105,6 +109,65 @@ export type ListAuditParams = {
   page_size?: number;
   cursor?: string;
   sort_dir?: "asc" | "desc";
+};
+
+// --- Organizations (slice 11) ------------------------------------------
+
+export type Organization = {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ListOrganizationsResponse = {
+  items: Organization[];
+};
+
+export type CreateOrganizationRequest = {
+  name: string;
+  description?: string;
+};
+
+export type UpdateOrganizationRequest = {
+  name?: string;
+  description?: string;
+};
+
+export type OrganizationMember = {
+  user_id: string;
+  organization_id: string;
+  email: string;
+  display_name: string;
+  global_role: UserRole;
+  role: "admin" | "member";
+  joined_at: string;
+};
+
+export type AddOrganizationMemberRequest = {
+  user_id: string;
+  role: "admin" | "member";
+};
+
+export type UpdateOrganizationMemberRequest = {
+  role: "admin" | "member";
+};
+
+export type MyOrganizationItem = {
+  organization_id: string;
+  name: string;
+  description: string;
+  role: "admin" | "member";
+  joined_at: string;
+};
+
+export type MyOrganizationsResponse = {
+  items: MyOrganizationItem[];
+};
+
+export type MoveDeviceRequest = {
+  organization_id: string;
 };
 
 export type SystemConfigBranding = {

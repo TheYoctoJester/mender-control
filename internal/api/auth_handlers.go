@@ -8,6 +8,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -84,6 +85,19 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if imp, ok := impersonatorFromContext(r.Context()); ok {
 		brief := dto.UserBriefFromDomain(imp)
 		resp.Impersonator = &brief
+	}
+	// Slice 11: surface the caller's admin orgs so the SPA can
+	// render the admin shell for org admins (regular users with
+	// at least one admin membership) without a second round-trip.
+	if s.organizations != nil {
+		memberships, err := s.organizations.ListMembershipsForUser(r.Context(), u.ID)
+		if err == nil {
+			for _, m := range memberships {
+				if m.Role == organization.RoleAdmin {
+					resp.AdminOrganizationIDs = append(resp.AdminOrganizationIDs, m.OrganizationID)
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

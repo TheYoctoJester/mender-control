@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -542,11 +543,19 @@ func (s *Server) recordChannelEvent(r *http.Request, action string, subjectID uu
 	}
 	actor, _ := userFromContext(r.Context())
 	id := actor.ID
+	// Action namespace decides subject type. listing.* operates on
+	// a Listing; channel.* (including channel.listing.* and
+	// channel.subscriber.*) operates on a Channel — the related
+	// listing or user id rides in metadata.label.
+	subjectType := audit.SubjectChannel
+	if strings.HasPrefix(action, "listing.") {
+		subjectType = audit.SubjectListing
+	}
 	s.auditSvc.Record(r.Context(), audit.Input{
 		ActorID:    &id,
 		ActorEmail: actor.Email,
 		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectListing, ID: subjectID.String()},
+		Subject:    audit.Subject{Type: subjectType, ID: subjectID.String()},
 		Severity:   audit.SeverityInfo,
 		Metadata: map[string]any{
 			"label": label,

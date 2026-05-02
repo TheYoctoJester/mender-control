@@ -20,12 +20,16 @@ const severityTone = {
 // "catalog_entry" string is preserved verbatim for backward
 // compatibility (slice 8.1 renamed the constant to SubjectListing
 // but kept the persisted string); the dropdown shows "listing" for
-// readability.
+// readability. "channel" is a separate subject as of 2026-05-02 —
+// channel.* events emitted before that date appear under
+// "catalog_entry" because of an earlier mis-stamping; that history
+// is not rewritten.
 const SUBJECT_TYPES: { value: string; label: string }[] = [
   { value: "user", label: "user" },
   { value: "device", label: "device" },
   { value: "deployment", label: "deployment" },
   { value: "catalog_entry", label: "listing" },
+  { value: "channel", label: "channel" },
   { value: "pat", label: "pat" },
   { value: "system", label: "system" },
 ];

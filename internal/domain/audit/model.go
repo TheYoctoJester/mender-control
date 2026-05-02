@@ -41,6 +41,14 @@ const (
 	// constant by its updated name; the wire/storage value is
 	// unchanged.
 	SubjectListing SubjectType = "catalog_entry"
+	// SubjectChannel covers the slice-8 channels container. Until
+	// 2026-05-02 channel.* events were misemitted under
+	// SubjectListing because no constant existed; rows from before
+	// that date carry subject_type="catalog_entry" with a channel
+	// UUID in subject.id. Append-only: those rows are not
+	// rewritten — filtering by "channel" surfaces only events
+	// emitted after the fix.
+	SubjectChannel SubjectType = "channel"
 	SubjectPAT     SubjectType = "pat"
 	SubjectSystem  SubjectType = "system"
 )

@@ -16,10 +16,10 @@ import type {
 const meListingsKey = ["me", "channel"] as const;
 
 export const listingKeys = {
-  all: ["channel-releases"] as const,
+  all: ["listings"] as const,
   list: (params: ListListingsParams) =>
-    ["channel-releases", "list", params] as const,
-  byId: (id: string) => ["channel-releases", "byId", id] as const,
+    ["listings", "list", params] as const,
+  byId: (id: string) => ["listings", "byId", id] as const,
 };
 
 export const channelKeys = {
@@ -34,7 +34,7 @@ export function useListListings(params: ListListingsParams = {}) {
   return useQuery({
     queryKey: listingKeys.list(params),
     queryFn: ({ signal }) =>
-      apiRequest<Page<Listing>>("/api/v1/channel-releases", {
+      apiRequest<Page<Listing>>("/api/v1/listings", {
         signal,
         query: params,
       }),
@@ -43,10 +43,10 @@ export function useListListings(params: ListListingsParams = {}) {
 
 export function useGetListing(id: string | undefined) {
   return useQuery({
-    queryKey: id ? listingKeys.byId(id) : ["channel-releases", "byId", "_"],
+    queryKey: id ? listingKeys.byId(id) : ["listings", "byId", "_"],
     enabled: !!id,
     queryFn: ({ signal }) =>
-      apiRequest<Listing>(`/api/v1/channel-releases/${id}`, { signal }),
+      apiRequest<Listing>(`/api/v1/listings/${id}`, { signal }),
   });
 }
 
@@ -54,7 +54,7 @@ export function useCreateListing() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (req: CreateListingRequest) =>
-      apiRequest<Listing>("/api/v1/channel-releases", { method: "POST", body: req }),
+      apiRequest<Listing>("/api/v1/listings", { method: "POST", body: req }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: listingKeys.all });
       void qc.invalidateQueries({ queryKey: meListingsKey });
@@ -66,7 +66,7 @@ export function useUpdateListing() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateListingRequest }) =>
-      apiRequest<Listing>(`/api/v1/channel-releases/${id}`, { method: "PATCH", body }),
+      apiRequest<Listing>(`/api/v1/listings/${id}`, { method: "PATCH", body }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: listingKeys.all });
       void qc.invalidateQueries({ queryKey: channelKeys.all });
@@ -79,7 +79,7 @@ export function useDeleteListing() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
-      apiRequest<void>(`/api/v1/channel-releases/${id}`, { method: "DELETE" }),
+      apiRequest<void>(`/api/v1/listings/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: listingKeys.all });
       void qc.invalidateQueries({ queryKey: channelKeys.all });

@@ -84,10 +84,9 @@ export function App() {
         <Route path="system" element={<SystemConfigPage />} />
         <Route path="system/mender" element={<MenderBootstrapPage />} />
         <Route path="system/mender/releases" element={<MenderReleasesPage />} />
-        <Route path="channel-releases" element={<ListingsPage />} />
+        <Route path="listings" element={<ListingsPage />} />
         <Route path="channels" element={<ChannelsPage />} />
         <Route path="channels/:id" element={<ChannelDetailPage />} />
-        <Route path="channel" element={<Navigate to="/channel-releases" replace />} />
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="admin" />} />
       </Route>

@@ -15,7 +15,7 @@ const ADMIN_PREFIXES = [
   "/system",
   "/channel",
   "/channels",
-  "/channel-releases",
+  "/listings",
   "/deployments",
 ];
 

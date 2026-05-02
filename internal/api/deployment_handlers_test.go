@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
@@ -39,9 +39,9 @@ func deploymentFakeFromServer(t *testing.T, srv *Server) *deployment.Fake {
 // fake so deployment tests can target it. It also subscribes
 // optEndUser to a fresh visible catalog containing this release if
 // non-nil; that satisfies the slice-8 end-user visibility check.
-func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, deviceTypes []string) catalog.Release {
+func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, deviceTypes []string) channel.Listing {
 	t.Helper()
-	rel, err := srv.catalog.CreateRelease(context.Background(), catalog.Release{
+	rel, err := srv.channels.CreateListing(context.Background(), channel.Listing{
 		Name:              name,
 		MenderReleaseName: release,
 		DeviceTypes:       deviceTypes,
@@ -57,17 +57,17 @@ func seedPublishedCatalogEntry(t *testing.T, srv *Server, name, release string, 
 // happy-path tests.
 func subscribeToReleaseFor(t *testing.T, srv *Server, releaseID, userID uuid.UUID) {
 	t.Helper()
-	cat, err := srv.catalog.CreateCatalog(context.Background(), catalog.Catalog{
+	cat, err := srv.channels.CreateChannel(context.Background(), channel.Channel{
 		Name:    "test-catalog-" + uuid.New().String(),
 		Visible: true,
 	})
 	if err != nil {
 		t.Fatalf("seed catalog: %v", err)
 	}
-	if err := srv.catalog.AddMembership(context.Background(), cat.ID, releaseID, nil); err != nil {
+	if err := srv.channels.AttachListing(context.Background(), cat.ID, releaseID, nil); err != nil {
 		t.Fatalf("add membership: %v", err)
 	}
-	if err := srv.catalog.AddSubscriber(context.Background(), cat.ID, userID, nil); err != nil {
+	if err := srv.channels.AddSubscriber(context.Background(), cat.ID, userID, nil); err != nil {
 		t.Fatalf("add subscriber: %v", err)
 	}
 }
@@ -75,9 +75,9 @@ func subscribeToReleaseFor(t *testing.T, srv *Server, releaseID, userID uuid.UUI
 // seedUnsubscribedRelease creates a release that NO end user is
 // subscribed to (replaces the slice-6 "internal channel" semantics).
 // Useful for the end-user 403 test.
-func seedUnsubscribedRelease(t *testing.T, srv *Server, name, release string) catalog.Release {
+func seedUnsubscribedRelease(t *testing.T, srv *Server, name, release string) channel.Listing {
 	t.Helper()
-	rel, err := srv.catalog.CreateRelease(context.Background(), catalog.Release{
+	rel, err := srv.channels.CreateListing(context.Background(), channel.Listing{
 		Name:              name,
 		MenderReleaseName: release,
 	})

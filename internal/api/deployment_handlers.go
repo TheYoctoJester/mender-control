@@ -10,7 +10,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
@@ -46,8 +46,8 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	// the catalog subscription graph (slice 8): the user must be
 	// subscribed to at least one visible catalog that contains the
 	// release. Admins can deploy any release.
-	if _, err := s.catalog.GetRelease(r.Context(), req.ReleaseID); err != nil {
-		if errors.Is(err, catalog.ErrNotFound) {
+	if _, err := s.channels.GetListing(r.Context(), req.ReleaseID); err != nil {
+		if errors.Is(err, channel.ErrNotFound) {
 			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 				"release_id: not found")
 			return
@@ -56,7 +56,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if actor.Role == user.RoleEndUser {
-		visible, vErr := s.catalog.IsReleaseVisibleToUser(r.Context(), req.ReleaseID, actor.ID)
+		visible, vErr := s.channels.IsListingVisibleToUser(r.Context(), req.ReleaseID, actor.ID)
 		if vErr != nil {
 			WriteError(w, r, vErr)
 			return

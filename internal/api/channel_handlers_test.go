@@ -13,16 +13,16 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
-func catalogFakeFromServer(t *testing.T, srv *Server) *catalog.Fake {
+func catalogFakeFromServer(t *testing.T, srv *Server) *channel.Fake {
 	t.Helper()
-	f, ok := srv.catalog.(*catalog.Fake)
+	f, ok := srv.channels.(*channel.Fake)
 	if !ok {
-		t.Fatalf("expected *catalog.Fake, got %T", srv.catalog)
+		t.Fatalf("expected *channel.Fake, got %T", srv.channels)
 	}
 	return f
 }
@@ -50,13 +50,13 @@ func TestCreateCatalogRelease_HappyPath(t *testing.T) {
 	seedReleaseInCache(t, srv, "widgetos-3.2.1")
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	body, _ := json.Marshal(dto.CreateCatalogReleaseRequest{
+	body, _ := json.Marshal(dto.CreateListingRequest{
 		Name:              "WidgetOS 3.2.1",
 		MenderReleaseName: "widgetos-3.2.1",
 		Description:       "stable build",
 		DeviceTypes:       []string{"raspberrypi4"},
 	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog-releases", bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/listings", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
@@ -69,7 +69,7 @@ func TestCreateCatalogRelease_HappyPath(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, want 201", resp.StatusCode)
 	}
-	var out dto.CatalogReleaseResponse
+	var out dto.ListingResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestCreateCatalogRelease_HappyPath(t *testing.T) {
 		t.Errorf("response shape wrong: %+v", out)
 	}
 
-	if _, err := catalogFakeFromServer(t, srv).GetReleaseByName(context.Background(), "widgetos-3.2.1"); err != nil {
+	if _, err := catalogFakeFromServer(t, srv).GetListingByMenderReleaseName(context.Background(), "widgetos-3.2.1"); err != nil {
 		t.Errorf("expected fake to have the new release: %v", err)
 	}
 }
@@ -87,11 +87,11 @@ func TestCreateCatalogRelease_RejectsUnknownReleaseName(t *testing.T) {
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	body, _ := json.Marshal(dto.CreateCatalogReleaseRequest{
+	body, _ := json.Marshal(dto.CreateListingRequest{
 		Name:              "Mystery",
 		MenderReleaseName: "this-release-does-not-exist",
 	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalog-releases", bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/listings", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
@@ -111,12 +111,12 @@ func TestCreateCatalog_HappyPath(t *testing.T) {
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	body, _ := json.Marshal(dto.CreateCatalogRequest{
+	body, _ := json.Marshal(dto.CreateChannelRequest{
 		Name:        "Industrial",
 		Description: "Releases for industrial sensors.",
 		Visible:     true,
 	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/catalogs", bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/channels", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
@@ -135,11 +135,11 @@ func TestCatalogMembership_AddRemove(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 
-	cat, err := srv.catalog.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial", Visible: true})
+	cat, err := srv.channels.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
 		t.Fatalf("seed catalog: %v", err)
 	}
-	rel, err := srv.catalog.CreateRelease(t.Context(), catalog.Release{
+	rel, err := srv.channels.CreateListing(t.Context(), channel.Listing{
 		Name: "WidgetOS", MenderReleaseName: "widgetos-1",
 	})
 	if err != nil {
@@ -148,7 +148,7 @@ func TestCatalogMembership_AddRemove(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 
-	addURL := httpSrv.URL + "/api/v1/catalogs/" + cat.ID.String() + "/members/" + rel.ID.String()
+	addURL := httpSrv.URL + "/api/v1/channels/" + cat.ID.String() + "/listings/" + rel.ID.String()
 	addReq := authedRequest(t, http.MethodPost, addURL, sess, csrf, nil)
 	resp, err := httpSrv.Client().Do(addReq)
 	if err != nil {
@@ -159,7 +159,7 @@ func TestCatalogMembership_AddRemove(t *testing.T) {
 		t.Fatalf("add status = %d, want 204", resp.StatusCode)
 	}
 
-	members, err := srv.catalog.ListMembers(t.Context(), cat.ID)
+	members, err := srv.channels.ListChannelListings(t.Context(), cat.ID)
 	if err != nil {
 		t.Fatalf("ListMembers: %v", err)
 	}
@@ -183,13 +183,13 @@ func TestCatalogSubscriber_AddRemove(t *testing.T) {
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleEndUser)
 
-	cat, err := srv.catalog.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial", Visible: true})
+	cat, err := srv.channels.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
 		t.Fatalf("seed catalog: %v", err)
 	}
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
-	url := httpSrv.URL + "/api/v1/catalogs/" + cat.ID.String() + "/subscribers/" + alice.ID.String()
+	url := httpSrv.URL + "/api/v1/channels/" + cat.ID.String() + "/subscribers/" + alice.ID.String()
 
 	addReq := authedRequest(t, http.MethodPost, url, sess, csrf, nil)
 	resp, err := httpSrv.Client().Do(addReq)
@@ -201,7 +201,7 @@ func TestCatalogSubscriber_AddRemove(t *testing.T) {
 		t.Fatalf("status = %d, want 204", resp.StatusCode)
 	}
 
-	cats, err := srv.catalog.ListCatalogsForUser(t.Context(), alice.ID)
+	cats, err := srv.channels.ListChannelsForUser(t.Context(), alice.ID)
 	if err != nil {
 		t.Fatalf("ListCatalogsForUser: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestUpdateCatalogRelease_PatchAndImmutableReleaseName(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RoleCustomerAdmin)
 
-	created, err := srv.catalog.CreateRelease(t.Context(), catalog.Release{
+	created, err := srv.channels.CreateListing(t.Context(), channel.Listing{
 		Name: "v1", MenderReleaseName: "rel-x", DeviceTypes: []string{"a"},
 	})
 	if err != nil {
@@ -235,10 +235,10 @@ func TestUpdateCatalogRelease_PatchAndImmutableReleaseName(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 	rename := "v1.1"
-	body, _ := json.Marshal(dto.UpdateCatalogReleaseRequest{
+	body, _ := json.Marshal(dto.UpdateListingRequest{
 		Name: &rename,
 	})
-	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/catalog-releases/"+created.ID.String(), bytes.NewReader(body))
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/listings/"+created.ID.String(), bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	r.Header.Set("X-CSRF-Token", csrf)
@@ -251,7 +251,7 @@ func TestUpdateCatalogRelease_PatchAndImmutableReleaseName(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	var got dto.CatalogReleaseResponse
+	var got dto.ListingResponse
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}

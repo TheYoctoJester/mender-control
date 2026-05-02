@@ -8,11 +8,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 )
 
-func newRelease(name, releaseName string, deviceTypes []string) catalog.Release {
-	return catalog.Release{
+func newRelease(name, releaseName string, deviceTypes []string) channel.Listing {
+	return channel.Listing{
 		Name:              name,
 		MenderReleaseName: releaseName,
 		Description:       "desc",
@@ -24,9 +24,9 @@ func newRelease(name, releaseName string, deviceTypes []string) catalog.Release 
 func TestCatalogRepository_ReleaseRoundTrip(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
-	repo := NewCatalogRepository(pool)
+	repo := NewChannelRepository(pool)
 
-	created, err := repo.CreateRelease(t.Context(), newRelease("WidgetOS 3.2.1", "widgetos-3.2.1", []string{"raspberrypi4"}))
+	created, err := repo.CreateListing(t.Context(), newRelease("WidgetOS 3.2.1", "widgetos-3.2.1", []string{"raspberrypi4"}))
 	if err != nil {
 		t.Fatalf("CreateRelease: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestCatalogRepository_ReleaseRoundTrip(t *testing.T) {
 		t.Errorf("CreateRelease returned zero ID")
 	}
 
-	got, err := repo.GetRelease(t.Context(), created.ID)
+	got, err := repo.GetListing(t.Context(), created.ID)
 	if err != nil {
 		t.Fatalf("GetRelease: %v", err)
 	}
@@ -46,13 +46,13 @@ func TestCatalogRepository_ReleaseRoundTrip(t *testing.T) {
 func TestCatalogRepository_DuplicateReleaseName(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
-	repo := NewCatalogRepository(pool)
+	repo := NewChannelRepository(pool)
 
-	if _, err := repo.CreateRelease(t.Context(), newRelease("First", "rel-1", nil)); err != nil {
+	if _, err := repo.CreateListing(t.Context(), newRelease("First", "rel-1", nil)); err != nil {
 		t.Fatalf("first CreateRelease: %v", err)
 	}
-	_, err := repo.CreateRelease(t.Context(), newRelease("Second", "rel-1", nil))
-	if !errors.Is(err, catalog.ErrAlreadyExists) {
+	_, err := repo.CreateListing(t.Context(), newRelease("Second", "rel-1", nil))
+	if !errors.Is(err, channel.ErrAlreadyExists) {
 		t.Errorf("want ErrAlreadyExists, got %v", err)
 	}
 }
@@ -60,9 +60,9 @@ func TestCatalogRepository_DuplicateReleaseName(t *testing.T) {
 func TestCatalogRepository_CatalogCRUD(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
-	repo := NewCatalogRepository(pool)
+	repo := NewChannelRepository(pool)
 
-	c, err := repo.CreateCatalog(t.Context(), catalog.Catalog{
+	c, err := repo.CreateChannel(t.Context(), channel.Channel{
 		Name: "Industrial", Description: "Sensors et al.", Visible: true,
 	})
 	if err != nil {
@@ -74,11 +74,11 @@ func TestCatalogRepository_CatalogCRUD(t *testing.T) {
 
 	c.Name = "Industrial v2"
 	c.Visible = false
-	if _, uErr := repo.UpdateCatalog(t.Context(), c); uErr != nil {
+	if _, uErr := repo.UpdateChannel(t.Context(), c); uErr != nil {
 		t.Fatalf("UpdateCatalog: %v", uErr)
 	}
 
-	all, err := repo.ListCatalogs(t.Context(), catalog.CatalogListFilter{PageSize: 10})
+	all, err := repo.ListChannels(t.Context(), channel.ChannelListFilter{PageSize: 10})
 	if err != nil {
 		t.Fatalf("ListCatalogs: %v", err)
 	}
@@ -86,10 +86,10 @@ func TestCatalogRepository_CatalogCRUD(t *testing.T) {
 		t.Errorf("unexpected catalogs: %+v", all)
 	}
 
-	if err := repo.DeleteCatalog(t.Context(), c.ID); err != nil {
+	if err := repo.DeleteChannel(t.Context(), c.ID); err != nil {
 		t.Fatalf("DeleteCatalog: %v", err)
 	}
-	if _, err := repo.GetCatalog(t.Context(), c.ID); !errors.Is(err, catalog.ErrNotFound) {
+	if _, err := repo.GetChannel(t.Context(), c.ID); !errors.Is(err, channel.ErrNotFound) {
 		t.Errorf("post-Delete GetCatalog: want ErrNotFound, got %v", err)
 	}
 }
@@ -97,13 +97,13 @@ func TestCatalogRepository_CatalogCRUD(t *testing.T) {
 func TestCatalogRepository_DuplicateCatalogName(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
-	repo := NewCatalogRepository(pool)
+	repo := NewChannelRepository(pool)
 
-	if _, err := repo.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial", Visible: true}); err != nil {
+	if _, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true}); err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	_, err := repo.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial"})
-	if !errors.Is(err, catalog.ErrAlreadyExists) {
+	_, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Industrial"})
+	if !errors.Is(err, channel.ErrAlreadyExists) {
 		t.Errorf("want ErrAlreadyExists, got %v", err)
 	}
 }
@@ -111,23 +111,23 @@ func TestCatalogRepository_DuplicateCatalogName(t *testing.T) {
 func TestCatalogRepository_MembershipAndVisibility(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
-	repo := NewCatalogRepository(pool)
+	repo := NewChannelRepository(pool)
 
 	admin := seedAdmin(t, pool, "admin@example.com")
 	alice := seedEndUser(t, pool, "alice@example.com")
 
-	rel, err := repo.CreateRelease(t.Context(), newRelease("WidgetOS", "widgetos-1", []string{"tester"}))
+	rel, err := repo.CreateListing(t.Context(), newRelease("WidgetOS", "widgetos-1", []string{"tester"}))
 	if err != nil {
 		t.Fatalf("CreateRelease: %v", err)
 	}
-	cat, err := repo.CreateCatalog(t.Context(), catalog.Catalog{Name: "Industrial", Visible: true})
+	cat, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Industrial", Visible: true})
 	if err != nil {
 		t.Fatalf("CreateCatalog: %v", err)
 	}
 
 	// Membership and subscription gates: alice should not see it
 	// until both are in place AND the catalog stays visible.
-	visible, err := repo.IsReleaseVisibleToUser(t.Context(), rel.ID, alice.ID)
+	visible, err := repo.IsListingVisibleToUser(t.Context(), rel.ID, alice.ID)
 	if err != nil {
 		t.Fatalf("IsReleaseVisibleToUser: %v", err)
 	}
@@ -135,13 +135,13 @@ func TestCatalogRepository_MembershipAndVisibility(t *testing.T) {
 		t.Errorf("expected not visible before membership/subscription")
 	}
 
-	if mErr := repo.AddMembership(t.Context(), cat.ID, rel.ID, &admin.ID); mErr != nil {
+	if mErr := repo.AttachListing(t.Context(), cat.ID, rel.ID, &admin.ID); mErr != nil {
 		t.Fatalf("AddMembership: %v", mErr)
 	}
 	if sErr := repo.AddSubscriber(t.Context(), cat.ID, alice.ID, &admin.ID); sErr != nil {
 		t.Fatalf("AddSubscriber: %v", sErr)
 	}
-	visible, err = repo.IsReleaseVisibleToUser(t.Context(), rel.ID, alice.ID)
+	visible, err = repo.IsListingVisibleToUser(t.Context(), rel.ID, alice.ID)
 	if err != nil {
 		t.Fatalf("IsReleaseVisibleToUser after wiring: %v", err)
 	}
@@ -151,10 +151,10 @@ func TestCatalogRepository_MembershipAndVisibility(t *testing.T) {
 
 	// Hiding the catalog kills visibility.
 	cat.Visible = false
-	if _, uErr := repo.UpdateCatalog(t.Context(), cat); uErr != nil {
+	if _, uErr := repo.UpdateChannel(t.Context(), cat); uErr != nil {
 		t.Fatalf("UpdateCatalog: %v", uErr)
 	}
-	visible, err = repo.IsReleaseVisibleToUser(t.Context(), rel.ID, alice.ID)
+	visible, err = repo.IsListingVisibleToUser(t.Context(), rel.ID, alice.ID)
 	if err != nil {
 		t.Fatalf("IsReleaseVisibleToUser after hide: %v", err)
 	}

@@ -69,7 +69,7 @@ func run(configFile string) error {
 	sysconfigRepo := postgres.NewSystemConfigRepository(pool, masterKey)
 	patStore := postgres.NewMenderPATSecretRepository(pool, masterKey)
 	deviceRepo := postgres.NewDeviceRepository(pool)
-	catalogRepo := postgres.NewCatalogRepository(pool)
+	channelRepo := postgres.NewChannelRepository(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
 	releaseRepo := postgres.NewReleaseRepository(pool)
 
@@ -92,7 +92,7 @@ func run(configFile string) error {
 		SysConfig:    sysconfigRepo,
 		PATs:         patStore,
 		Devices:      deviceRepo,
-		Catalog:      catalogRepo,
+		Channels: channelRepo,
 		Deployments:  deploymentRepo,
 		Releases:     releaseRepo,
 		UserAgent:    fmt.Sprintf("mender-control/%s", version),

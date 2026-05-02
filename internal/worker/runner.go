@@ -12,7 +12,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
@@ -29,7 +29,7 @@ type Deps struct {
 	SysConfig   sysconfig.Repository
 	PATs        mender.PATSecretStore
 	Devices     device.Repository
-	Catalog     catalog.Repository
+	Channels    channel.Repository
 	Deployments deployment.Repository
 	Releases    release.Repository
 
@@ -115,11 +115,11 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 			return nil, fmt.Errorf("registering ReleaseSyncWorker: %w", err)
 		}
 	}
-	if d.Catalog != nil && d.Deployments != nil {
+	if d.Channels != nil && d.Deployments != nil {
 		if err := river.AddWorkerSafely(workers, &MenderChunkCreateWorker{
 			SysConfig:   d.SysConfig,
 			PATs:        d.PATs,
-			Catalog:     d.Catalog,
+			Channels: d.Channels,
 			Deployments: d.Deployments,
 			UserAgent:   d.UserAgent,
 			NewClient:   d.NewMenderClient,
@@ -167,7 +167,7 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 
 // buildPeriodicJobs assembles the list of recurring jobs based on
 // which collaborators were wired in. Release sync only runs when
-// d.Releases is set; deployment polling only runs when both Catalog
+// d.Releases is set; deployment polling only runs when both Channels
 // and Deployments are.
 func buildPeriodicJobs(d Deps, runOnStart bool) []*river.PeriodicJob {
 	jobs := []*river.PeriodicJob{
@@ -192,7 +192,7 @@ func buildPeriodicJobs(d Deps, runOnStart bool) []*river.PeriodicJob {
 			&river.PeriodicJobOpts{RunOnStart: runOnStart},
 		))
 	}
-	if d.Catalog != nil && d.Deployments != nil {
+	if d.Channels != nil && d.Deployments != nil {
 		jobs = append(jobs, river.NewPeriodicJob(
 			// Deployment polling tick. The handler internally
 			// uses the per-chunk next_poll_at + adaptive

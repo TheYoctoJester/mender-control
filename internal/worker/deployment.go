@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
@@ -37,7 +37,7 @@ type MenderChunkCreateWorker struct {
 
 	SysConfig   sysconfig.Repository
 	PATs        mender.PATSecretStore
-	Catalog     catalog.Repository
+	Channels    channel.Repository
 	Deployments deployment.Repository
 
 	UserAgent string
@@ -76,11 +76,11 @@ func (w *MenderChunkCreateWorker) Work(ctx context.Context, job *river.Job[Mende
 		return fmt.Errorf("loading parent deployment: %w", err)
 	}
 
-	cat, err := w.Catalog.GetRelease(ctx, dep.ReleaseID)
+	cat, err := w.Channels.GetListing(ctx, dep.ReleaseID)
 	if err != nil {
 		// Mark create_failed; the parent's status will roll up to
 		// partial_failure on the next poll cycle.
-		_ = w.Deployments.MarkChunkCreateFailed(ctx, chunk.ID, "catalog entry not found: "+err.Error())
+		_ = w.Deployments.MarkChunkCreateFailed(ctx, chunk.ID, "listing not found: "+err.Error())
 		return nil
 	}
 

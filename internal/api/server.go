@@ -18,7 +18,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
@@ -55,7 +55,7 @@ type Server struct {
 	menderPATs     mender.PATSecretStore
 	devices        device.Repository
 	ownerships     ownership.Repository
-	catalog        catalog.Repository
+	channels       channel.Repository
 	deployments    deployment.Repository
 	releases       release.Repository
 	workerInserter WorkerInserter
@@ -78,7 +78,7 @@ type ServerDeps struct {
 	MenderPATStore mender.PATSecretStore
 	Devices        device.Repository
 	Ownerships     ownership.Repository
-	Catalog        catalog.Repository
+	Channels       channel.Repository
 	Deployments    deployment.Repository
 	Releases       release.Repository
 	WorkerInserter WorkerInserter
@@ -102,7 +102,7 @@ func NewServer(d ServerDeps) *Server {
 		menderPATs:     d.MenderPATStore,
 		devices:        d.Devices,
 		ownerships:     d.Ownerships,
-		catalog:        d.Catalog,
+		channels:       d.Channels,
 		deployments:    d.Deployments,
 		releases:       d.Releases,
 		workerInserter: d.WorkerInserter,
@@ -157,7 +157,7 @@ func (s *Server) Routes() http.Handler {
 		// the AdminOnly subgroup below.
 		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
-		g.Get("/api/v1/me/catalog", s.handleListMyCatalog)
+		g.Get("/api/v1/me/listings", s.handleListMyListings)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)
@@ -177,20 +177,20 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/devices", s.handleListDevices)
 			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
 			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
-			a.Get("/api/v1/catalog-releases", s.handleListCatalogReleases)
-			a.Post("/api/v1/catalog-releases", s.handleCreateCatalogRelease)
-			a.Get("/api/v1/catalog-releases/{id}", s.handleGetCatalogRelease)
-			a.Patch("/api/v1/catalog-releases/{id}", s.handleUpdateCatalogRelease)
-			a.Delete("/api/v1/catalog-releases/{id}", s.handleDeleteCatalogRelease)
-			a.Get("/api/v1/catalogs", s.handleListCatalogs)
-			a.Post("/api/v1/catalogs", s.handleCreateCatalog)
-			a.Get("/api/v1/catalogs/{id}", s.handleGetCatalog)
-			a.Patch("/api/v1/catalogs/{id}", s.handleUpdateCatalog)
-			a.Delete("/api/v1/catalogs/{id}", s.handleDeleteCatalog)
-			a.Post("/api/v1/catalogs/{id}/members/{release_id}", s.handleAddCatalogMember)
-			a.Delete("/api/v1/catalogs/{id}/members/{release_id}", s.handleRemoveCatalogMember)
-			a.Post("/api/v1/catalogs/{id}/subscribers/{user_id}", s.handleAddCatalogSubscriber)
-			a.Delete("/api/v1/catalogs/{id}/subscribers/{user_id}", s.handleRemoveCatalogSubscriber)
+			a.Get("/api/v1/listings", s.handleListListings)
+			a.Post("/api/v1/listings", s.handleCreateListing)
+			a.Get("/api/v1/listings/{id}", s.handleGetListing)
+			a.Patch("/api/v1/listings/{id}", s.handleUpdateListing)
+			a.Delete("/api/v1/listings/{id}", s.handleDeleteListing)
+			a.Get("/api/v1/channels", s.handleListChannels)
+			a.Post("/api/v1/channels", s.handleCreateChannel)
+			a.Get("/api/v1/channels/{id}", s.handleGetChannel)
+			a.Patch("/api/v1/channels/{id}", s.handleUpdateChannel)
+			a.Delete("/api/v1/channels/{id}", s.handleDeleteChannel)
+			a.Post("/api/v1/channels/{id}/listings/{listing_id}", s.handleAttachListing)
+			a.Delete("/api/v1/channels/{id}/listings/{listing_id}", s.handleDetachListing)
+			a.Post("/api/v1/channels/{id}/subscribers/{user_id}", s.handleAddChannelSubscriber)
+			a.Delete("/api/v1/channels/{id}/subscribers/{user_id}", s.handleRemoveChannelSubscriber)
 			a.Get("/api/v1/deployments", s.handleListDeployments)
 			a.Get("/api/v1/mender-releases", s.handleListMenderReleases)
 			a.Post("/api/v1/mender-releases/sync", s.handleSyncMenderReleases)

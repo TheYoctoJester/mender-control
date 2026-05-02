@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 )
 
@@ -18,10 +18,10 @@ import (
 // reference it via FK. Renamed-but-kept-as-helper for the existing
 // deployment tests — they don't care about catalog membership, only
 // that a valid release_id exists.
-func seedCatalogEntry(t *testing.T, pool *pgxpool.Pool, releaseName string) catalog.Release {
+func seedCatalogEntry(t *testing.T, pool *pgxpool.Pool, releaseName string) channel.Listing {
 	t.Helper()
-	repo := NewCatalogRepository(pool)
-	rel, err := repo.CreateRelease(t.Context(), catalog.Release{
+	repo := NewChannelRepository(pool)
+	rel, err := repo.CreateListing(t.Context(), channel.Listing{
 		Name:              releaseName,
 		MenderReleaseName: releaseName,
 		DeviceTypes:       []string{"tester"},

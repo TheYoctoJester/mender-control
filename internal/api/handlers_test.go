@@ -19,7 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
-	"github.com/TheYoctoJester/mender-control/internal/domain/catalog"
+	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
@@ -85,7 +85,7 @@ func testServerWithDevices(
 	patFake := mender.NewFakePATSecretStore()
 	deviceFake := device.NewFake()
 	ownershipFake := ownership.NewFake()
-	catalogFake := catalog.NewFake()
+	channelFake := channel.NewFake()
 	deploymentFake := deployment.NewFake()
 	releaseFake := release.NewFake()
 	hasher := auth.NewBcryptHasher(4)
@@ -115,7 +115,7 @@ func testServerWithDevices(
 		MenderPATStore: patFake,
 		Devices:        deviceFake,
 		Ownerships:     ownershipFake,
-		Catalog:        catalogFake,
+		Channels: channelFake,
 		Deployments:    deploymentFake,
 		Releases:       releaseFake,
 		Logger:         logger,

@@ -12,7 +12,7 @@ import { ApiError } from "../api/client";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { Field, Input } from "./Input";
-import type { CatalogRelease, DeviceListItem } from "../api/types";
+import type { Listing, DeviceListItem } from "../api/types";
 
 const schema = z.object({
   name: z.string().min(1).max(256),
@@ -23,11 +23,11 @@ type Values = z.infer<typeof schema>;
 type Props = {
   open: boolean;
   onClose: () => void;
-  release: CatalogRelease | null;
+  release: Listing | null;
 };
 
 // DeployDialog runs the "create a deployment" flow for both admins
-// and end users. The device picker is filtered by the catalog
+// and end users. The device picker is filtered by the channel
 // entry's device_types — the API rejects mismatched targets too,
 // but pre-filtering keeps the UI honest. Admins see every cached
 // device; end users see only their own.
@@ -214,7 +214,7 @@ export function DeployDialog({ open, onClose, release }: Props) {
   );
 }
 
-function defaultName(release: CatalogRelease): string {
+function defaultName(release: Listing): string {
   const date = new Date().toISOString().slice(0, 10);
   return `${release.name} — ${date}`;
 }

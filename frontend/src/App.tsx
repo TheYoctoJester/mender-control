@@ -8,14 +8,14 @@ import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { MenderReleasesPage } from "./pages/MenderReleasesPage";
-import { CatalogReleasesPage } from "./pages/CatalogReleasesPage";
-import { CatalogsPage } from "./pages/CatalogsPage";
-import { CatalogDetailPage } from "./pages/CatalogDetailPage";
+import { ListingsPage } from "./pages/ListingsPage";
+import { ChannelsPage } from "./pages/ChannelsPage";
+import { ChannelDetailPage } from "./pages/ChannelDetailPage";
 import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { DeploymentDetailPage } from "./pages/DeploymentDetailPage";
 import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { MyDeviceDetailPage } from "./pages/MyDeviceDetailPage";
-import { MyCatalogPage } from "./pages/MyCatalogPage";
+import { MyListingsPage } from "./pages/MyListingsPage";
 import { MyDeploymentsPage } from "./pages/MyDeploymentsPage";
 import { useAuth } from "./lib/auth/hooks";
 import { roleHome } from "./lib/auth/routes";
@@ -84,10 +84,10 @@ export function App() {
         <Route path="system" element={<SystemConfigPage />} />
         <Route path="system/mender" element={<MenderBootstrapPage />} />
         <Route path="system/mender/releases" element={<MenderReleasesPage />} />
-        <Route path="catalog-releases" element={<CatalogReleasesPage />} />
-        <Route path="catalogs" element={<CatalogsPage />} />
-        <Route path="catalogs/:id" element={<CatalogDetailPage />} />
-        <Route path="catalog" element={<Navigate to="/catalog-releases" replace />} />
+        <Route path="channel-releases" element={<ListingsPage />} />
+        <Route path="channels" element={<ChannelsPage />} />
+        <Route path="channels/:id" element={<ChannelDetailPage />} />
+        <Route path="channel" element={<Navigate to="/channel-releases" replace />} />
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="admin" />} />
       </Route>
@@ -107,7 +107,7 @@ export function App() {
         <Route index element={<Navigate to="/me/devices" replace />} />
         <Route path="devices" element={<MyDevicesPage />} />
         <Route path="devices/:id" element={<MyDeviceDetailPage />} />
-        <Route path="catalog" element={<MyCatalogPage />} />
+        <Route path="channel" element={<MyListingsPage />} />
         <Route path="deployments" element={<MyDeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="me" />} />
       </Route>

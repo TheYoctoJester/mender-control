@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  useAddCatalogMember,
-  useAddCatalogSubscriber,
-  useGetCatalog,
-  useRemoveCatalogMember,
-  useRemoveCatalogSubscriber,
-  useUpdateCatalog,
-} from "../lib/queries/catalog";
-import { useListCatalogReleases } from "../lib/queries/catalog";
+  useAttachListing,
+  useAddChannelSubscriber,
+  useGetChannel,
+  useDetachListing,
+  useRemoveChannelSubscriber,
+  useUpdateChannel,
+} from "../lib/queries/channels";
+import { useListListings } from "../lib/queries/channels";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -16,14 +16,14 @@ import { Field, Input, Select } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
 
-// CatalogDetailPage shows one catalog's members and subscribers,
+// ChannelDetailPage shows one channel's members and subscribers,
 // with controls to add or remove either. It's the daily-driver page
-// for "I want to put a release into this customer's catalog" or
-// "subscribe Alice to the Industrial catalog".
-export function CatalogDetailPage() {
+// for "I want to put a release into this customer's channel" or
+// "subscribe Alice to the Industrial channel".
+export function ChannelDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const detail = useGetCatalog(id);
-  const update = useUpdateCatalog();
+  const detail = useGetChannel(id);
+  const update = useUpdateChannel();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [visible, setVisible] = useState(true);
@@ -31,11 +31,11 @@ export function CatalogDetailPage() {
 
   useEffect(() => {
     if (detail.data) {
-      setName(detail.data.catalog.name);
-      setDescription(detail.data.catalog.description);
-      setVisible(detail.data.catalog.visible);
+      setName(detail.data.channel.name);
+      setDescription(detail.data.channel.description);
+      setVisible(detail.data.channel.visible);
     }
-  }, [detail.data?.catalog.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [detail.data?.channel.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.isLoading) {
     return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
@@ -43,12 +43,12 @@ export function CatalogDetailPage() {
   if (detail.isError || !detail.data) {
     return (
       <div className="p-8 text-center text-sm text-red-600">
-        {(detail.error as Error)?.message ?? "Failed to load catalog."}
+        {(detail.error as Error)?.message ?? "Failed to load channel."}
       </div>
     );
   }
 
-  const c = detail.data.catalog;
+  const c = detail.data.channel;
 
   async function onSaveMeta() {
     if (!c.id) return;
@@ -70,8 +70,8 @@ export function CatalogDetailPage() {
   return (
     <div className="flex flex-col gap-4">
       <div className="text-xs">
-        <Link to="/catalogs" className="text-slate-500 hover:underline dark:text-slate-400">
-          ← All catalogs
+        <Link to="/channels" className="text-slate-500 hover:underline dark:text-slate-400">
+          ← All channels
         </Link>
       </div>
 
@@ -120,20 +120,20 @@ export function CatalogDetailPage() {
         </CardBody>
       </Card>
 
-      <MembersCard catalogID={c.id} memberIDs={detail.data.members.map((m) => m.id)} />
+      <ListingsCard channelID={c.id} memberIDs={detail.data.members.map((m) => m.id)} />
       <SubscribersCard
-        catalogID={c.id}
+        channelID={c.id}
         subscriberIDs={detail.data.subscribers.map((s) => s.user_id)}
       />
     </div>
   );
 }
 
-function MembersCard({ catalogID, memberIDs }: { catalogID: string; memberIDs: string[] }) {
-  const detail = useGetCatalog(catalogID);
-  const releases = useListCatalogReleases({ page_size: 200 });
-  const add = useAddCatalogMember();
-  const remove = useRemoveCatalogMember();
+function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: string[] }) {
+  const detail = useGetChannel(channelID);
+  const releases = useListListings({ page_size: 200 });
+  const add = useAttachListing();
+  const remove = useDetachListing();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +147,7 @@ function MembersCard({ catalogID, memberIDs }: { catalogID: string; memberIDs: s
     if (!selected) return;
     setError(null);
     try {
-      await add.mutateAsync({ catalogID, releaseID: selected });
+      await add.mutateAsync({ channelID, listingID: selected });
       setSelected("");
       setPickerOpen(false);
     } catch (err) {
@@ -159,11 +159,11 @@ function MembersCard({ catalogID, memberIDs }: { catalogID: string; memberIDs: s
     }
   }
 
-  async function onRemove(releaseID: string) {
-    if (!confirm("Remove this release from the catalog?")) return;
+  async function onRemove(listingID: string) {
+    if (!confirm("Remove this release from the channel?")) return;
     setError(null);
     try {
-      await remove.mutateAsync({ catalogID, releaseID });
+      await remove.mutateAsync({ channelID, listingID });
     } catch (err) {
       setError((err as Error).message ?? "Could not remove.");
     }
@@ -224,7 +224,7 @@ function MembersCard({ catalogID, memberIDs }: { catalogID: string; memberIDs: s
         ) : null}
         {!members.length ? (
           <div className="text-sm text-slate-500 dark:text-slate-400">
-            No releases in this catalog yet. Click <em>Add release</em> above to attach one.
+            No releases in this channel yet. Click <em>Add release</em> above to attach one.
           </div>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -252,16 +252,16 @@ function MembersCard({ catalogID, memberIDs }: { catalogID: string; memberIDs: s
 }
 
 function SubscribersCard({
-  catalogID,
+  channelID,
   subscriberIDs,
 }: {
-  catalogID: string;
+  channelID: string;
   subscriberIDs: string[];
 }) {
-  const detail = useGetCatalog(catalogID);
+  const detail = useGetChannel(channelID);
   const users = useListUsers({ page_size: 200 });
-  const add = useAddCatalogSubscriber();
-  const remove = useRemoveCatalogSubscriber();
+  const add = useAddChannelSubscriber();
+  const remove = useRemoveChannelSubscriber();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -275,7 +275,7 @@ function SubscribersCard({
     if (!selected) return;
     setError(null);
     try {
-      await add.mutateAsync({ catalogID, userID: selected });
+      await add.mutateAsync({ channelID, userID: selected });
       setSelected("");
       setPickerOpen(false);
     } catch (err) {
@@ -291,7 +291,7 @@ function SubscribersCard({
     if (!confirm("Remove this user's subscription?")) return;
     setError(null);
     try {
-      await remove.mutateAsync({ catalogID, userID });
+      await remove.mutateAsync({ channelID, userID });
     } catch (err) {
       setError((err as Error).message ?? "Could not remove.");
     }

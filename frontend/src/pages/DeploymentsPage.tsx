@@ -65,7 +65,7 @@ export function DeploymentsPage() {
             </div>
           ) : !list.data?.items.length ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              No deployments yet. Open the Catalog page and click <em>Deploy</em> on a release.
+              No deployments yet. Open the Channel page and click <em>Deploy</em> on a release.
             </div>
           ) : (
             <div className="overflow-x-auto">

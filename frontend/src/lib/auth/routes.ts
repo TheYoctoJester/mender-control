@@ -13,9 +13,9 @@ const ADMIN_PREFIXES = [
   "/users",
   "/audit",
   "/system",
-  "/catalog",
-  "/catalogs",
-  "/catalog-releases",
+  "/channel",
+  "/channels",
+  "/channel-releases",
   "/deployments",
 ];
 

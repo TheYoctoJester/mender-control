@@ -3,11 +3,11 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  useCreateCatalogRelease,
-  useDeleteCatalogRelease,
-  useListCatalogReleases,
-  useUpdateCatalogRelease,
-} from "../lib/queries/catalog";
+  useCreateListing,
+  useDeleteListing,
+  useListListings,
+  useUpdateListing,
+} from "../lib/queries/channels";
 import { useListMenderReleases } from "../lib/queries/menderReleases";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -16,7 +16,7 @@ import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
-import type { CatalogRelease } from "../lib/api/types";
+import type { Listing } from "../lib/api/types";
 
 const createSchema = z.object({
   name: z.string().min(1).max(256),
@@ -44,17 +44,17 @@ function csvToArray(csv: string): string[] {
     .filter(Boolean);
 }
 
-// CatalogReleasesPage manages the per-Mender-release rows the
-// admin curates with display metadata. Catalogs (the named
-// collections) are managed on /catalogs; this page is just the
+// ListingsPage manages the per-Mender-release rows the
+// admin curates with display metadata. Channels (the named
+// collections) are managed on /channels; this page is just the
 // pool of releases they can pull from.
-export function CatalogReleasesPage() {
+export function ListingsPage() {
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
-  const [editTarget, setEditTarget] = useState<CatalogRelease | null>(null);
-  const [deployTarget, setDeployTarget] = useState<CatalogRelease | null>(null);
+  const [editTarget, setEditTarget] = useState<Listing | null>(null);
+  const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
 
-  const list = useListCatalogReleases({
+  const list = useListListings({
     q: search || undefined,
     page_size: 50,
   });
@@ -63,10 +63,10 @@ export function CatalogReleasesPage() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>Catalog releases</CardTitle>
+          <CardTitle>Channel releases</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Per-release rows wrapping each Mender release with admin display metadata. Group
-            them into catalogs on the <em>Catalogs</em> page; subscribe end users there.
+            them into channels on the <em>Channels</em> page; subscribe end users there.
           </p>
         </CardHeader>
         <CardBody>
@@ -144,11 +144,11 @@ function ReleaseRow({
   onEdit,
   onDeploy,
 }: {
-  release: CatalogRelease;
+  release: Listing;
   onEdit: () => void;
   onDeploy: () => void;
 }) {
-  const del = useDeleteCatalogRelease();
+  const del = useDeleteListing();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -202,7 +202,7 @@ function ReleaseRow({
 }
 
 function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const create = useCreateCatalogRelease();
+  const create = useCreateListing();
   const releases = useListMenderReleases({ page_size: 500 });
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<CreateValues>({
@@ -262,7 +262,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="New catalog release"
+      title="New channel release"
       description="Wrap a Mender Server release with admin display metadata."
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -328,8 +328,8 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   );
 }
 
-function EditDialog({ release, onClose }: { release: CatalogRelease | null; onClose: () => void }) {
-  const update = useUpdateCatalogRelease();
+function EditDialog({ release, onClose }: { release: Listing | null; onClose: () => void }) {
+  const update = useUpdateListing();
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<EditValues>({
     resolver: zodResolver(editSchema),
@@ -381,7 +381,7 @@ function EditDialog({ release, onClose }: { release: CatalogRelease | null; onCl
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="Edit catalog release"
+      title="Edit channel release"
       description={`Mender release: ${release.mender_release_name} (immutable)`}
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>

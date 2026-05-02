@@ -4,10 +4,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
-  useCreateCatalog,
-  useDeleteCatalog,
-  useListCatalogs,
-} from "../lib/queries/catalog";
+  useCreateChannel,
+  useDeleteChannel,
+  useListChannels,
+} from "../lib/queries/channels";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Dialog } from "../lib/ui/Dialog";
@@ -15,7 +15,7 @@ import { Field, Input, Textarea } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
-import type { Catalog } from "../lib/api/types";
+import type { Channel } from "../lib/api/types";
 
 const createSchema = z.object({
   name: z.string().min(1).max(256),
@@ -25,11 +25,11 @@ const createSchema = z.object({
 
 type CreateValues = z.infer<typeof createSchema>;
 
-// CatalogsPage lists every named catalog and lets the admin
+// ChannelsPage lists every named channel and lets the admin
 // create / delete top-level entries. Members and subscribers are
-// managed on the per-catalog detail page.
-export function CatalogsPage() {
-  const list = useListCatalogs();
+// managed on the per-channel detail page.
+export function ChannelsPage() {
+  const list = useListChannels();
   const [createOpen, setCreateOpen] = useState(false);
 
   return (
@@ -38,14 +38,14 @@ export function CatalogsPage() {
         <CardHeader>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
-              <CardTitle>Catalogs</CardTitle>
+              <CardTitle>Channels</CardTitle>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Named admin-curated collections of releases. End users see only catalogs
-                they're subscribed to; flipping a catalog hidden disables every member at
+                Named admin-curated collections of releases. End users see only channels
+                they're subscribed to; flipping a channel hidden disables every member at
                 once without a delete.
               </p>
             </div>
-            <Button onClick={() => setCreateOpen(true)}>Create catalog</Button>
+            <Button onClick={() => setCreateOpen(true)}>Create channel</Button>
           </div>
         </CardHeader>
         <CardBody className="p-0">
@@ -53,11 +53,11 @@ export function CatalogsPage() {
             <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
           ) : list.isError ? (
             <div className="p-8 text-center text-sm text-red-600">
-              {(list.error as Error)?.message ?? "Failed to load catalogs."}
+              {(list.error as Error)?.message ?? "Failed to load channels."}
             </div>
           ) : !list.data?.items.length ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              No catalogs yet. Click <em>Create catalog</em> to add one.
+              No channels yet. Click <em>Create channel</em> to add one.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -73,7 +73,7 @@ export function CatalogsPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {list.data.items.map((c) => (
-                    <CatalogRow key={c.id} cat={c} />
+                    <ChannelRow key={c.id} cat={c} />
                   ))}
                 </tbody>
               </table>
@@ -87,13 +87,13 @@ export function CatalogsPage() {
   );
 }
 
-function CatalogRow({ cat }: { cat: Catalog }) {
-  const del = useDeleteCatalog();
+function ChannelRow({ cat }: { cat: Channel }) {
+  const del = useDeleteChannel();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onDelete() {
-    if (!confirm(`Delete catalog "${cat.name}"? Memberships and subscriptions are cascaded.`)) return;
+    if (!confirm(`Delete channel "${cat.name}"? Memberships and subscriptions are cascaded.`)) return;
     setBusy(true);
     setError(null);
     try {
@@ -109,7 +109,7 @@ function CatalogRow({ cat }: { cat: Catalog }) {
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
       <Td>
         <Link
-          to={`/catalogs/${cat.id}`}
+          to={`/channels/${cat.id}`}
           className="text-sm font-medium text-slate-700 hover:underline dark:text-slate-200"
         >
           {cat.name}
@@ -134,7 +134,7 @@ function CatalogRow({ cat }: { cat: Catalog }) {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => (window.location.href = `/catalogs/${cat.id}`)}
+            onClick={() => (window.location.href = `/channels/${cat.id}`)}
             disabled={busy}
           >
             Manage
@@ -149,7 +149,7 @@ function CatalogRow({ cat }: { cat: Catalog }) {
 }
 
 function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const create = useCreateCatalog();
+  const create = useCreateChannel();
   const [serverError, setServerError] = useState<string | null>(null);
   const form = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
@@ -176,13 +176,13 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setServerError("A catalog already exists with that name.");
+          setServerError("A channel already exists with that name.");
           return;
         }
-        setServerError(err.message || "Could not create catalog.");
+        setServerError(err.message || "Could not create channel.");
         return;
       }
-      setServerError("Could not create catalog. Network error?");
+      setServerError("Could not create channel. Network error?");
     }
   }
 
@@ -192,7 +192,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="New catalog"
+      title="New channel"
       description="A named collection of releases. Add members and subscribe end users from the detail page after creating."
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -204,7 +204,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
         </Field>
         <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
           <input type="checkbox" className="h-4 w-4" {...form.register("visible")} />
-          Visible to end users (uncheck to keep the catalog disabled until ready)
+          Visible to end users (uncheck to keep the channel disabled until ready)
         </label>
         {serverError ? (
           <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">

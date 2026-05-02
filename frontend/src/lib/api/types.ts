@@ -219,13 +219,13 @@ export type OwnershipResponse = {
   notes: string;
 };
 
-// --- Catalogs (slice 8) ---------------------------------------------------
+// --- Channels (slice 8) ---------------------------------------------------
 //
 // Slice 8 split slice 6's flat "catalog_entries" into two concepts:
-// CatalogRelease (the per-Mender-release row with display metadata)
-// and Catalog (the named admin-curated container).
+// Listing (the per-Mender-release row with display metadata)
+// and Channel (the named admin-curated container).
 
-export type CatalogRelease = {
+export type Listing = {
   id: string;
   name: string;
   mender_release_name: string;
@@ -236,13 +236,13 @@ export type CatalogRelease = {
   updated_at: string;
 };
 
-export type ListCatalogReleasesParams = {
+export type ListListingsParams = {
   q?: string;
   page_size?: number;
   cursor?: string;
 };
 
-export type CreateCatalogReleaseRequest = {
+export type CreateListingRequest = {
   name: string;
   mender_release_name: string;
   description?: string;
@@ -250,14 +250,14 @@ export type CreateCatalogReleaseRequest = {
   device_types?: string[];
 };
 
-export type UpdateCatalogReleaseRequest = {
+export type UpdateListingRequest = {
   name?: string;
   description?: string;
   changelog?: string;
   device_types?: string[];
 };
 
-export type Catalog = {
+export type Channel = {
   id: string;
   name: string;
   description: string;
@@ -266,23 +266,23 @@ export type Catalog = {
   updated_at: string;
 };
 
-export type ListCatalogsResponse = {
-  items: Catalog[];
+export type ListChannelsResponse = {
+  items: Channel[];
 };
 
-export type CreateCatalogRequest = {
+export type CreateChannelRequest = {
   name: string;
   description?: string;
   visible: boolean;
 };
 
-export type UpdateCatalogRequest = {
+export type UpdateChannelRequest = {
   name?: string;
   description?: string;
   visible?: boolean;
 };
 
-export type CatalogSubscriber = {
+export type ChannelSubscriber = {
   user_id: string;
   email: string;
   display_name: string;
@@ -290,10 +290,10 @@ export type CatalogSubscriber = {
   subscribed_at: string;
 };
 
-export type CatalogDetail = {
-  catalog: Catalog;
-  members: CatalogRelease[];
-  subscribers: CatalogSubscriber[];
+export type ChannelDetail = {
+  channel: Channel;
+  members: Listing[];
+  subscribers: ChannelSubscriber[];
 };
 
 // --- Deployments (slice 7) ----------------------------------------------

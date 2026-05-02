@@ -22,7 +22,7 @@ describe("isAccessible", () => {
     expect(isAccessible("/users", "customer_admin")).toBe(true);
     expect(isAccessible("/system/mender", "customer_admin")).toBe(true);
     expect(isAccessible("/audit", "customer_admin")).toBe(true);
-    expect(isAccessible("/catalog", "customer_admin")).toBe(true);
+    expect(isAccessible("/channel", "customer_admin")).toBe(true);
     expect(isAccessible("/deployments", "customer_admin")).toBe(true);
     expect(isAccessible("/deployments/abc", "customer_admin")).toBe(true);
     expect(isAccessible("/system/mender/releases", "customer_admin")).toBe(true);

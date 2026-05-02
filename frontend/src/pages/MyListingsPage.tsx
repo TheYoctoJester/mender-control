@@ -1,14 +1,14 @@
 import { useState } from "react";
-import { useListMyCatalog } from "../lib/queries/myCatalog";
+import { useListMyChannel } from "../lib/queries/myListings";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
 import { formatTimestamp } from "../lib/format";
-import type { CatalogRelease } from "../lib/api/types";
+import type { Listing } from "../lib/api/types";
 
-export function MyCatalogPage() {
-  const { data, isLoading, isError, error } = useListMyCatalog({ page_size: 50 });
-  const [deployTarget, setDeployTarget] = useState<CatalogRelease | null>(null);
+export function MyListingsPage() {
+  const { data, isLoading, isError, error } = useListMyChannel({ page_size: 50 });
+  const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -16,7 +16,7 @@ export function MyCatalogPage() {
         <CardHeader>
           <CardTitle>Available releases</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Releases reachable through any catalog you're subscribed to and compatible with at
+            Releases reachable through any channel you're subscribed to and compatible with at
             least one of your devices.
           </p>
         </CardHeader>
@@ -25,7 +25,7 @@ export function MyCatalogPage() {
             <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
           ) : isError ? (
             <div className="p-8 text-center text-sm text-red-600">
-              {(error as Error)?.message ?? "Failed to load catalog."}
+              {(error as Error)?.message ?? "Failed to load channel."}
             </div>
           ) : !data?.items.length ? (
             <div className="p-8 text-center text-sm text-slate-500">

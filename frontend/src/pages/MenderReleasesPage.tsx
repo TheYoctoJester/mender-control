@@ -10,7 +10,7 @@ import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 
 // MenderReleasesPage browses the worker-owned mender_releases cache.
-// It's the source the catalog Create picker pulls from, so this page
+// It's the source the channel Create picker pulls from, so this page
 // doubles as a "what's the cache currently aware of" debug surface.
 // "Sync now" enqueues a one-off worker job; the page polls every 3s
 // for ~30s after submission so the freshly-synced rows show up.
@@ -56,7 +56,7 @@ export function MenderReleasesPage() {
         <CardHeader>
           <CardTitle>Mender releases</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Local cache of releases discovered on Mender Server. The catalog{" "}
+            Local cache of releases discovered on Mender Server. The channel{" "}
             <em>Create entry</em> picker reads from this list.
           </p>
         </CardHeader>

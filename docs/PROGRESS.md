@@ -70,11 +70,14 @@ Mender-release wrappers with display metadata) and Channels
 (named admin-curated collections). End users see only listings
 reachable through a channel they're explicitly subscribed to.
 
-The next slice is **9 — PAT rotation**: automatic 60–30 day
-rotation, manual recovery for plan-change-induced revocation, and
-a visible PAT-health surface (`00-research-findings.md` §2.1,
-`03-mender-server-integration.md` §3). After that, only the Helm
-chart (slice 10) remains.
+**Slice 9 (PAT rotation) is deferred.** The dev/testing instance
+is on a freshly minted PAT with ~340 days to expiry; rotation is
+academic until the deployment goes to a real customer or close to
+the 1-year boundary. Resume from the "Resuming work" section at
+the bottom of this doc when needed — the design notes are still
+valid, just not on the critical path.
+
+Active items now: smaller polish + the Helm chart (slice 10).
 
 ---
 
@@ -299,7 +302,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 7.5 | Mender releases cache + browse page + catalog picker validation | ✅ done |
 | 8 | Channels as named collections of listings (was Catalogs / Releases; renamed in 8.1) | ✅ done |
 | 8.1 | Catalog→Channel + CatalogRelease→Listing vocabulary rename across the stack | ✅ done |
-| **9** | **PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`)** | **next** |
+| 9 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | deferred |
 | 10 | Helm chart | future |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
@@ -410,12 +413,14 @@ wait
 
 ## Resuming work — the next slice
 
-### Slice 9 — PAT rotation flow
+### Slice 9 — PAT rotation flow (deferred)
 
-> The original slice-8-numbered "PAT rotation" got pre-empted by
-> slice 8 "Catalogs" (which the user prioritised after the catalog
-> redesign came up). The slice numbering keeps growing in order; the
-> rotation work resumes here as slice 9.
+> Marked deferred on 2026-05-02. Rationale: the live instance's PAT
+> has ~340 days to expiry; rotation matters when this product goes
+> to a customer or approaches the 1-year boundary. Until then the
+> implementation effort is better spent on polish that affects
+> daily admin/end-user use. The design below is preserved
+> unchanged; resume here when ready.
 
 
 

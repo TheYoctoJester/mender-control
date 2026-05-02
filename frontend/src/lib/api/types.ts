@@ -124,10 +124,18 @@ export type SystemConfigMender = {
   webhook_configured: boolean;
 };
 
+export type SystemConfigActor = {
+  id: string;
+  email: string;
+  display_name: string;
+};
+
 export type SystemConfig = {
   mender: SystemConfigMender;
   branding: SystemConfigBranding;
   operational: SystemConfigOperational;
+  updated_at: string;
+  updated_by: SystemConfigActor | null;
 };
 
 export type PatchSystemConfigRequest = {

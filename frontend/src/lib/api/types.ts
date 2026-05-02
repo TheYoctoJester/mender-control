@@ -88,6 +88,20 @@ export type ResetUserPasswordRequest = {
   new_password: string;
 };
 
+// Self-service /me edits. Scope is narrower than the admin
+// UpdateUserRequest: only display_name. Email/role/status remain
+// admin-only in v1.
+export type SelfUpdateRequest = {
+  display_name?: string;
+};
+
+// Self-service password change. Unlike the admin reset, the user
+// must prove they know the current password.
+export type SelfPasswordRequest = {
+  current_password: string;
+  new_password: string;
+};
+
 export type AuditActor = {
   id: string;
   email: string;

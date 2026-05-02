@@ -421,3 +421,105 @@ func TestUpdateUser_RegularUserForbidden(t *testing.T) {
 		t.Errorf("status = %d, want 403", resp.StatusCode)
 	}
 }
+
+// --- Self-service /me edits --------------------------------------------------
+
+func TestSelfUpdate_DisplayName(t *testing.T) {
+	httpSrv, repo, auditFake, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.SelfUpdateRequest{DisplayName: patchString("Alice II")})
+	req := authedRequest(t, http.MethodPatch, httpSrv.URL+"/api/v1/me", sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	got, _ := repo.Get(t.Context(), alice.ID)
+	if got.DisplayName != "Alice II" {
+		t.Errorf("display_name = %q", got.DisplayName)
+	}
+	// Audit emits user.update with self=true marker.
+	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserUpdate })
+	if !ok {
+		t.Fatalf("missing user.update audit event")
+	}
+	if got, _ := e.Metadata["self"].(bool); !got {
+		t.Errorf("audit metadata.self = %v, want true", e.Metadata["self"])
+	}
+}
+
+func TestSelfPassword_HappyPath(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.SelfPasswordRequest{
+		CurrentPassword: "pw-pwwwwwwww",
+		NewPassword:     "freshpassword123!",
+	})
+	req := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/me/password", sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
+	// Caller's session was revoked — login under the new password.
+	if _, _, _ = login(t, httpSrv, alice.Email, "freshpassword123!"); true {
+		// login() t.Fatals on failure; reaching here is success.
+	}
+	if _, err := repo.GetSession(t.Context(), sess); err == nil {
+		t.Errorf("self-password-change did not revoke caller's own session")
+	}
+}
+
+func TestSelfPassword_RejectsWrongCurrent(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.SelfPasswordRequest{
+		CurrentPassword: "WRONG-pwwwwww",
+		NewPassword:     "freshpassword123!",
+	})
+	req := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/me/password", sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	// Session must NOT be revoked on a failed verification.
+	if _, err := repo.GetSession(t.Context(), sess); err != nil {
+		t.Errorf("session revoked on bad current-password: %v", err)
+	}
+}
+
+func TestSelfPassword_RejectsShortNew(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
+
+	body, _ := json.Marshal(dto.SelfPasswordRequest{
+		CurrentPassword: "pw-pwwwwwwww",
+		NewPassword:     "tooshort",
+	})
+	req := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/me/password", sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", resp.StatusCode)
+	}
+}

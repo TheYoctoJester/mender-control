@@ -24,6 +24,10 @@ const sections = [
       { to: "/me/deployments", label: "Deployments" },
     ],
   },
+  {
+    label: "Account",
+    items: [{ to: "/me/profile", label: "Profile" }],
+  },
 ];
 
 export function EndUserShell() {

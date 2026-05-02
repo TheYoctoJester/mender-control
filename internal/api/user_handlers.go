@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
@@ -374,6 +375,108 @@ func (s *Server) handleResetUserPassword(w http.ResponseWriter, r *http.Request)
 		s.logger.Error("revoke sessions on password reset failed", "user_id", id, "err", err)
 	}
 	s.recordUserAudit(r, audit.ActionUserPasswordReset, target, nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// PATCH /api/v1/me (any authenticated user)
+//
+// Self-service profile edit. Scope is deliberately narrower than
+// the admin PATCH: only display_name moves through this path.
+// Email changes the login identifier and is admin-only in v1;
+// role and status are obviously admin-only.
+func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	var req dto.SelfUpdateRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	current, err := s.users.Get(r.Context(), actor.ID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	updated := current
+	changes := map[string]any{}
+	if req.DisplayName != nil && *req.DisplayName != current.DisplayName {
+		updated.DisplayName = *req.DisplayName
+		changes["display_name"] = map[string]any{
+			"from": current.DisplayName, "to": updated.DisplayName,
+		}
+	}
+	if len(changes) == 0 {
+		writeJSON(w, http.StatusOK, dto.ListUserItemFromDomain(current))
+		return
+	}
+	if err := s.users.Update(r.Context(), updated); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	s.recordUserAudit(r, audit.ActionUserUpdate, updated, map[string]any{
+		"changes": changes,
+		"self":    true,
+	})
+	writeJSON(w, http.StatusOK, dto.ListUserItemFromDomain(updated))
+}
+
+// POST /api/v1/me/password (any authenticated user)
+//
+// Self-service password change. Unlike the admin reset, the user
+// must supply the current password — guards against a hijacked
+// session pivoting to a credential change.
+//
+// All sessions for the user (including the current one) are
+// revoked on success; the user signs back in under the new
+// password. The /auth/me caller polling will hit 401 next and
+// the SPA bounces to /login.
+func (s *Server) handleSelfPassword(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	var req dto.SelfPasswordRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	current, err := s.users.Get(r.Context(), actor.ID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if err := auth.VerifyPassword(current.PasswordHash, req.CurrentPassword); err != nil {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"current password is incorrect")
+		return
+	}
+	hash, err := s.hasher.Hash(req.NewPassword)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if err := s.users.SetPassword(r.Context(), actor.ID, hash); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if err := s.sessions.RevokeForUser(r.Context(), actor.ID); err != nil {
+		s.logger.Error("revoke sessions on self password change failed", "user_id", actor.ID, "err", err)
+	}
+	s.recordUserAudit(r, audit.ActionUserPasswordReset, current, map[string]any{
+		"self": true,
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 

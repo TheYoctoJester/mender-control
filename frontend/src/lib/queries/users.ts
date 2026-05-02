@@ -5,6 +5,8 @@ import type {
   ListUsersParams,
   Page,
   ResetUserPasswordRequest,
+  SelfPasswordRequest,
+  SelfUpdateRequest,
   UpdateUserRequest,
   User,
 } from "../api/types";
@@ -63,5 +65,31 @@ export function useResetUserPassword() {
       apiRequest<void>(`/api/v1/users/${id}/password`, { method: "POST", body }),
     // No invalidations: the password is not persisted in any
     // SPA-visible state.
+  });
+}
+
+// Self-service edits at /me. Backend gates these on AuthRequired
+// (no admin gate); the SPA mounts them under /me/profile.
+export function useSelfUpdate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SelfUpdateRequest) =>
+      apiRequest<User>("/api/v1/me", { method: "PATCH", body }),
+    onSuccess: () => {
+      // /auth/me carries the display_name; refresh the global
+      // user-context cache so the sidebar email/menu update.
+      void qc.invalidateQueries({ queryKey: ["auth", "me"] });
+      void qc.invalidateQueries({ queryKey: userKeys.all });
+    },
+  });
+}
+
+export function useSelfPassword() {
+  return useMutation({
+    mutationFn: (body: SelfPasswordRequest) =>
+      apiRequest<void>("/api/v1/me/password", { method: "POST", body }),
+    // The backend revokes all sessions on success; the next
+    // /auth/me poll returns 401 and the apiRequest 401 handler
+    // dispatches mc:unauthorized, which clears the AuthProvider.
   });
 }

@@ -167,6 +167,24 @@ type ResetUserPasswordRequest struct {
 	NewPassword string `json:"new_password" validate:"required,min=12,max=256"`
 }
 
+// SelfUpdateRequest is the self-service /me PATCH body. Scope is
+// deliberately narrower than UpdateUserRequest — role and status
+// are admin-only, and email is also admin-only in v1 (changing
+// the login identifier needs out-of-band coordination an
+// authenticated session can't safely provide alone).
+type SelfUpdateRequest struct {
+	DisplayName *string `json:"display_name" validate:"omitempty,min=1,max=256"`
+}
+
+// SelfPasswordRequest is the self-service password-change body.
+// Unlike the admin-side reset, the user must prove they know the
+// current password — defends against a hijacked session pivoting
+// to a credential change.
+type SelfPasswordRequest struct {
+	CurrentPassword string `json:"current_password" validate:"required,min=1,max=256"`
+	NewPassword     string `json:"new_password"     validate:"required,min=12,max=256"`
+}
+
 // --- Audit (admin) ----------------------------------------------------------
 
 type AuditActor struct {

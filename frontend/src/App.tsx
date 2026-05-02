@@ -24,6 +24,7 @@ import { MyDeviceDetailPage } from "./pages/MyDeviceDetailPage";
 import { MyListingsPage } from "./pages/MyListingsPage";
 import { MyDeploymentsPage } from "./pages/MyDeploymentsPage";
 import { MyAuditPage } from "./pages/MyAuditPage";
+import { MyProfilePage } from "./pages/MyProfilePage";
 import { useAuth } from "./lib/auth/hooks";
 import { isAdminLike, roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
@@ -130,6 +131,7 @@ export function App() {
         <Route path="deployments" element={<MyDeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="me" />} />
         <Route path="audit" element={<MyAuditPage />} />
+        <Route path="profile" element={<MyProfilePage />} />
       </Route>
 
       {/* Bare "/" and any other path — bounce to whichever home

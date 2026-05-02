@@ -420,6 +420,102 @@ func TestAcceptClaim_RejectsCrossOrgAdmin(t *testing.T) {
 	}
 }
 
+func TestCascade_DirectAssignAutoRejectsClaim(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	if err := orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, orgID, organization.RoleMember); err != nil {
+		t.Fatalf("add bob: %v", err)
+	}
+	c, _ := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
+	})
+
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+	body, _ := json.Marshal(dto.AssignOwnershipRequest{DeviceID: deviceID, OwnerID: bob.ID})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, httpSrv.URL+"/api/v1/ownerships", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	got, _ := claimFakeFromServer(t, srv).Get(t.Context(), c.ID)
+	if got.Status != claim.StatusAutoRejected {
+		t.Errorf("status = %q, want auto_rejected", got.Status)
+	}
+	if got.ResolutionNote != string(claim.ReasonDeviceAssigned) {
+		t.Errorf("note = %q, want device_assigned", got.ResolutionNote)
+	}
+}
+
+func TestCascade_DeviceMoveAutoRejectsClaim(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
+	otherOrg, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	c, _ := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
+	})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+	body, _ := json.Marshal(dto.MoveDeviceRequest{OrganizationID: otherOrg.ID})
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch,
+		httpSrv.URL+"/api/v1/devices/"+deviceID.String()+"/organization", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PATCH: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	got, _ := claimFakeFromServer(t, srv).Get(t.Context(), c.ID)
+	if got.Status != claim.StatusAutoRejected {
+		t.Errorf("status = %q, want auto_rejected", got.Status)
+	}
+	if got.ResolutionNote != string(claim.ReasonDeviceMoved) {
+		t.Errorf("note = %q, want device_moved", got.ResolutionNote)
+	}
+}
+
+func TestCascade_MemberRemovedAutoRejectsTheirClaims(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
+	c, _ := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
+	})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete,
+		httpSrv.URL+"/api/v1/organizations/"+orgID.String()+"/members/"+alice.ID.String(), nil)
+	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("DELETE: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	got, _ := claimFakeFromServer(t, srv).Get(t.Context(), c.ID)
+	if got.Status != claim.StatusAutoRejected {
+		t.Errorf("status = %q, want auto_rejected", got.Status)
+	}
+	if got.ResolutionNote != string(claim.ReasonMemberRemoved) {
+		t.Errorf("note = %q, want member_removed", got.ResolutionNote)
+	}
+}
+
 func TestListDeviceClaims_AdminOnly(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")

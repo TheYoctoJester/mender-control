@@ -9,6 +9,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -103,7 +104,58 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.recordOwnership(r, "ownership.assign", o, req.Reassign)
+
+	// Slice 12: a direct ownership assign invalidates every
+	// pending claim for the device — those claimants no longer
+	// have something to claim.
+	s.autoRejectClaimsForDevice(r, req.DeviceID, claim.ReasonDeviceAssigned, &actor.ID)
+
 	writeJSON(w, http.StatusCreated, ownershipResponse(o))
+}
+
+// autoRejectClaimsForDevice runs the cascade and emits a per-row
+// claim.auto_reject audit event. Idempotent: if no pending claim
+// exists, the underlying call is a no-op and we emit nothing.
+func (s *Server) autoRejectClaimsForDevice(r *http.Request, deviceID uuid.UUID, reason claim.AutoRejectReason, by *uuid.UUID) {
+	if s.claims == nil {
+		return
+	}
+	rejected, err := s.claims.AutoRejectAllForDevice(r.Context(), deviceID, by, reason)
+	if err != nil {
+		// Best-effort: log via the audit subsystem (the claim
+		// rows simply remain pending, which the accept-time
+		// re-validation will catch). Emit nothing to avoid
+		// half-state in the audit log.
+		s.logger.Error("auto-reject claims for device failed", "device_id", deviceID, "err", err)
+		return
+	}
+	for _, c := range rejected {
+		s.recordClaim(r, audit.ActionClaimAutoReject, c, map[string]any{
+			"claim_id":    c.ID.String(),
+			"claimant_id": c.ClaimantID.String(),
+			"reason":      string(reason),
+		})
+	}
+}
+
+// autoRejectClaimsForUserInOrg runs the cascade for the
+// "member-removed-from-org" trigger.
+func (s *Server) autoRejectClaimsForUserInOrg(r *http.Request, userID, orgID uuid.UUID, reason claim.AutoRejectReason, by *uuid.UUID) {
+	if s.claims == nil {
+		return
+	}
+	rejected, err := s.claims.AutoRejectForUserInOrg(r.Context(), userID, orgID, by, reason)
+	if err != nil {
+		s.logger.Error("auto-reject claims for user in org failed", "user_id", userID, "org_id", orgID, "err", err)
+		return
+	}
+	for _, c := range rejected {
+		s.recordClaim(r, audit.ActionClaimAutoReject, c, map[string]any{
+			"claim_id":    c.ID.String(),
+			"claimant_id": c.ClaimantID.String(),
+			"reason":      string(reason),
+		})
+	}
 }
 
 // DELETE /api/v1/ownerships/by-device/{device_id} (admin)

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
@@ -244,6 +245,11 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 		WriteError(w, r, err)
 		return
 	}
+	// Slice 12: any pending claim against this device is now
+	// stale (claimants were members of the old org; new-org
+	// members haven't claimed yet).
+	s.autoRejectClaimsForDevice(r, id, claim.ReasonDeviceMoved, &actor.ID)
+
 	writeJSON(w, http.StatusOK, deviceItemFromDomain(d))
 }
 

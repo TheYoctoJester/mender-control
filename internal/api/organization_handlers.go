@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 )
 
@@ -287,6 +288,13 @@ func (s *Server) handleRemoveOrganizationMember(w http.ResponseWriter, r *http.R
 	s.recordOrganizationEvent(r, audit.ActionOrgMemberRemove, orgID, "", map[string]any{
 		"user_id": userID.String(),
 	})
+	// Slice 12: the removed user's pending claims for this org's
+	// devices are no longer eligible for acceptance — they're not
+	// in the org anymore.
+	actor, _ := userFromContext(r.Context())
+	actorID := actor.ID
+	s.autoRejectClaimsForUserInOrg(r, userID, orgID, claim.ReasonMemberRemoved, &actorID)
+
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -221,6 +221,7 @@ func (s *Server) Routes() http.Handler {
 		g.With(deviceClaimsAdmin).Get("/api/v1/devices/{id}/claims", s.handleListDeviceClaims)
 		g.Post("/api/v1/claims/{id}/accept", s.handleAcceptClaim)
 		g.Post("/api/v1/claims/{id}/reject", s.handleRejectClaim)
+		g.Get("/api/v1/me/inbox", s.handleListMyInbox)
 
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)

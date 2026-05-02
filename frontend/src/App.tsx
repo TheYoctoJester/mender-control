@@ -3,6 +3,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { AppShell } from "./pages/AppShell";
 import { EndUserShell } from "./pages/EndUserShell";
 import { DevicesPage } from "./pages/DevicesPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { UsersPage } from "./pages/UsersPage";
 import { AuditPage } from "./pages/AuditPage";
 import { SystemConfigPage } from "./pages/SystemConfigPage";
@@ -78,6 +79,8 @@ export function App() {
           </RequireAuth>
         }
       >
+        <Route index element={<OverviewPage />} />
+        <Route path="overview" element={<OverviewPage />} />
         <Route path="devices" element={<DevicesPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="audit" element={<AuditPage />} />

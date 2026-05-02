@@ -28,6 +28,7 @@ const sections: NavSection[] = [
   {
     label: "Fleet",
     items: [
+      { to: "/overview", label: "Overview" },
       { to: "/devices", label: "Devices" },
       { to: "/users", label: "Users" },
       { to: "/audit", label: "Audit log" },

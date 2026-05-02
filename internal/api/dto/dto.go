@@ -504,3 +504,48 @@ type ListMenderReleasesResponse struct {
 type SyncMenderReleasesResponse struct {
 	Enqueued bool `json:"enqueued"`
 }
+
+// --- Admin overview (admin landing page) -----------------------------------
+
+type AdminOverviewResponse struct {
+	Devices     OverviewDeviceCounts     `json:"devices"`
+	Deployments OverviewDeploymentCounts `json:"deployments"`
+	Channels    OverviewChannelCounts    `json:"channels"`
+	Mender      OverviewMenderHealth     `json:"mender"`
+	GeneratedAt time.Time                `json:"generated_at"`
+}
+
+type OverviewDeviceCounts struct {
+	Total         int `json:"total"`
+	Accepted      int `json:"accepted"`
+	Pending       int `json:"pending"`
+	Rejected      int `json:"rejected"`
+	Preauthorized int `json:"preauthorized"`
+	Noauth        int `json:"noauth"`
+}
+
+type OverviewDeploymentCounts struct {
+	Total          int `json:"total"`
+	Pending        int `json:"pending"`
+	InProgress     int `json:"in_progress"`
+	Finished       int `json:"finished"`
+	Failed         int `json:"failed"`
+	PartialFailure int `json:"partial_failure"`
+	Aborted        int `json:"aborted"`
+	ActiveInFlight int `json:"active_in_flight"`
+}
+
+type OverviewChannelCounts struct {
+	Channels        int `json:"channels"`
+	VisibleChannels int `json:"visible_channels"`
+	Listings        int `json:"listings"`
+	SubscribedUsers int `json:"subscribed_users"`
+}
+
+type OverviewMenderHealth struct {
+	ServerURL         string     `json:"server_url"`
+	PATState          string     `json:"pat_state"`
+	PATExpiresAt      *time.Time `json:"pat_expires_at"`
+	PATLastVerifiedAt *time.Time `json:"pat_last_verified_at"`
+	DaysToExpiry      *int       `json:"days_to_expiry"`
+}

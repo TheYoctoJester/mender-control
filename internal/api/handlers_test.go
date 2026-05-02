@@ -22,6 +22,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
@@ -88,6 +89,7 @@ func testServerWithDevices(
 	channelFake := channel.NewFake()
 	deploymentFake := deployment.NewFake()
 	releaseFake := release.NewFake()
+	overviewFake := overview.NewFake()
 	hasher := auth.NewBcryptHasher(4)
 	identity := auth.NewBcryptIdentitySource(repo)
 	sessions := auth.NewSessionStore(repo.Sessions(), repo, auth.SessionStoreConfig{
@@ -118,6 +120,7 @@ func testServerWithDevices(
 		Channels: channelFake,
 		Deployments:    deploymentFake,
 		Releases:       releaseFake,
+		Overview:       overviewFake,
 		Logger:         logger,
 	})
 	httpSrv := httptest.NewServer(srv.Routes())

@@ -393,3 +393,48 @@ export type ListMenderReleasesResponse = {
 export type SyncMenderReleasesResponse = {
   enqueued: boolean;
 };
+
+// --- Admin overview --------------------------------------------------------
+
+export type OverviewDeviceCounts = {
+  total: number;
+  accepted: number;
+  pending: number;
+  rejected: number;
+  preauthorized: number;
+  noauth: number;
+};
+
+export type OverviewDeploymentCounts = {
+  total: number;
+  pending: number;
+  in_progress: number;
+  finished: number;
+  failed: number;
+  partial_failure: number;
+  aborted: number;
+  active_in_flight: number;
+};
+
+export type OverviewChannelCounts = {
+  channels: number;
+  visible_channels: number;
+  listings: number;
+  subscribed_users: number;
+};
+
+export type OverviewMenderHealth = {
+  server_url: string;
+  pat_state: SystemConfigMender["pat_state"];
+  pat_expires_at: string | null;
+  pat_last_verified_at: string | null;
+  days_to_expiry: number | null;
+};
+
+export type AdminOverviewResponse = {
+  devices: OverviewDeviceCounts;
+  deployments: OverviewDeploymentCounts;
+  channels: OverviewChannelCounts;
+  mender: OverviewMenderHealth;
+  generated_at: string;
+};

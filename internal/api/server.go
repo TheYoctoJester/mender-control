@@ -21,6 +21,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
@@ -58,6 +59,7 @@ type Server struct {
 	channels       channel.Repository
 	deployments    deployment.Repository
 	releases       release.Repository
+	overview       overview.Repository
 	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
@@ -81,6 +83,7 @@ type ServerDeps struct {
 	Channels       channel.Repository
 	Deployments    deployment.Repository
 	Releases       release.Repository
+	Overview       overview.Repository
 	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
@@ -105,6 +108,7 @@ func NewServer(d ServerDeps) *Server {
 		channels:       d.Channels,
 		deployments:    d.Deployments,
 		releases:       d.Releases,
+		overview:       d.Overview,
 		workerInserter: d.WorkerInserter,
 		validator:      validator.New(validator.WithRequiredStructEnabled()),
 		logger:         d.Logger,
@@ -194,6 +198,7 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/deployments", s.handleListDeployments)
 			a.Get("/api/v1/mender-releases", s.handleListMenderReleases)
 			a.Post("/api/v1/mender-releases/sync", s.handleSyncMenderReleases)
+			a.Get("/api/v1/admin/overview", s.handleAdminOverview)
 			a.Post("/api/v1/admin/impersonate/{user_id}", s.handleImpersonate)
 		})
 	})

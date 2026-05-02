@@ -10,6 +10,7 @@ import type { UserRole } from "../api/types";
 // scoped to their own ownerships, which is normally empty.
 const ADMIN_PREFIXES = [
   "/devices",
+  "/overview",
   "/users",
   "/audit",
   "/system",
@@ -26,7 +27,7 @@ const END_USER_PREFIXES = ["/me"];
 // either isn't set or isn't accessible to the user's role.
 export function roleHome(role: UserRole | undefined | null): string {
   if (role === "end_user") return "/me/devices";
-  return "/devices";
+  return "/overview";
 }
 
 // isAccessible reports whether the supplied path is a sane

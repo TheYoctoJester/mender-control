@@ -6,13 +6,13 @@ describe("roleHome", () => {
     expect(roleHome("end_user")).toBe("/me/devices");
   });
 
-  it("returns /devices for customer_admin", () => {
-    expect(roleHome("customer_admin")).toBe("/devices");
+  it("returns /overview for customer_admin", () => {
+    expect(roleHome("customer_admin")).toBe("/overview");
   });
 
-  it("falls back to /devices for null/undefined", () => {
-    expect(roleHome(null)).toBe("/devices");
-    expect(roleHome(undefined)).toBe("/devices");
+  it("falls back to /overview for null/undefined", () => {
+    expect(roleHome(null)).toBe("/overview");
+    expect(roleHome(undefined)).toBe("/overview");
   });
 });
 

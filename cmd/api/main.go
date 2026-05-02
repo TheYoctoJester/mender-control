@@ -88,6 +88,7 @@ func run(configFile string) error {
 	channelRepo := postgres.NewChannelRepository(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
 	releaseRepo := postgres.NewReleaseRepository(pool)
+	overviewRepo := postgres.NewOverviewRepository(pool)
 
 	workerInserter, err := worker.NewInserter(pool)
 	if err != nil {
@@ -121,6 +122,7 @@ func run(configFile string) error {
 		Channels: channelRepo,
 		Deployments:    deploymentRepo,
 		Releases:       releaseRepo,
+		Overview:       overviewRepo,
 		WorkerInserter: workerInserter,
 		Logger:         logger,
 	})

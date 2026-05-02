@@ -36,7 +36,15 @@ export function UsersPage() {
 
   const create = useCreateUser();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+  // After create, surface the email + password the admin set so
+  // they can copy it out-of-band before the form clears. v1 has
+  // no welcome-email flow; without this readback the admin has
+  // to remember exactly what they typed.
+  const [lastCreated, setLastCreated] = useState<{
+    email: string;
+    password: string;
+  } | null>(null);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const form = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
@@ -45,10 +53,11 @@ export function UsersPage() {
 
   async function onCreate(values: CreateValues) {
     setServerError(null);
-    setCreatedNotice(null);
+    setLastCreated(null);
+    setCopyState("idle");
     try {
       const u = await create.mutateAsync(values);
-      setCreatedNotice(`Created ${u.email}.`);
+      setLastCreated({ email: u.email, password: values.initial_password });
       form.reset({ email: "", display_name: "", role: "regular", initial_password: "" });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -60,6 +69,16 @@ export function UsersPage() {
         return;
       }
       setServerError("Could not create user. Network error?");
+    }
+  }
+
+  async function onCopyPassword() {
+    if (!lastCreated) return;
+    try {
+      await navigator.clipboard.writeText(lastCreated.password);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
     }
   }
 
@@ -201,9 +220,45 @@ export function UsersPage() {
                   {serverError}
                 </div>
               ) : null}
-              {createdNotice ? (
-                <div className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-                  {createdNotice}
+              {lastCreated ? (
+                <div className="flex flex-col gap-2 rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                  <div className="font-medium">
+                    Created {lastCreated.email}.
+                  </div>
+                  <div>
+                    Send the user this password out-of-band — it&rsquo;s the
+                    last time the SPA will show it.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 rounded border border-emerald-300 bg-white/60 px-2 py-1 font-mono text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100 break-all">
+                      {lastCreated.password}
+                    </code>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void onCopyPassword()}
+                    >
+                      {copyState === "copied"
+                        ? "Copied"
+                        : copyState === "failed"
+                          ? "Copy failed"
+                          : "Copy"}
+                    </Button>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setLastCreated(null);
+                        setCopyState("idle");
+                      }}
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
                 </div>
               ) : null}
               <Button type="submit" disabled={form.formState.isSubmitting}>

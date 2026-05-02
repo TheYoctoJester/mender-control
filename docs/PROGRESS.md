@@ -204,6 +204,108 @@ What's intentionally **not** in slice 11:
 - **Org-admin demotion / impersonation across orgs.** Out of
   scope; the platform admin owns those flows.
 
+### Slice 12 — device claim workflow + admin Inbox (2026-05-02)
+
+The follow-on to slice 11. Slice 11 made unowned org devices
+*visible* to members; slice 12 makes them *claimable*. A regular
+member clicks Claim on an unassigned device, an org admin sees
+the request in the new admin Inbox and clicks Accept or Reject.
+Accepting writes the ownership row in the same transaction.
+
+Decisions resolved with the user:
+
+1. **Many pending claims per device.** Several members can claim
+   simultaneously; admin picks one. The other pending rows are
+   auto-rejected with `reason=sibling_accepted` in the same
+   transaction.
+2. **No self-accept.** An org admin who wants a device for
+   themselves uses the existing `POST /api/v1/ownerships` direct
+   path. Self-accept on the claim flow is rejected at 422 to
+   keep the two-person check meaningful.
+3. **Generic admin "Inbox".** Slice 12 ships `/inbox` and a
+   sidebar badge. Today the only entry type is `device_claim`;
+   the typed `InboxItem` envelope leaves room for future types
+   (PAT expiring, deployment failed) without a redesign.
+
+Commits:
+
+- `9feebc6` — `device_claims` schema (with the partial-unique
+  pending index that admits re-claim after rejection),
+  `internal/domain/claim` package, in-memory Fake honouring the
+  invariants. Domain unit tests cover pending-uniqueness,
+  re-claim-after-cancel, AutoRejectAllForDevice, and the
+  Resolve-only-from-pending guard.
+- `f440924` — Postgres `ClaimRepository` via sqlc. Repo holds a
+  `gen.DBTX` so a tx-bound clone is just `NewClaimRepositoryOn(tx)`.
+  Integration tests pin the partial-unique invariant at the
+  SQL level, the FK cascade on org delete, and the cascade
+  auto-reject query touching every pending row.
+- `4db10a8` — claim CRUD endpoints (`POST /devices/{id}/claim`,
+  `DELETE /devices/{id}/claim`, `GET /me/claims`,
+  `GET /devices/{id}/claims`) plus DTO additions and the
+  `recordClaim` audit helper. Platform admins are 422'd off
+  the create path; non-members get 404 (existence not
+  disclosed); already-owned devices 422.
+- `f943651` — accept/reject handlers with the cross-repo
+  transaction. New `ClaimAcceptTxRunner` interface with two
+  implementations (no-tx for tests, real pgx tx for production)
+  lets the accept handler stitch claim resolve + ownership
+  write + sibling auto-reject into a single Postgres
+  transaction. `OwnershipRepository` rebuilt to take a
+  `gen.DBTX` so tx-bound clones work.
+- `df3b289` — cascade auto-rejects on the three pre-existing
+  flows: direct ownership assign, device move between orgs,
+  member removal from an org. Each emits per-row
+  `claim.auto_reject` audit events with `reason` metadata.
+- `2739284` — `GET /me/inbox` + `?summary=true`. Platform admins
+  see all orgs' pending claims; org admins see their orgs'
+  only; regular members see an empty inbox.
+- `80639db` — SPA types, query hooks (`useCreateClaim`,
+  `useCancelMyClaim`, `useAcceptClaim`, `useRejectClaim`,
+  `useMyClaims`, `useListClaimsForDevice`, `useInbox`,
+  `useInboxSummary`), and the `/inbox` page rendering pending
+  claims with Accept/Reject affordances. `App.tsx` and
+  `lib/auth/routes.ts` open the route to platform admins and
+  org admins.
+- `09a2b69` — claim affordances on the device pages plus the
+  sidebar Inbox badge. `MyDevicesPage` rows gain a Claim button
+  on unassigned devices and a "claim pending" pill + Cancel for
+  rows the caller already claimed. `MyDeviceDetailPage` gains a
+  ClaimBanner that switches between pending / rejected /
+  unowned-no-claim states. `DeviceDetailPage` (admin) adds a
+  PendingClaimsCard with per-row Accept/Reject. AppShell
+  sidebar gains an Inbox entry with a numeric badge polled
+  every 30s via `useInboxSummary`.
+
+Audit emission summary (all stamped `subject_type=device` so
+queries by device id stay simple, claim id rides in metadata):
+
+| Action | Actor | Triggered by |
+|---|---|---|
+| `claim.create` | claimant | end-user click |
+| `claim.cancel` | claimant | end-user click |
+| `claim.accept` | accepter | admin click |
+| `claim.reject` | accepter | admin click |
+| `claim.auto_reject` | system / cascade trigger | direct assign / device move / member removal / sibling accepted |
+
+What's intentionally **not** in slice 12:
+
+- **Email or push notifications.** v1 surfaces pending claims via
+  the Inbox badge polling only.
+- **Auto-expire of stale pending claims** (TTL-based cleanup).
+  Manual cancel remains the only escape.
+- **A truly generic notification framework.** The Inbox ships
+  with one entry type today; the typed `InboxItem` shape leaves
+  room for future entry types (PAT expiring, deployment failed,
+  etc.) but those land as their own slices.
+- **Per-org claims tab** on `OrganizationDetailPage`. The Inbox
+  already aggregates across an admin's orgs; per-org filtering
+  is a small follow-up if real use needs it.
+- **End-user `/me/claims` history page.** Active claims show in
+  the device list and the per-device banner; a full history view
+  follows if real use surfaces the need.
+- **Bulk accept/reject** in the Inbox. One-at-a-time only.
+
 ---
 
 ## Quick start: build and run on the LAN
@@ -430,6 +532,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 9 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | deferred |
 | 10 | Helm chart | future |
 | 11 | Organizations as a user/device scope (logical multi-tenancy inside one MC) | ✅ done |
+| 12 | Device claim workflow + admin Inbox (notifications + pending actions) | ✅ done |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
 > slice **4.5** delivers the admin-side SPA on top of the already-shipped

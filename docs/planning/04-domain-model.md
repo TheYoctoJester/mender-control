@@ -844,6 +844,7 @@ Events are written to PostgreSQL within the same transaction as the state change
 
 The dispatch mechanism is simple: an `outbox` table with rows keyed by event kind, polled by the dispatcher. River's job queue could carry events too; the choice between `outbox` table and River is a v1 implementation detail. Default: use the same River queue with event-handler jobs. Reconsider only if event volume warrants separation.
 
+
 ## 14. Organization (added in slice 11, 2026-05-02)
 
 Slice 11 added an *organization* entity that scopes users and
@@ -922,6 +923,98 @@ If org-scoped catalogs become real customer asks, the natural
 extension is `channels.organization_id` plus a denormalized
 "viewable channels" join in the end-user listings query.
 
+## 15. Claim (added in slice 12, 2026-05-02)
+
+Slice 12 introduces a self-service handshake on top of the
+slice-11 organization layer: a regular member of an org can
+*claim* an unassigned device, an org admin (or platform admin)
+*accepts* or *rejects*, and the system writes the ownership row
+on accept. Lives in `device_claims`.
+
+### 15.1 Type
+
+```go
+type Claim struct {
+    ID, DeviceID, OrganizationID, ClaimantID uuid.UUID
+    Status         Status   // pending | accepted | rejected | cancelled | auto_rejected
+    Note           string   // claimant-supplied, optional
+    ResolvedAt     *time.Time
+    ResolvedBy     *uuid.UUID
+    ResolutionNote string   // admin-supplied note, or AutoRejectReason for the system path
+    CreatedAt, UpdatedAt time.Time
+}
+```
+
+### 15.2 Lifecycle
+
+```
+                cancel (claimant)
+                  ↘
+   pending  ────  reject (admin)            terminal
+                  ↗     ↘
+  create    accept (admin) → ownership.assign side-effect
+                  ↘     ↘
+                auto_reject (system)
+                  reasons:
+                  - sibling_accepted   (admin accepted another claim on same device)
+                  - device_assigned    (admin used POST /ownerships directly)
+                  - device_moved       (device moved between orgs)
+                  - member_removed     (claimant lost membership in device's org)
+```
+
+The "≥1 pending claim per (claimant, device)" invariant is
+enforced by a partial unique index in Postgres
+(`uq_device_claims_pending`); resolved rows allow re-claim.
+
+### 15.3 Acceptance is multi-repo
+
+Accept must atomically: flip the claim row to `accepted`, write a
+new `ownerships` row, and auto-reject every other pending claim
+on the device (`reason=sibling_accepted`). The orchestration
+lives in `internal/api` because it crosses the claim and
+ownership repos. The Postgres path uses a single `pgx.Tx` and
+tx-bound clones (`NewClaimRepositoryOn`, `NewOwnershipRepositoryOn`);
+the Fake path runs inline against the shared in-memory repos.
+
+### 15.4 Cascade rules
+
+The slice-12 rules invalidate stale pending claims at three
+existing flows:
+
+- `POST /api/v1/ownerships` — admin assigned the device directly.
+  Pending claims on the device flip to `auto_rejected` with reason
+  `device_assigned`.
+- `PATCH /api/v1/devices/{id}/organization` — device moved orgs.
+  Pending claims flip with reason `device_moved`.
+- `DELETE /api/v1/organizations/{id}/members/{user_id}` — member
+  left org. Their pending claims for that org's devices flip
+  with reason `member_removed`.
+
+The accept handler also re-validates at the moment of accept
+(claim still pending, claimant still org member, device still
+unowned) and 422s if any precondition fails.
+
+### 15.5 Authorization
+
+- Create: any non-platform-admin user who shares an org with
+  the device. Platform admins use `POST /ownerships` directly.
+- Cancel: only the claimant.
+- Accept / Reject: platform admin OR org admin of the claim's
+  org. Self-accept (claimant === accepter) is rejected at 422 by
+  policy.
+- List for-device: platform admin OR org admin of the device's
+  org.
+- /me/claims: any authenticated user (returns just their own).
+
+### 15.6 Audit
+
+claim.* events stamp `subject_type=device` (matching
+`ownership.assign` from slice 5) with `claim_id`,
+`claimant_id`, and the relevant relational ids in metadata.
+`claim.auto_reject` rides with `reason` set to the AutoRejectReason
+string. No `SubjectClaim` was added — keeping the device as the
+subject lets queries like "everything that happened to device X"
+stay simple.
 ## 13. Open domain questions (carried to `10`)
 
 - **Multi-device ownership.** v1 enforces single-owner-per-device. The use case for multi-owner (a household sharing a device) is plausible but not in scope.

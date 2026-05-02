@@ -112,7 +112,7 @@ export function App() {
         <Route index element={<Navigate to="/me/devices" replace />} />
         <Route path="devices" element={<MyDevicesPage />} />
         <Route path="devices/:id" element={<MyDeviceDetailPage />} />
-        <Route path="channel" element={<MyListingsPage />} />
+        <Route path="listings" element={<MyListingsPage />} />
         <Route path="deployments" element={<MyDeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="me" />} />
         <Route path="audit" element={<MyAuditPage />} />

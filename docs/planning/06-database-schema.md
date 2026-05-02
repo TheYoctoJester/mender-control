@@ -713,6 +713,8 @@ The CLI command is a small `cmd/admin` binary. It connects to the database direc
 
 - **Whether to denormalize device counts** onto users or onto deployments for fast aggregate queries. v1: no. Compute on demand.
 - **Whether to add a `tenants` table** as a no-op in v1 to make multi-tenancy easier later. v1: no. YAGNI.
+
+  > **Revised on 2026-05-02:** Slice 11 added `organizations` and `organization_members` tables, plus a `devices.organization_id` column with a FK to `organizations(id) ON DELETE RESTRICT`. The migration backfills existing rows into a hard-coded "Default Organization" at UUID `00000000-0000-0000-0000-000000000001` and tightens the column NOT NULL after the backfill. The `users.role` enum was renamed in the same migration: `customer_admin → platform_admin`, `end_user → regular`. Per-org role lives on `organization_members.role` with CHECK `('admin', 'member')`. The "≥1 admin per org" invariant is enforced at the domain layer, not via SQL trigger — see `internal/domain/organization` and the slice-11 polish-log entry in `docs/PROGRESS.md`. Multi-tenancy across upstream Mender Server tenants is still not supported; this is logical multi-tenancy *inside* one MC instance.
 - **Whether `target_device_ids` on `deployments`** should be normalized into a child table from day one, or remain JSONB until proven slow. v1: JSONB.
 - **Whether to use Postgres native enums** instead of VARCHAR + CHECK. v1: VARCHAR. Easier to migrate.
 - **Whether to store inventory attributes flat** (one row per attribute, indexed) or as JSONB on the device row. v1: JSONB on device. Reconsider if attribute filtering becomes a bottleneck.

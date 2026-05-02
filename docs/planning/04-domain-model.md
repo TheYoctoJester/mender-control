@@ -791,6 +791,8 @@ Mender Control is single-tenant per deployment, but the domain types still carry
 
 If multi-tenancy is ever introduced (it isn't planned), every repository method picks up a tenant ID at the same call sites where the context flows; the change is mechanical.
 
+> **Revised on 2026-05-02:** Slice 11 added an *organization* layer — see §15 below — that scopes users and devices below the (still-singular) Mender tenant. This is logical multi-tenancy inside one MC instance, not the upstream Mender-Server tenancy this section discusses. The two concepts are distinct: "tenant" continues to mean the upstream Mender Server tenant; "organization" is the new MC-internal grouping. The "mechanical" prediction held up imperfectly: most repositories carry on unchanged, but `device.ListFilter` and the Postgres ListDevices query gained an `organization_ids` knob, and the API/middleware grew an org-admin role check.
+
 ## 11. Cross-cutting: soft delete
 
 The default policy is **hard delete** for entities except User, AuditEvent, Ownership.
@@ -841,6 +843,84 @@ Events are written to PostgreSQL within the same transaction as the state change
 - Other interested workers (e.g., DeviceOwnershipChanged → tag-write worker if `mc_owner_id` tag-writing is enabled).
 
 The dispatch mechanism is simple: an `outbox` table with rows keyed by event kind, polled by the dispatcher. River's job queue could carry events too; the choice between `outbox` table and River is a v1 implementation detail. Default: use the same River queue with event-handler jobs. Reconsider only if event volume warrants separation.
+
+## 14. Organization (added in slice 11, 2026-05-02)
+
+Slice 11 added an *organization* entity that scopes users and
+devices inside a single MC deployment. This is the slice that
+revised the §1.5 / §10 single-tenant non-goal — see the inline
+revision note in §10 above.
+
+### 15.1 Type
+
+```go
+type Organization struct {
+    ID          uuid.UUID
+    Name        string   // unique; user-facing
+    Description string
+    CreatedAt, UpdatedAt time.Time
+}
+```
+
+A single bootstrap row exists at the well-known UUID
+`00000000-0000-0000-0000-000000000001` ("Default Organization"),
+created by the slice-11 migration to host pre-org users and
+devices. Production code never depends on it being present at
+runtime; the migration just makes sure existing rows have a home.
+
+### 15.2 Membership
+
+```go
+type Member struct {
+    UserID, OrganizationID uuid.UUID
+    Role     organization.Role  // "admin" | "member"
+    JoinedAt time.Time
+}
+```
+
+Persisted in `organization_members(user_id, organization_id, role,
+joined_at)` — composite primary key on (user_id, organization_id),
+both with `ON DELETE CASCADE`. Repository methods
+`AddMember` / `RemoveMember` / `UpdateMemberRole` / `ListMembers` /
+`ListMembershipsForUser` / `MembershipFor` round out the surface.
+
+**Invariant — at least one admin per org.** Enforced in the domain
+layer (transactional read-then-write in the Postgres repo, mutex-
+guarded in the Fake), not via SQL trigger. Violations surface as
+`ErrLastAdmin` and HTTP 422.
+
+### 15.3 Global role rename
+
+Slice 11 renamed `users.role` from `{customer_admin, end_user}` to
+`{platform_admin, regular}`. Per-org role lives on the membership
+edge; the global role just distinguishes the platform-wide admin
+who manages orgs themselves.
+
+### 15.4 Devices and the org boundary
+
+`Device.OrganizationID` is now non-null. The slice-11 migration
+backfills existing rows to the Default Organization and adds a
+column-level DEFAULT so the device-sync worker stays org-agnostic
+(new arrivals from Mender land in Default; admins move them).
+
+Cross-org guard on ownership: `POST /api/v1/ownerships` requires
+the target user to share at least one organization with the device,
+else 422. `PATCH /api/v1/devices/{id}/organization` (platform admin
+only) reassigns and atomically unassigns any active ownership held
+by a user no longer in the device's new org.
+
+### 15.5 Channels and listings stay global
+
+Slice 11 deliberately did **not** scope channels/listings by
+organization. The catalog model from slice 8 is unchanged: any
+admin curates the catalog at the platform level, and end-users see
+listings via explicit channel subscription plus device-type
+overlap. The user picked this trade-off explicitly when slice 11
+was scoped — see the plan file at `(internal planning notes)`.
+
+If org-scoped catalogs become real customer asks, the natural
+extension is `channels.organization_id` plus a denormalized
+"viewable channels" join in the end-user listings query.
 
 ## 13. Open domain questions (carried to `10`)
 

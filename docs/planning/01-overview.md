@@ -89,6 +89,10 @@ Stated explicitly so that Claude Code does not extrapolate or "improve" the prod
 - **Telemetry beyond what Mender Server provides.** Mender Control does not collect or display device metrics that are not already in Mender Server's inventory data.
 - **Billing, subscription management, support ticketing.** Out of scope entirely.
 - **Multi-tenancy.** Mender Control does not support multiple manufacturers in one deployment. If a manufacturer has multiple Mender tenants (e.g., staging vs. production), they run multiple Mender Control instances.
+
+  > **Revised on 2026-05-02:** Slice 11 introduces an MC-internal *organizations* layer — a (user, organization, role) membership edge plus an `organization_id` on every device. This is logical multi-tenancy *within* one MC instance: it lets a single manufacturer carve their fleet into customer/team groupings and delegate org-admin powers without sharing the platform-wide system_config or PAT. The MC instance is still single-tenant against one upstream Mender Server tenant; orgs are an MC-internal concept only.
+  >
+  > See `04-domain-model.md` §15 (Organizations) and `06-database-schema.md` §- (organizations + organization_members) for the data shape, and `docs/PROGRESS.md` slice 11 row for the implementation log.
 - **Mobile apps.** Web UI only. The SPA should be responsive enough for mobile browser use, but no native applications.
 - **Public API.** Mender Control's HTTP API is consumed by Mender Control's own SPA. We do not commit to it as a stable public integration surface in v1.
 - **Air-gapped operation.** Mender Control needs network connectivity to its configured Mender Server.

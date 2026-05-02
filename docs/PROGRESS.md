@@ -123,6 +123,87 @@ finding #7): end users see a flat Releases list, never a Channel
 listing. Filed for slice 9 / a follow-up if the metaphor gets
 confusing in real customer use.
 
+### Slice 11 — organizations as a user/device scope (2026-05-02)
+
+A user-driven extension that revisits the `01-overview.md` §5
+"no multi-tenancy" non-goal in a deliberate, documented way (see
+the inline `> **Revised on 2026-05-02:**` note in §5). Slice 11
+adds a logical-multi-tenancy layer **inside** one MC instance —
+the deployment is still single-tenant against one upstream Mender
+Server tenant; "organizations" group users + devices below that.
+
+Decisions resolved with the user before implementation:
+
+1. **Devices belong to an org; user assignment is optional.**
+2. **Roles live in a (user, organization, role) membership table**;
+   the global `users.role` shrinks to `{platform_admin, regular}`.
+3. **Channels stay global** — slice 11 deliberately doesn't scope
+   the catalog by organization. Org admins curate fleets, not
+   listings, in this iteration.
+
+Commits on top of `b8b332c`:
+
+- `9021371` — schema migration + `internal/domain/organization`
+  package + global role rename. Single migration adds
+  `organizations`, `organization_members`, `devices.organization_id`
+  with a column-level DEFAULT that pins worker-synced devices to
+  the auto-created Default Organization. The Postgres role enum
+  rename and a "Default Organization" bootstrap row ride along.
+- `2939fa2` — Postgres `OrganizationRepository` via sqlc; ≥1-admin
+  invariant enforced in a transaction; `ErrNotEmpty` on delete when
+  devices still reference the org. Integration tests cover CRUD,
+  duplicate-name, the FK-on-delete guard, the last-admin invariant
+  on both `RemoveMember` and `UpdateMemberRole`, and the duplicate-
+  member 23505 path.
+- `8e186ed` — `AdminOnly → PlatformAdminOnly` rename plus new
+  `OrgAdminOnly` and `OrgMemberOnly` middleware that resolve the
+  caller's membership for the URL-bound org id. `audit.SubjectOrganization`
+  added to the model.
+- `5fb85db` — `/api/v1/organizations` REST surface + `/me/organizations`
+  + per-org members subroutes. `recordOrganizationEvent` emits the
+  new `organization.create / update / delete /
+  organization.member.add / remove / role_change` actions, all
+  stamped `subject_type="organization"`.
+- `eaca607` — opens `/devices` and `/devices/{id}` to org admins
+  with org scoping (regular users still get 403). Adds the
+  cross-org guard on `/ownerships` (target user must share an org
+  with the device, else 422) and a platform-admin-only `PATCH
+  /devices/{id}/organization` that moves a device between orgs and
+  atomically unassigns any active ownership held by a user no
+  longer in the destination org.
+- `b8b332c` — SPA pages + queries: `OrganizationsPage` (list +
+  create + delete with the 422 surfaced cleanly),
+  `OrganizationDetailPage` (rename + members table with role
+  picker + last-admin error), `lib/queries/organizations.ts`,
+  `lib/api/types.ts` extensions, and `admin_organization_ids` on
+  `/auth/me` so the SPA can gate the admin shell on org-admin
+  status without an extra round-trip.
+- `624a886` — role-aware route gates and sidebar:
+  `RequireAdminLike` replaces the platform-admin-only gate;
+  `lib/auth/routes.ts` gains `AccessRole`, `isOrgAdmin`,
+  `isAdminLike`, and an updated `isAccessible`/`roleHome` that
+  bounces an org admin onto `/devices`. `AppShell` splits sections
+  into platform-admin and org-admin variants; the org-admin one is
+  fleet-only.
+
+Frontend test count moved 33 → 41; Go suite gained the org repo
+unit tests, the org handler tests (platform-admin happy path,
+org-admin scoped to own org, last-admin 422), the device-scoping
+tests, and the cross-org ownership-guard test.
+
+What's intentionally **not** in slice 11:
+
+- **Org-scoped audit log.** `/api/v1/audit` stays platform-admin-
+  only. Filtering audit by org membership requires every event to
+  carry an org context, which only some events naturally have.
+- **Channel/listing-to-org.** User picked the "channels stay
+  global" option; revisit if real customer use surfaces the gap.
+- **Webhook / inventory-tag → org auto-routing.** Devices land in
+  the Default Organization on first sync; an admin moves them
+  manually via `PATCH /devices/{id}/organization`.
+- **Org-admin demotion / impersonation across orgs.** Out of
+  scope; the platform admin owns those flows.
+
 ---
 
 ## Quick start: build and run on the LAN
@@ -348,6 +429,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 8.1 | Catalog→Channel + CatalogRelease→Listing vocabulary rename across the stack | ✅ done |
 | 9 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | deferred |
 | 10 | Helm chart | future |
+| 11 | Organizations as a user/device scope (logical multi-tenancy inside one MC) | ✅ done |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
 > slice **4.5** delivers the admin-side SPA on top of the already-shipped

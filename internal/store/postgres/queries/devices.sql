@@ -1,7 +1,7 @@
 -- name: GetDevice :one
 SELECT id, name, status, device_type, installed_artifact, last_seen_at,
        last_inventory_sync, inventory_attrs, tags, search_text,
-       created_at, updated_at
+       organization_id, created_at, updated_at
 FROM devices
 WHERE id = $1;
 
@@ -34,7 +34,7 @@ DELETE FROM devices WHERE id = $1;
 -- admin listing and the end-user "my devices" view from a single query.
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
-       d.tags, d.search_text, d.created_at, d.updated_at,
+       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o
@@ -54,6 +54,14 @@ WHERE
     AND (
         sqlc.narg(owner_id)::UUID IS NULL
         OR o.owner_id = sqlc.narg(owner_id)::UUID
+    )
+    AND (
+        sqlc.narg(organization_id)::UUID IS NULL
+        OR d.organization_id = sqlc.narg(organization_id)::UUID
+    )
+    AND (
+        sqlc.narg(organization_ids)::UUID[] IS NULL
+        OR d.organization_id = ANY(sqlc.narg(organization_ids)::UUID[])
     )
     AND (
         sqlc.narg(cursor_created_at)::TIMESTAMPTZ IS NULL

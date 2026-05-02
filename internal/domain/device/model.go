@@ -37,6 +37,13 @@ func (s Status) Valid() bool {
 // ActiveOwnerID is populated by Repository.List from a JOIN against the
 // active partial index; Repository.Get does not populate it (callers
 // who need ownership lookup an Ownership directly).
+//
+// OrganizationID was added in slice 11. Every device belongs to exactly
+// one organization. The Postgres column carries a default that pins
+// new arrivals to the auto-created Default Organization, so the
+// device-sync worker stays org-agnostic until an admin reassigns the
+// row through the management API. The zero value (uuid.Nil) means
+// "let the database default fill this in" on Upsert.
 type Device struct {
 	ID                uuid.UUID
 	Name              string
@@ -47,6 +54,7 @@ type Device struct {
 	LastInventorySync time.Time
 	InventoryAttrs    map[string]any
 	Tags              map[string]string
+	OrganizationID    uuid.UUID
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	ActiveOwnerID     *uuid.UUID

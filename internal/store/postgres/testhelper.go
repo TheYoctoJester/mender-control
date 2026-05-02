@@ -77,8 +77,19 @@ func startContainer(t *testing.T) *pgxpool.Pool {
 func truncateAll(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	if _, err := pool.Exec(t.Context(),
-		`TRUNCATE TABLE audit_events, mender_deployments, deployments, mender_releases, channel_subscribers, channel_listings, channels, sessions, ownerships, listings, devices, users RESTART IDENTITY CASCADE`); err != nil {
+		`TRUNCATE TABLE audit_events, mender_deployments, deployments, mender_releases, channel_subscribers, channel_listings, channels, sessions, ownerships, listings, devices, organization_members, organizations, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
+	}
+	// Recreate the bootstrap Default Organization the slice-11
+	// migration installed; the FK on devices.organization_id needs
+	// it back after a TRUNCATE CASCADE wipe.
+	if _, err := pool.Exec(t.Context(),
+		`INSERT INTO organizations (id, name, description) VALUES (
+		    '00000000-0000-0000-0000-000000000001',
+		    'Default Organization',
+		    ''
+		) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatalf("re-seed default organization: %v", err)
 	}
 	if _, err := pool.Exec(t.Context(),
 		`INSERT INTO system_config (id) VALUES (1) ON CONFLICT DO NOTHING`); err != nil {

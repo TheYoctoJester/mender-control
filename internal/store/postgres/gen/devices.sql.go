@@ -24,14 +24,30 @@ func (q *Queries) DeleteDevice(ctx context.Context, id uuid.UUID) error {
 const getDevice = `-- name: GetDevice :one
 SELECT id, name, status, device_type, installed_artifact, last_seen_at,
        last_inventory_sync, inventory_attrs, tags, search_text,
-       created_at, updated_at
+       organization_id, created_at, updated_at
 FROM devices
 WHERE id = $1
 `
 
-func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (Device, error) {
+type GetDeviceRow struct {
+	ID                uuid.UUID
+	Name              string
+	Status            string
+	DeviceType        string
+	InstalledArtifact string
+	LastSeenAt        pgtype.Timestamptz
+	LastInventorySync pgtype.Timestamptz
+	InventoryAttrs    []byte
+	Tags              []byte
+	SearchText        *string
+	OrganizationID    uuid.UUID
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (GetDeviceRow, error) {
 	row := q.db.QueryRow(ctx, getDevice, id)
-	var i Device
+	var i GetDeviceRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -43,6 +59,7 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (Device, error) {
 		&i.InventoryAttrs,
 		&i.Tags,
 		&i.SearchText,
+		&i.OrganizationID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -52,7 +69,7 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (Device, error) {
 const listDevices = `-- name: ListDevices :many
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
-       d.tags, d.search_text, d.created_at, d.updated_at,
+       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o
@@ -74,11 +91,19 @@ WHERE
         OR o.owner_id = $5::UUID
     )
     AND (
-        $6::TIMESTAMPTZ IS NULL
-        OR (d.created_at, d.id) < ($6::TIMESTAMPTZ, $7::UUID)
+        $6::UUID IS NULL
+        OR d.organization_id = $6::UUID
+    )
+    AND (
+        $7::UUID[] IS NULL
+        OR d.organization_id = ANY($7::UUID[])
+    )
+    AND (
+        $8::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < ($8::TIMESTAMPTZ, $9::UUID)
     )
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT $8::INTEGER
+LIMIT $10::INTEGER
 `
 
 type ListDevicesParams struct {
@@ -87,6 +112,8 @@ type ListDevicesParams struct {
 	Search          *string
 	HasOwner        *bool
 	OwnerID         *uuid.UUID
+	OrganizationID  *uuid.UUID
+	OrganizationIds []uuid.UUID
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
@@ -103,6 +130,7 @@ type ListDevicesRow struct {
 	InventoryAttrs    []byte
 	Tags              []byte
 	SearchText        *string
+	OrganizationID    uuid.UUID
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	ActiveOwnerID     *uuid.UUID
@@ -119,6 +147,8 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 		arg.Search,
 		arg.HasOwner,
 		arg.OwnerID,
+		arg.OrganizationID,
+		arg.OrganizationIds,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -141,6 +171,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 			&i.InventoryAttrs,
 			&i.Tags,
 			&i.SearchText,
+			&i.OrganizationID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ActiveOwnerID,

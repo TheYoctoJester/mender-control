@@ -157,7 +157,7 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 	return page, nil
 }
 
-func rowToDevice(g gen.Device) (device.Device, error) {
+func rowToDevice(g gen.GetDeviceRow) (device.Device, error) {
 	return populateDevice(device.Device{
 		ID:                g.ID,
 		Name:              g.Name,
@@ -166,6 +166,7 @@ func rowToDevice(g gen.Device) (device.Device, error) {
 		InstalledArtifact: g.InstalledArtifact,
 		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
 		LastInventorySync: g.LastInventorySync.Time,
+		OrganizationID:    g.OrganizationID,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
 	}, g.InventoryAttrs, g.Tags)
@@ -180,6 +181,7 @@ func listRowToDevice(g gen.ListDevicesRow) (device.Device, error) {
 		InstalledArtifact: g.InstalledArtifact,
 		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
 		LastInventorySync: g.LastInventorySync.Time,
+		OrganizationID:    g.OrganizationID,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
 	}, g.InventoryAttrs, g.Tags)

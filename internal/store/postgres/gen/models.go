@@ -49,21 +49,6 @@ type Deployment struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
-type Device struct {
-	ID                uuid.UUID
-	Name              string
-	Status            string
-	DeviceType        string
-	InstalledArtifact string
-	LastSeenAt        pgtype.Timestamptz
-	LastInventorySync pgtype.Timestamptz
-	InventoryAttrs    []byte
-	Tags              []byte
-	SearchText        *string
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
-}
-
 type Listing struct {
 	ID                uuid.UUID
 	Name              string
@@ -102,6 +87,21 @@ type MenderRelease struct {
 	LastSyncedAt  pgtype.Timestamptz
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
+}
+
+type Organization struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
+type OrganizationMember struct {
+	UserID         uuid.UUID
+	OrganizationID uuid.UUID
+	Role           string
+	JoinedAt       pgtype.Timestamptz
 }
 
 type Ownership struct {

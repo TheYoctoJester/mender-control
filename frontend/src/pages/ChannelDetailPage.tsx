@@ -16,9 +16,9 @@ import { Field, Input, Select } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
 
-// ChannelDetailPage shows one channel's members and subscribers,
+// ChannelDetailPage shows one channel's listings and subscribers,
 // with controls to add or remove either. It's the daily-driver page
-// for "I want to put a release into this customer's channel" or
+// for "I want to put a listing on this customer's channel" or
 // "subscribe Alice to the Industrial channel".
 export function ChannelDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -120,7 +120,7 @@ export function ChannelDetailPage() {
         </CardBody>
       </Card>
 
-      <ListingsCard channelID={c.id} memberIDs={detail.data.members.map((m) => m.id)} />
+      <ListingsCard channelID={c.id} listingIDs={detail.data.listings.map((m) => m.id)} />
       <SubscribersCard
         channelID={c.id}
         subscriberIDs={detail.data.subscribers.map((s) => s.user_id)}
@@ -129,7 +129,7 @@ export function ChannelDetailPage() {
   );
 }
 
-function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: string[] }) {
+function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs: string[] }) {
   const detail = useGetChannel(channelID);
   const releases = useListListings({ page_size: 200 });
   const add = useAttachListing();
@@ -139,9 +139,9 @@ function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: 
   const [error, setError] = useState<string | null>(null);
 
   const candidates = useMemo(() => {
-    const have = new Set(memberIDs);
+    const have = new Set(listingIDs);
     return (releases.data?.items ?? []).filter((r) => !have.has(r.id));
-  }, [memberIDs, releases.data?.items]);
+  }, [listingIDs, releases.data?.items]);
 
   async function onAdd() {
     if (!selected) return;
@@ -160,7 +160,7 @@ function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: 
   }
 
   async function onRemove(listingID: string) {
-    if (!confirm("Remove this release from the channel?")) return;
+    if (!confirm("Detach this listing from the channel?")) return;
     setError(null);
     try {
       await remove.mutateAsync({ channelID, listingID });
@@ -169,21 +169,43 @@ function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: 
     }
   }
 
-  const members = detail.data?.members ?? [];
+  const allListings = useMemo(() => detail.data?.listings ?? [], [detail.data?.listings]);
+  const [search, setSearch] = useState("");
+  const listings = useMemo(() => {
+    if (!search) return allListings;
+    const needle = search.toLowerCase();
+    return allListings.filter(
+      (l) =>
+        l.name.toLowerCase().includes(needle) ||
+        l.mender_release_name.toLowerCase().includes(needle),
+    );
+  }, [allListings, search]);
 
   return (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <CardTitle>Member releases</CardTitle>
+          <CardTitle>Listings</CardTitle>
           {!pickerOpen ? (
             <Button size="sm" onClick={() => setPickerOpen(true)} disabled={!candidates.length}>
-              {candidates.length ? "Add release" : "All releases already in"}
+              {candidates.length ? "Add listing" : "All listings attached"}
             </Button>
           ) : null}
         </div>
       </CardHeader>
       <CardBody>
+        {allListings.length > 5 ? (
+          <div className="mb-3">
+            <Field label="Filter" htmlFor="cd-listings-q">
+              <Input
+                id="cd-listings-q"
+                placeholder="name or mender release…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </Field>
+          </div>
+        ) : null}
         {pickerOpen ? (
           <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800">
             <div className="flex-1">
@@ -193,7 +215,7 @@ function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: 
                   value={selected}
                   onChange={(e) => setSelected(e.target.value)}
                 >
-                  <option value="">Select a release…</option>
+                  <option value="">Select a listing…</option>
                   {candidates.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name} ({r.mender_release_name})
@@ -222,13 +244,13 @@ function ListingsCard({ channelID, memberIDs }: { channelID: string; memberIDs: 
             {error}
           </div>
         ) : null}
-        {!members.length ? (
+        {!listings.length ? (
           <div className="text-sm text-slate-500 dark:text-slate-400">
-            No releases in this channel yet. Click <em>Add release</em> above to attach one.
+            No listings in this channel yet. Click <em>Add listing</em> above to attach one.
           </div>
         ) : (
           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-            {members.map((m) => (
+            {listings.map((m) => (
               <li key={m.id} className="flex items-center justify-between py-2">
                 <div>
                   <div className="text-sm font-medium">{m.name}</div>
@@ -297,7 +319,17 @@ function SubscribersCard({
     }
   }
 
-  const subs = detail.data?.subscribers ?? [];
+  const allSubs = useMemo(() => detail.data?.subscribers ?? [], [detail.data?.subscribers]);
+  const [search, setSearch] = useState("");
+  const subs = useMemo(() => {
+    if (!search) return allSubs;
+    const needle = search.toLowerCase();
+    return allSubs.filter(
+      (s) =>
+        s.email.toLowerCase().includes(needle) ||
+        s.display_name.toLowerCase().includes(needle),
+    );
+  }, [allSubs, search]);
 
   return (
     <Card>
@@ -312,6 +344,18 @@ function SubscribersCard({
         </div>
       </CardHeader>
       <CardBody>
+        {allSubs.length > 5 ? (
+          <div className="mb-3">
+            <Field label="Filter" htmlFor="cd-subs-q">
+              <Input
+                id="cd-subs-q"
+                placeholder="email or display name…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </Field>
+          </div>
+        ) : null}
         {pickerOpen ? (
           <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800">
             <div className="flex-1">

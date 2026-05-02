@@ -307,7 +307,7 @@ export type ChannelSubscriber = {
 
 export type ChannelDetail = {
   channel: Channel;
-  members: Listing[];
+  listings: Listing[];
   subscribers: ChannelSubscriber[];
 };
 

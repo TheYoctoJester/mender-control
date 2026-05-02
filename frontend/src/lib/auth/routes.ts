@@ -19,6 +19,7 @@ const ADMIN_PREFIXES = [
   "/listings",
   "/deployments",
   "/organizations",
+  "/inbox",
 ];
 
 const END_USER_PREFIXES = ["/me"];
@@ -30,6 +31,7 @@ const END_USER_PREFIXES = ["/me"];
 const ORG_ADMIN_PREFIXES = [
   "/devices",
   "/organizations",
+  "/inbox",
 ];
 
 // AccessRole bundles the global role with the slice-11 org-admin

@@ -170,6 +170,62 @@ export type MoveDeviceRequest = {
   organization_id: string;
 };
 
+// --- Claims (slice 12) ----------------------------------------------------
+
+export type ClaimStatus =
+  | "pending"
+  | "accepted"
+  | "rejected"
+  | "cancelled"
+  | "auto_rejected";
+
+export type DeviceClaim = {
+  id: string;
+  device_id: string;
+  organization_id: string;
+  claimant_id: string;
+  claimant_email: string;
+  claimant_display_name: string;
+  device_name: string;
+  device_type: string;
+  status: ClaimStatus;
+  note: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateClaimRequest = {
+  note?: string;
+};
+
+export type ResolveClaimRequest = {
+  note?: string;
+};
+
+export type ListClaimsResponse = {
+  items: DeviceClaim[];
+};
+
+export type AcceptClaimResponse = {
+  claim: DeviceClaim;
+  ownership: OwnershipResponse;
+};
+
+// --- Inbox (slice 12) ----------------------------------------------------
+
+export type InboxItem = {
+  type: "device_claim";
+  claim?: DeviceClaim;
+};
+
+export type InboxResponse = {
+  pending_claims_count: number;
+  items: InboxItem[];
+};
+
 export type SystemConfigBranding = {
   primary_color: string;
   logo_url: string;

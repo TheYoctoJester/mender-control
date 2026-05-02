@@ -640,7 +640,7 @@ function PasswordCard({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="danger" disabled={reset.isPending}>
+            <Button type="submit" disabled={reset.isPending}>
               {reset.isPending ? "Saving…" : "Set new password"}
             </Button>
           </div>

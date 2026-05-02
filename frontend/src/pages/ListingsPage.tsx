@@ -49,7 +49,7 @@ function csvToArray(csv: string): string[] {
 // ListingsPage manages the per-Mender-release rows the
 // admin curates with display metadata. Channels (the named
 // collections) are managed on /channels; this page is just the
-// pool of releases they can pull from.
+// pool of listings they can pull from.
 export function ListingsPage() {
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
@@ -65,7 +65,7 @@ export function ListingsPage() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>Channel releases</CardTitle>
+          <CardTitle>Listings</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Per-release rows wrapping each Mender release with admin display metadata. Group
             them into channels on the <em>Channels</em> page; subscribe end users there.
@@ -84,7 +84,7 @@ export function ListingsPage() {
               </Field>
             </div>
             <div>
-              <Button onClick={() => setCreateOpen(true)}>Create release</Button>
+              <Button onClick={() => setCreateOpen(true)}>Create listing</Button>
             </div>
           </div>
         </CardBody>
@@ -95,9 +95,9 @@ export function ListingsPage() {
           {list.isLoading ? (
             <StatePanel kind="loading" />
           ) : list.isError ? (
-            <StatePanel kind="error" error={list.error} message="Failed to load releases." />
+            <StatePanel kind="error" error={list.error} message="Failed to load listings." />
           ) : !list.data?.items.length ? (
-            <StatePanel kind="empty" message="No releases yet. Click Create release to wrap a Mender release." />
+            <StatePanel kind="empty" message="No listings yet. Click Create listing to wrap a Mender release." />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -151,7 +151,7 @@ function ReleaseRow({
   const [error, setError] = useState<string | null>(null);
 
   async function onDelete() {
-    if (!confirm(`Delete release "${release.name}"?`)) return;
+    if (!confirm(`Delete listing "${release.name}"?`)) return;
     setBusy(true);
     setError(null);
     try {
@@ -244,13 +244,13 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 409) {
-          setServerError("A release entry already exists for that Mender release name.");
+          setServerError("A listing already exists for that Mender release name.");
           return;
         }
-        setServerError(err.message || "Could not create release.");
+        setServerError(err.message || "Could not create listing.");
         return;
       }
-      setServerError("Could not create release. Network error?");
+      setServerError("Could not create listing. Network error?");
     }
   }
 
@@ -260,7 +260,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="New channel release"
+      title="New listing"
       description="Wrap a Mender Server release with admin display metadata."
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -379,7 +379,7 @@ function EditDialog({ release, onClose }: { release: Listing | null; onClose: ()
       onOpenChange={(o) => {
         if (!o) onClose();
       }}
-      title="Edit channel release"
+      title="Edit listing"
       description={`Mender release: ${release.mender_release_name} (immutable)`}
     >
       <form className="flex flex-col gap-3" onSubmit={form.handleSubmit(onSubmit)} noValidate>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -87,6 +87,7 @@ export function ChannelsPage() {
 
 function ChannelRow({ cat }: { cat: Channel }) {
   const del = useDeleteChannel();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -132,7 +133,7 @@ function ChannelRow({ cat }: { cat: Channel }) {
           <Button
             size="sm"
             variant="secondary"
-            onClick={() => (window.location.href = `/channels/${cat.id}`)}
+            onClick={() => navigate(`/channels/${cat.id}`)}
             disabled={busy}
           >
             Manage

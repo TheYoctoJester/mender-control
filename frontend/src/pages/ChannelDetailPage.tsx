@@ -149,10 +149,10 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
       setPickerOpen(false);
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message || "Could not add member.");
+        setError(err.message || "Could not attach listing.");
         return;
       }
-      setError("Could not add member.");
+      setError("Could not attach listing.");
     }
   }
 
@@ -206,7 +206,7 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
         {pickerOpen ? (
           <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800">
             <div className="flex-1">
-              <Field label="Release" htmlFor="cd-add-rel">
+              <Field label="Listing" htmlFor="cd-add-rel">
                 <Select
                   id="cd-add-rel"
                   value={selected}

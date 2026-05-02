@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
 import { useListOrganizationMembers, useListOrganizations, useMoveDeviceToOrganization } from "../lib/queries/organizations";
+import { useUnassignOwnership } from "../lib/queries/ownerships";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -98,7 +99,7 @@ function DeviceDetail({
 
       <OrganizationCard device={device} ownership={ownership} />
 
-      <OwnershipCard ownership={ownership} />
+      <OwnershipCard deviceID={device.id} ownership={ownership} />
 
       <Card>
         <CardHeader>
@@ -360,20 +361,52 @@ function MoveDeviceDialog({
 }
 
 function OwnershipCard({
+  deviceID,
   ownership,
 }: {
+  deviceID: string;
   ownership: { owner_id: string; assigned_at: string; assigned_by: string; notes: string } | null;
 }) {
   const users = useListUsers({ page_size: 200 });
+  const unassign = useUnassignOwnership();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const owner = ownership ? users.data?.items.find((u) => u.id === ownership.owner_id) : undefined;
   const assignedBy = ownership
     ? users.data?.items.find((u) => u.id === ownership.assigned_by)
     : undefined;
 
+  async function onUnassign() {
+    if (
+      !confirm(
+        `Unassign ${owner?.email ?? "this device's owner"}? ` +
+        "The Mender device authentication is unaffected — this only " +
+        "clears the local ownership record.",
+      )
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unassign.mutateAsync(deviceID);
+    } catch (err) {
+      setError((err as Error).message ?? "Could not unassign.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Ownership</CardTitle>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <CardTitle>Ownership</CardTitle>
+          {ownership ? (
+            <Button size="sm" variant="ghost" onClick={() => void onUnassign()} disabled={busy}>
+              Unassign
+            </Button>
+          ) : null}
+        </div>
       </CardHeader>
       <CardBody>
         {!ownership ? (
@@ -414,6 +447,11 @@ function OwnershipCard({
             ) : null}
           </dl>
         )}
+        {error ? (
+          <div className="mt-3 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            {error}
+          </div>
+        ) : null}
       </CardBody>
     </Card>
   );

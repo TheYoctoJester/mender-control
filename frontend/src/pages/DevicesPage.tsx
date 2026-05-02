@@ -199,14 +199,18 @@ function DeviceRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function onRevoke() {
-    if (!confirm(`Revoke ${ownerEmail ?? "owner"}'s assignment of this device?`)) return;
+  async function onUnassign() {
+    if (!confirm(
+      `Unassign ${ownerEmail ?? "this device's owner"}? ` +
+      "The Mender device authentication is unaffected — this only " +
+      "clears the local ownership record.",
+    )) return;
     setBusy(true);
     setError(null);
     try {
       await unassign.mutateAsync(device.id);
     } catch (err) {
-      setError((err as Error).message ?? "Could not revoke.");
+      setError((err as Error).message ?? "Could not unassign.");
     } finally {
       setBusy(false);
     }
@@ -259,8 +263,8 @@ function DeviceRow({
             {ownerEmail ? "Change" : "Assign"}
           </Button>
           {ownerEmail ? (
-            <Button size="sm" variant="ghost" onClick={onRevoke} disabled={busy}>
-              Revoke
+            <Button size="sm" variant="ghost" onClick={onUnassign} disabled={busy}>
+              Unassign
             </Button>
           ) : null}
         </div>

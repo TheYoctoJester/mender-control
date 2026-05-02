@@ -13,7 +13,7 @@ type Props = {
 
 // Modal dialog wrapping Radix's Dialog primitives. Slice 4.5 (admin
 // shell) shipped without one because every form was a card; slice 5
-// adds Assign / Reassign / Revoke flows that fit a focused dialog
+// adds Assign / Reassign / Unassign flows that fit a focused dialog
 // better than yet another card.
 export function Dialog({ open, onOpenChange, title, description, children, className }: Props) {
   return (

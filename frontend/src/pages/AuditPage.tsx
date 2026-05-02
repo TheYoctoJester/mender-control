@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useListAudit } from "../lib/queries/audit";
 import { useListUsers } from "../lib/queries/users";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -42,11 +43,19 @@ function dateToRFC3339(d: string, suffix: string): string | undefined {
 }
 
 export function AuditPage() {
-  const [actionExact, setActionExact] = useState("");
-  const [severity, setSeverity] = useState<ListAuditParams["severity"]>(undefined);
-  const [actorID, setActorID] = useState("");
-  const [subjectType, setSubjectType] = useState("");
-  const [subjectIDPartial, setSubjectIDPartial] = useState("");
+  // Seed filters from the URL so other pages can deep-link in
+  // (e.g. /audit?actor_id=<uuid> from UserDetailPage). Reads once
+  // on mount; subsequent typing into the form updates local state
+  // only — we deliberately don't sync back to the URL because the
+  // filter set is busy and would clutter browser history.
+  const [searchParams] = useSearchParams();
+  const [actionExact, setActionExact] = useState(searchParams.get("action") ?? "");
+  const [severity, setSeverity] = useState<ListAuditParams["severity"]>(
+    (searchParams.get("severity") as ListAuditParams["severity"]) ?? undefined,
+  );
+  const [actorID, setActorID] = useState(searchParams.get("actor_id") ?? "");
+  const [subjectType, setSubjectType] = useState(searchParams.get("subject_type") ?? "");
+  const [subjectIDPartial, setSubjectIDPartial] = useState(searchParams.get("subject_id") ?? "");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 

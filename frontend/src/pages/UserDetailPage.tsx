@@ -97,6 +97,20 @@ export function UserDetailPage() {
               </span>
             ) : null}
           </div>
+          <div className="mt-3 flex flex-wrap gap-3 text-xs">
+            <Link
+              to={`/audit?actor_id=${u.id}`}
+              className="text-brand hover:underline"
+            >
+              View activity (acted as) →
+            </Link>
+            <Link
+              to={`/audit?subject_type=user&subject_id=${u.id}`}
+              className="text-brand hover:underline"
+            >
+              View changes to this user →
+            </Link>
+          </div>
         </CardBody>
       </Card>
 

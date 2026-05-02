@@ -3,7 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import { useAbortDeployment, useGetDeployment } from "../lib/queries/deployments";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 import type {
@@ -69,14 +71,10 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
   }
 
   if (detail.isLoading) {
-    return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
+    return <StatePanel kind="loading" />;
   }
   if (detail.isError) {
-    return (
-      <div className="p-8 text-center text-sm text-red-600">
-        {(detail.error as Error)?.message ?? "Failed to load deployment."}
-      </div>
-    );
+    return <StatePanel kind="error" error={detail.error} message="Failed to load deployment." />;
   }
   if (!data) return null;
 
@@ -130,7 +128,7 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
         </CardHeader>
         <CardBody className="p-0">
           {!data.chunks.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">No chunks yet.</div>
+            <StatePanel kind="empty" message="No chunks yet." />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -225,18 +223,6 @@ function StatisticsGrid({ stats }: { stats: DeploymentStatistics }) {
       ))}
     </div>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-2 text-sm">{children}</td>;
 }
 
 export type { DeploymentDetail };

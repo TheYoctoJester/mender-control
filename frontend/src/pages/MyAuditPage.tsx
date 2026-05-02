@@ -1,5 +1,6 @@
 import { useListMyAudit } from "../lib/queries/myAudit";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
 import type { AuditEvent } from "../lib/api/types";
@@ -29,16 +30,14 @@ export function MyAuditPage() {
         </CardHeader>
         <CardBody className="p-0">
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(error as Error)?.message ?? "Failed to load activity."}
-            </div>
+            <StatePanel kind="error" error={error} message="Failed to load activity." />
           ) : !data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No activity yet. Sign-ins, deployments you start, and admin actions on your
-              devices show up here.
-            </div>
+            <StatePanel
+              kind="empty"
+              message="No activity yet. Sign-ins, deployments you start, and admin actions on your devices show up here."
+            />
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {data.items.map((e) => (

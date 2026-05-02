@@ -6,6 +6,7 @@ import { usePatchSystemConfig, useSystemConfig } from "../lib/queries/sysconfig"
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
 
@@ -52,14 +53,10 @@ export function SystemConfigPage() {
   }, [data, form]);
 
   if (isLoading) {
-    return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
+    return <StatePanel kind="loading" />;
   }
   if (isError || !data) {
-    return (
-      <div className="p-8 text-center text-sm text-red-600">
-        {(error as Error)?.message ?? "Failed to load system config."}
-      </div>
-    );
+    return <StatePanel kind="error" error={error} message="Failed to load system config." />;
   }
 
   async function onSave(values: FormValues) {

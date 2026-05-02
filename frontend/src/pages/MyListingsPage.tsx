@@ -3,6 +3,7 @@ import { useListMyChannel } from "../lib/queries/myListings";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { formatTimestamp } from "../lib/format";
 import type { Listing } from "../lib/api/types";
 
@@ -22,16 +23,14 @@ export function MyListingsPage() {
         </CardHeader>
         <CardBody className="p-0">
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(error as Error)?.message ?? "Failed to load channel."}
-            </div>
+            <StatePanel kind="error" error={error} message="Failed to load channel." />
           ) : !data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              Nothing's available for your devices yet. Your admin curates which releases show
-              up here.
-            </div>
+            <StatePanel
+              kind="empty"
+              message="Nothing's available for your devices yet. Your admin curates which releases show up here."
+            />
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {data.items.map((e) => (

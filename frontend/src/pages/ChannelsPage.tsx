@@ -12,7 +12,9 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 import type { Channel } from "../lib/api/types";
@@ -50,15 +52,11 @@ export function ChannelsPage() {
         </CardHeader>
         <CardBody className="p-0">
           {list.isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : list.isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(list.error as Error)?.message ?? "Failed to load channels."}
-            </div>
+            <StatePanel kind="error" error={list.error} message="Failed to load channels." />
           ) : !list.data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No channels yet. Click <em>Create channel</em> to add one.
-            </div>
+            <StatePanel kind="empty" message="No channels yet. Click Create channel to add one." />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -222,16 +220,4 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       </form>
     </Dialog>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-2 text-sm">{children}</td>;
 }

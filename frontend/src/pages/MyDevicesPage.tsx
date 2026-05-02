@@ -4,7 +4,9 @@ import { useListMyDevices } from "../lib/queries/myDevices";
 import { useAuth } from "../lib/auth/hooks";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { Td, Th } from "../lib/ui/Table";
 import type { DeviceStatus } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
 
@@ -92,13 +94,11 @@ export function MyDevicesPage() {
       <Card>
         <CardBody className="p-0">
           {isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(error as Error)?.message ?? "Failed to load devices."}
-            </div>
+            <StatePanel kind="error" error={error} message="Failed to load devices." />
           ) : !data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">{emptyMessage}</div>
+            <StatePanel kind="empty" message={emptyMessage} />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -146,14 +146,3 @@ export function MyDevicesPage() {
   );
 }
 
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-2 text-sm">{children}</td>;
-}

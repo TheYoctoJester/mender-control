@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useListMyDeployments } from "../lib/queries/myDeployments";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
 import type { DeploymentStatus } from "../lib/api/types";
@@ -28,16 +29,14 @@ export function MyDeploymentsPage() {
         </CardHeader>
         <CardBody className="p-0">
           {list.isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : list.isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(list.error as Error)?.message ?? "Failed to load deployments."}
-            </div>
+            <StatePanel kind="error" error={list.error} message="Failed to load deployments." />
           ) : !list.data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              You haven't started any deployments yet. Open <em>Releases</em> and click{" "}
-              <em>Deploy</em> on a release.
-            </div>
+            <StatePanel
+              kind="empty"
+              message="You haven't started any deployments yet. Open Releases and click Deploy on a release."
+            />
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {list.data.items.map((d) => (

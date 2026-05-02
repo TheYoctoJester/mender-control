@@ -6,6 +6,8 @@ import {
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
+import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 
@@ -89,17 +91,14 @@ export function MenderReleasesPage() {
       <Card>
         <CardBody className="p-0">
           {list.isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : list.isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(list.error as Error)?.message ?? "Failed to load releases."}
-            </div>
+            <StatePanel kind="error" error={list.error} message="Failed to load releases." />
           ) : !list.data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No releases in the cache yet. Click <em>Sync now</em> to populate it. If your
-              Mender Server is unconfigured or the PAT is invalid, the worker will skip the
-              run silently — fix the bootstrap on the System config page first.
-            </div>
+            <StatePanel
+              kind="empty"
+              message="No releases in the cache yet. Click Sync now to populate it. If your Mender Server is unconfigured or the PAT is invalid, the worker will skip the run silently — fix the bootstrap on the System config page first."
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -148,16 +147,4 @@ export function MenderReleasesPage() {
       </Card>
     </div>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-2 text-sm">{children}</td>;
 }

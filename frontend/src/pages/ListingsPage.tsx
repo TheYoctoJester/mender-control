@@ -14,6 +14,8 @@ import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
+import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 import type { Listing } from "../lib/api/types";
@@ -91,15 +93,11 @@ export function ListingsPage() {
       <Card>
         <CardBody className="p-0">
           {list.isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : list.isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(list.error as Error)?.message ?? "Failed to load releases."}
-            </div>
+            <StatePanel kind="error" error={list.error} message="Failed to load releases." />
           ) : !list.data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No releases yet. Click <em>Create release</em> to wrap a Mender release.
-            </div>
+            <StatePanel kind="empty" message="No releases yet. Click Create release to wrap a Mender release." />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -413,16 +411,4 @@ function EditDialog({ release, onClose }: { release: Listing | null; onClose: ()
       </form>
     </Dialog>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-2 text-sm">{children}</td>;
 }

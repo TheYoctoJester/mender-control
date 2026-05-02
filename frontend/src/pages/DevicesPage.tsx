@@ -8,7 +8,9 @@ import { useListUsers } from "../lib/queries/users";
 import { useAssignOwnership, useUnassignOwnership } from "../lib/queries/ownerships";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { Td, Th } from "../lib/ui/Table";
 import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
 import { ApiError } from "../lib/api/client";
@@ -113,16 +115,14 @@ export function DevicesPage() {
       <Card>
         <CardBody className="p-0">
           {devicesQ.isLoading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading…</div>
+            <StatePanel kind="loading" />
           ) : devicesQ.isError ? (
-            <div className="p-8 text-center text-sm text-red-600">
-              {(devicesQ.error as Error)?.message ?? "Failed to load devices."}
-            </div>
+            <StatePanel kind="error" error={devicesQ.error} message="Failed to load devices." />
           ) : !devicesQ.data?.items.length ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No devices in the cache. The worker syncs on its configured interval; if you just
-              persisted a PAT, give it a moment.
-            </div>
+            <StatePanel
+              kind="empty"
+              message="No devices in the cache. The worker syncs on its configured interval; if you just persisted a PAT, give it a moment."
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -371,16 +371,4 @@ function OwnerOptgroup({
       ))}
     </optgroup>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return (
-    <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-      {children}
-    </th>
-  );
-}
-
-function Td({ children }: { children: React.ReactNode }) {
-  return <td className="px-4 py-2 text-sm">{children}</td>;
 }

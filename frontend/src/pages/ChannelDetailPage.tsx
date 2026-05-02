@@ -13,6 +13,7 @@ import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select } from "../lib/ui/Input";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
 
@@ -38,14 +39,10 @@ export function ChannelDetailPage() {
   }, [detail.data?.channel.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.isLoading) {
-    return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
+    return <StatePanel kind="loading" />;
   }
   if (detail.isError || !detail.data) {
-    return (
-      <div className="p-8 text-center text-sm text-red-600">
-        {(detail.error as Error)?.message ?? "Failed to load channel."}
-      </div>
-    );
+    return <StatePanel kind="error" error={detail.error} message="Failed to load channel." />;
   }
 
   const c = detail.data.channel;

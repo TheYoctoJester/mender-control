@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
 import { useListUsers } from "../lib/queries/users";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
 import type { DeploymentStatus, DeviceListItem } from "../lib/api/types";
@@ -34,14 +35,10 @@ export function DeviceDetailPage() {
 
   if (!id) return null;
   if (isLoading) {
-    return <div className="p-8 text-center text-sm text-slate-500">Loading…</div>;
+    return <StatePanel kind="loading" />;
   }
   if (isError || !data) {
-    return (
-      <div className="p-8 text-center text-sm text-red-600">
-        {(error as Error)?.message ?? "Failed to load device."}
-      </div>
-    );
+    return <StatePanel kind="error" error={error} message="Failed to load device." />;
   }
 
   return <DeviceDetail device={data.device} ownership={data.active_ownership} />;

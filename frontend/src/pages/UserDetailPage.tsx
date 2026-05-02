@@ -97,7 +97,7 @@ export function UserDetailPage() {
 
       <ProfileCard userID={u.id} initial={u} isSelf={isSelf} />
       <EmailCard userID={u.id} initialEmail={u.email} isSelf={isSelf} />
-      <StatusCard userID={u.id} status={u.status} isSelf={isSelf} />
+      <StatusCard userID={u.id} status={u.status} email={u.email} isSelf={isSelf} />
       <PasswordCard userID={u.id} email={u.email} isSelf={isSelf} />
     </div>
   );
@@ -387,10 +387,12 @@ function EmailCard({
 function StatusCard({
   userID,
   status,
+  email,
   isSelf,
 }: {
   userID: string;
   status: "active" | "disabled";
+  email: string;
   isSelf: boolean;
 }) {
   const update = useUpdateUser();
@@ -409,6 +411,13 @@ function StatusCard({
       });
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.status === 422) {
+          setServerError(
+            err.message ||
+              "Could not change status (last platform admin? refresh and check).",
+          );
+          return;
+        }
         setServerError(err.message || "Could not change status.");
         return;
       }
@@ -417,7 +426,10 @@ function StatusCard({
   }
 
   function onClick() {
-    if (isSelf && isDisabling) {
+    // Disabling is destructive (revokes sessions, auto-rejects
+    // pending claims, blocks future sign-in). Always confirm,
+    // whether self or other. Enabling is benign — fire directly.
+    if (isDisabling) {
       setConfirmOpen(true);
       return;
     }
@@ -462,8 +474,12 @@ function StatusCard({
       <Dialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title="Disable your own account?"
-        description="Your active session will be revoked and you will be signed out. You will not be able to sign back in until another platform admin re-enables you."
+        title={isSelf ? "Disable your own account?" : `Disable ${email}?`}
+        description={
+          isSelf
+            ? "Your active session will be revoked and you will be signed out. The system refuses to disable you if you are the last active platform admin."
+            : "Their active sessions will be revoked, any pending device claims they hold will be auto-rejected, and they will not be able to sign back in until you re-enable the account."
+        }
       >
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
@@ -476,7 +492,7 @@ function StatusCard({
               void doFlip();
             }}
           >
-            Yes, disable me
+            {isSelf ? "Yes, disable me" : "Disable account"}
           </Button>
         </div>
       </Dialog>

@@ -72,6 +72,14 @@ const (
 	ActionUserLoginFailed = "user.login_failed"
 	ActionUserLogout      = "user.logout"
 	ActionUserCreate      = "user.create"
+
+	// Slice 11 organizations.
+	ActionOrgCreate           = "organization.create"
+	ActionOrgUpdate           = "organization.update"
+	ActionOrgDelete           = "organization.delete"
+	ActionOrgMemberAdd        = "organization.member.add"
+	ActionOrgMemberRemove     = "organization.member.remove"
+	ActionOrgMemberRoleChange = "organization.member.role_change"
 )
 
 // Event is the audit record persisted in the audit_events table. ActorID is

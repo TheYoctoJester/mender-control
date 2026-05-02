@@ -21,6 +21,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
@@ -57,6 +58,7 @@ type Server struct {
 	devices        device.Repository
 	ownerships     ownership.Repository
 	channels       channel.Repository
+	organizations  organization.Repository
 	deployments    deployment.Repository
 	releases       release.Repository
 	overview       overview.Repository
@@ -81,6 +83,7 @@ type ServerDeps struct {
 	Devices        device.Repository
 	Ownerships     ownership.Repository
 	Channels       channel.Repository
+	Organizations  organization.Repository
 	Deployments    deployment.Repository
 	Releases       release.Repository
 	Overview       overview.Repository
@@ -106,6 +109,7 @@ func NewServer(d ServerDeps) *Server {
 		devices:        d.Devices,
 		ownerships:     d.Ownerships,
 		channels:       d.Channels,
+		organizations:  d.Organizations,
 		deployments:    d.Deployments,
 		releases:       d.Releases,
 		overview:       d.Overview,
@@ -165,6 +169,23 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/me/devices/{id}/deployments", s.handleListMyDeviceDeployments)
 		g.Get("/api/v1/me/listings", s.handleListMyListings)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
+		g.Get("/api/v1/me/organizations", s.handleListMyOrganizations)
+
+		// Organization detail + members. The OR-of-roles permission
+		// shape (platform admin OR org member/admin) doesn't fit the
+		// existing PlatformAdminOnly subtree, so each route mounts
+		// its own gate.
+		orgMember := middleware.OrgMemberOnly(
+			middleware.MembershipFromRepo(s.organizations), orgIDFromURL, s.write403)
+		orgAdmin := middleware.OrgAdminOnly(
+			middleware.MembershipFromRepo(s.organizations), orgIDFromURL, s.write403)
+		g.With(orgMember).Get("/api/v1/organizations/{id}", s.handleGetOrganization)
+		g.With(orgMember).Get("/api/v1/organizations/{id}/members", s.handleListOrganizationMembers)
+		g.With(orgAdmin).Patch("/api/v1/organizations/{id}", s.handleUpdateOrganization)
+		g.With(orgAdmin).Post("/api/v1/organizations/{id}/members", s.handleAddOrganizationMember)
+		g.With(orgAdmin).Patch("/api/v1/organizations/{id}/members/{user_id}", s.handleUpdateOrganizationMember)
+		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
+
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)
 		g.Post("/api/v1/deployments/{id}/abort", s.handleAbortDeployment)
@@ -204,6 +225,9 @@ func (s *Server) Routes() http.Handler {
 			a.Post("/api/v1/mender-releases/sync", s.handleSyncMenderReleases)
 			a.Get("/api/v1/admin/overview", s.handleAdminOverview)
 			a.Post("/api/v1/admin/impersonate/{user_id}", s.handleImpersonate)
+			a.Post("/api/v1/organizations", s.handleCreateOrganization)
+			a.Get("/api/v1/organizations", s.handleListOrganizations)
+			a.Delete("/api/v1/organizations/{id}", s.handleDeleteOrganization)
 		})
 	})
 

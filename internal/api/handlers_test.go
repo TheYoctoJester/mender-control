@@ -22,6 +22,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/release"
@@ -87,6 +88,7 @@ func testServerWithDevices(
 	deviceFake := device.NewFake()
 	ownershipFake := ownership.NewFake()
 	channelFake := channel.NewFake()
+	organizationFake := organization.NewFake()
 	deploymentFake := deployment.NewFake()
 	releaseFake := release.NewFake()
 	overviewFake := overview.NewFake()
@@ -117,7 +119,8 @@ func testServerWithDevices(
 		MenderPATStore: patFake,
 		Devices:        deviceFake,
 		Ownerships:     ownershipFake,
-		Channels: channelFake,
+		Channels:       channelFake,
+		Organizations:  organizationFake,
 		Deployments:    deploymentFake,
 		Releases:       releaseFake,
 		Overview:       overviewFake,

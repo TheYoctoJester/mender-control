@@ -561,3 +561,58 @@ type OverviewMenderHealth struct {
 	PATLastVerifiedAt *time.Time `json:"pat_last_verified_at"`
 	DaysToExpiry      *int       `json:"days_to_expiry"`
 }
+
+// --- Organizations (slice 11) ---------------------------------------------
+
+type OrganizationResponse struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ListOrganizationsResponse struct {
+	Items []OrganizationResponse `json:"items"`
+}
+
+type CreateOrganizationRequest struct {
+	Name        string `json:"name"        validate:"required,min=1,max=256"`
+	Description string `json:"description" validate:"omitempty,max=8192"`
+}
+
+type UpdateOrganizationRequest struct {
+	Name        *string `json:"name"        validate:"omitempty,min=1,max=256"`
+	Description *string `json:"description" validate:"omitempty,max=8192"`
+}
+
+type OrganizationMemberResponse struct {
+	UserID         uuid.UUID `json:"user_id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Email          string    `json:"email"`
+	DisplayName    string    `json:"display_name"`
+	GlobalRole     string    `json:"global_role"`
+	Role           string    `json:"role"`
+	JoinedAt       time.Time `json:"joined_at"`
+}
+
+type AddOrganizationMemberRequest struct {
+	UserID uuid.UUID `json:"user_id" validate:"required"`
+	Role   string    `json:"role"    validate:"required,oneof=admin member"`
+}
+
+type UpdateOrganizationMemberRequest struct {
+	Role string `json:"role" validate:"required,oneof=admin member"`
+}
+
+type MyOrganizationItem struct {
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	Role           string    `json:"role"`
+	JoinedAt       time.Time `json:"joined_at"`
+}
+
+type MyOrganizationsResponse struct {
+	Items []MyOrganizationItem `json:"items"`
+}

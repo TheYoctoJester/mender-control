@@ -125,9 +125,14 @@ function ProfileCard({
     },
   });
 
+  // Key the form-reset on userID, NOT on the field values, so an
+  // unrelated cache refetch (window-focus, mutation invalidation
+  // elsewhere) does not clobber the admin's in-progress edits. The
+  // form is also re-baselined inside doSave after a successful
+  // PATCH so isDirty flips back to false.
   useEffect(() => {
     form.reset({ display_name: initial.display_name, role: initial.role });
-  }, [initial.display_name, initial.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [userID]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onSubmit(values: ProfileValues) {
     setServerError(null);
@@ -150,6 +155,9 @@ function ProfileCard({
           role: values.role,
         },
       });
+      // Re-baseline the form so the just-submitted values become
+      // the new "clean" state (isDirty = false).
+      form.reset(values);
       setSavedNotice("Saved.");
     } catch (err) {
       if (err instanceof ApiError) {
@@ -262,9 +270,10 @@ function EmailCard({
     defaultValues: { email: initialEmail },
   });
 
+  // Key on userID, not on the email value (see ProfileCard).
   useEffect(() => {
     form.reset({ email: initialEmail });
-  }, [initialEmail]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [userID]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onSubmit(values: EmailValues) {
     setServerError(null);
@@ -287,7 +296,10 @@ function EmailCard({
         id: userID,
         body: { email: values.email },
       });
-      setSavedNotice("Email updated.");
+      form.reset(values);
+      setSavedNotice(
+        "Email updated. The user's existing sessions were revoked.",
+      );
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 409) {

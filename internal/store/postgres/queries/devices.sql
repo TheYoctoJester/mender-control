@@ -69,3 +69,41 @@ WHERE
     )
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT sqlc.arg(page_size)::INTEGER;
+
+-- name: ListMyDevices :many
+-- The /me/devices feed for any authenticated user. Visibility is
+-- the OR of two predicates: devices the user actively owns, AND
+-- unassigned devices in any organization the user is a member of.
+-- Slice 11 added the org-membership half so an org member can
+-- discover the org's pool of unowned devices without admin help.
+--
+-- The status / device_type / search filters are optional and apply
+-- to the whole result set after the visibility predicate.
+SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
+       d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
+       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
+       o.owner_id AS active_owner_id
+FROM devices AS d
+LEFT JOIN ownerships AS o
+    ON o.device_id = d.id AND o.unassigned_at IS NULL
+WHERE
+    (
+        o.owner_id = sqlc.arg(user_id)::UUID
+        OR (
+            o.owner_id IS NULL
+            AND sqlc.narg(member_org_ids)::UUID[] IS NOT NULL
+            AND d.organization_id = ANY(sqlc.narg(member_org_ids)::UUID[])
+        )
+    )
+    AND (sqlc.narg(status)::TEXT IS NULL OR d.status = sqlc.narg(status)::TEXT)
+    AND (sqlc.narg(device_type)::TEXT IS NULL OR d.device_type = sqlc.narg(device_type)::TEXT)
+    AND (
+        sqlc.narg(search)::TEXT IS NULL
+        OR d.search_text ILIKE '%' || sqlc.narg(search)::TEXT || '%'
+    )
+    AND (
+        sqlc.narg(cursor_created_at)::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < (sqlc.narg(cursor_created_at)::TIMESTAMPTZ, sqlc.narg(cursor_id)::UUID)
+    )
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT sqlc.arg(page_size)::INTEGER;

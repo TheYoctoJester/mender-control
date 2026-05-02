@@ -149,6 +149,53 @@ func TestAssignOwnership_CrossOrgGuard(t *testing.T) {
 	}
 }
 
+// TestMyDevices_IncludesUnassignedInMemberOrgs pins the slice-11
+// visibility extension: an org *member* (not necessarily an admin)
+// sees both devices they own AND unassigned devices in their orgs,
+// so they can discover the pool the admin set up for them without
+// poking at the admin endpoint.
+func TestMyDevices_IncludesUnassignedInMemberOrgs(t *testing.T) {
+	httpSrv, repo, _, _, _, devFake, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
+
+	acme, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, acme.ID, organization.RoleMember)
+
+	owned := seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4")
+	devFake.SetActiveOwner(owned.ID, bob.ID)
+	unassignedAcme := seedDeviceInOrg(t, srv, acme.ID, "imx93")
+	unassignedOther := seedDeviceInOrg(t, srv, other.ID, "raspberrypi4")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/me/devices", sess, csrf, nil))
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var got dto.ListDevicesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	visible := map[uuid.UUID]bool{}
+	for _, d := range got.Items {
+		visible[d.ID] = true
+	}
+	if !visible[owned.ID] {
+		t.Errorf("expected owned device visible")
+	}
+	if !visible[unassignedAcme.ID] {
+		t.Errorf("expected unassigned device in bob's org to be visible")
+	}
+	if visible[unassignedOther.ID] {
+		t.Errorf("device in unrelated org must NOT be visible: %v", unassignedOther.ID)
+	}
+}
+
 func TestMoveDevice_PlatformAdminOnly(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)

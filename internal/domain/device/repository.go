@@ -15,6 +15,12 @@ import (
 type Repository interface {
 	Get(ctx context.Context, id uuid.UUID) (Device, error)
 	List(ctx context.Context, filter ListFilter) (pagination.Page[Device], error)
+	// ListMine is the /me/devices feed: devices the user actively
+	// owns, OR unassigned devices in any organization the user is
+	// a member of. memberOrgIDs may be empty for a user with no
+	// memberships, in which case the result is the user's owned
+	// devices alone (or empty if they own none).
+	ListMine(ctx context.Context, userID uuid.UUID, memberOrgIDs []uuid.UUID, filter ListFilter) (pagination.Page[Device], error)
 	Upsert(ctx context.Context, d Device) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }

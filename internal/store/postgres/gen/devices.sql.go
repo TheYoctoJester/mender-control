@@ -186,6 +186,117 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 	return items, nil
 }
 
+const listMyDevices = `-- name: ListMyDevices :many
+SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
+       d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
+       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
+       o.owner_id AS active_owner_id
+FROM devices AS d
+LEFT JOIN ownerships AS o
+    ON o.device_id = d.id AND o.unassigned_at IS NULL
+WHERE
+    (
+        o.owner_id = $1::UUID
+        OR (
+            o.owner_id IS NULL
+            AND $2::UUID[] IS NOT NULL
+            AND d.organization_id = ANY($2::UUID[])
+        )
+    )
+    AND ($3::TEXT IS NULL OR d.status = $3::TEXT)
+    AND ($4::TEXT IS NULL OR d.device_type = $4::TEXT)
+    AND (
+        $5::TEXT IS NULL
+        OR d.search_text ILIKE '%' || $5::TEXT || '%'
+    )
+    AND (
+        $6::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < ($6::TIMESTAMPTZ, $7::UUID)
+    )
+ORDER BY d.created_at DESC, d.id DESC
+LIMIT $8::INTEGER
+`
+
+type ListMyDevicesParams struct {
+	UserID          uuid.UUID
+	MemberOrgIds    []uuid.UUID
+	Status          *string
+	DeviceType      *string
+	Search          *string
+	CursorCreatedAt pgtype.Timestamptz
+	CursorID        *uuid.UUID
+	PageSize        int32
+}
+
+type ListMyDevicesRow struct {
+	ID                uuid.UUID
+	Name              string
+	Status            string
+	DeviceType        string
+	InstalledArtifact string
+	LastSeenAt        pgtype.Timestamptz
+	LastInventorySync pgtype.Timestamptz
+	InventoryAttrs    []byte
+	Tags              []byte
+	SearchText        *string
+	OrganizationID    uuid.UUID
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+	ActiveOwnerID     *uuid.UUID
+}
+
+// The /me/devices feed for any authenticated user. Visibility is
+// the OR of two predicates: devices the user actively owns, AND
+// unassigned devices in any organization the user is a member of.
+// Slice 11 added the org-membership half so an org member can
+// discover the org's pool of unowned devices without admin help.
+//
+// The status / device_type / search filters are optional and apply
+// to the whole result set after the visibility predicate.
+func (q *Queries) ListMyDevices(ctx context.Context, arg ListMyDevicesParams) ([]ListMyDevicesRow, error) {
+	rows, err := q.db.Query(ctx, listMyDevices,
+		arg.UserID,
+		arg.MemberOrgIds,
+		arg.Status,
+		arg.DeviceType,
+		arg.Search,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMyDevicesRow{}
+	for rows.Next() {
+		var i ListMyDevicesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Status,
+			&i.DeviceType,
+			&i.InstalledArtifact,
+			&i.LastSeenAt,
+			&i.LastInventorySync,
+			&i.InventoryAttrs,
+			&i.Tags,
+			&i.SearchText,
+			&i.OrganizationID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ActiveOwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertDevice = `-- name: UpsertDevice :exec
 INSERT INTO devices (
     id, name, status, device_type, installed_artifact,

@@ -153,9 +153,14 @@ func (s *Server) handleUnassignOwnership(w http.ResponseWriter, r *http.Request)
 
 // GET /api/v1/me/devices (any authenticated user)
 //
-// Lists devices owned by the calling user. Reuses the same filter
-// shape as GET /api/v1/devices so the SPA's queries stay
-// indistinguishable.
+// Visibility (slice 11): the caller sees the union of devices
+// they actively own AND unassigned devices in any organization
+// they're a member of. The latter half lets an org member
+// discover the org's pool of unowned devices without admin help.
+//
+// Filter shape (status / device_type / q / cursor / page_size)
+// matches GET /api/v1/devices so the SPA's query hooks stay
+// indistinguishable from the admin variant.
 func (s *Server) handleListMyDevices(w http.ResponseWriter, r *http.Request) {
 	actor, ok := userFromContext(r.Context())
 	if !ok {
@@ -166,9 +171,38 @@ func (s *Server) handleListMyDevices(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := actor.ID
-	filter.OwnerID = &id
-	s.respondDeviceList(w, r, filter)
+
+	// Pull the caller's org memberships so unassigned devices in
+	// shared orgs get included. Platform admins still see only
+	// devices they personally own here — /me/devices is the
+	// end-user view; if a platform admin wants the full fleet
+	// they go to /devices.
+	var memberOrgIDs []uuid.UUID
+	if s.organizations != nil {
+		memberships, err := s.organizations.ListMembershipsForUser(r.Context(), actor.ID)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		for _, m := range memberships {
+			memberOrgIDs = append(memberOrgIDs, m.OrganizationID)
+		}
+	}
+
+	page, err := s.devices.ListMine(r.Context(), actor.ID, memberOrgIDs, filter)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	items := make([]dto.DeviceItem, 0, len(page.Items))
+	for _, d := range page.Items {
+		items = append(items, deviceItemFromDomain(d))
+	}
+	writeJSON(w, http.StatusOK, dto.ListDevicesResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+		Total:      page.Total,
+	})
 }
 
 func ownershipResponse(o ownership.Ownership) dto.OwnershipResponse {

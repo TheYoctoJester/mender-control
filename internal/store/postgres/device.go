@@ -160,6 +160,83 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 	return page, nil
 }
 
+func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, memberOrgIDs []uuid.UUID, filter device.ListFilter) (pagination.Page[device.Device], error) {
+	pr := filter.PageRequest.Normalized()
+
+	cursor, err := DecodeCursor(pr.Cursor)
+	if err != nil {
+		return pagination.Page[device.Device]{}, err
+	}
+
+	params := gen.ListMyDevicesParams{
+		UserID:   userID,
+		PageSize: int32(pr.PageSize) + 1, //nolint:gosec
+	}
+	if len(memberOrgIDs) > 0 {
+		params.MemberOrgIds = append(params.MemberOrgIds, memberOrgIDs...)
+	}
+	if filter.Status != nil {
+		s := string(*filter.Status)
+		params.Status = &s
+	}
+	if filter.DeviceType != "" {
+		dt := filter.DeviceType
+		params.DeviceType = &dt
+	}
+	if filter.Search != "" {
+		s := filter.Search
+		params.Search = &s
+	}
+	if !cursor.K.IsZero() {
+		params.CursorCreatedAt = toTimestamptz(cursor.K)
+		id := cursor.I
+		params.CursorID = &id
+	}
+
+	rows, err := r.q().ListMyDevices(ctx, params)
+	if err != nil {
+		return pagination.Page[device.Device]{}, fmt.Errorf("listing my devices: %w", err)
+	}
+
+	more := len(rows) > pr.PageSize
+	if more {
+		rows = rows[:pr.PageSize]
+	}
+
+	items := make([]device.Device, 0, len(rows))
+	for _, row := range rows {
+		// ListMyDevicesRow has the same shape as ListDevicesRow;
+		// adapt to the existing converter via a small struct copy.
+		converted, convErr := listRowToDevice(gen.ListDevicesRow{
+			ID:                row.ID,
+			Name:              row.Name,
+			Status:            row.Status,
+			DeviceType:        row.DeviceType,
+			InstalledArtifact: row.InstalledArtifact,
+			LastSeenAt:        row.LastSeenAt,
+			LastInventorySync: row.LastInventorySync,
+			InventoryAttrs:    row.InventoryAttrs,
+			Tags:              row.Tags,
+			SearchText:        row.SearchText,
+			OrganizationID:    row.OrganizationID,
+			CreatedAt:         row.CreatedAt,
+			UpdatedAt:         row.UpdatedAt,
+			ActiveOwnerID:     row.ActiveOwnerID,
+		})
+		if convErr != nil {
+			return pagination.Page[device.Device]{}, fmt.Errorf("converting my-device row %s: %w", row.ID, convErr)
+		}
+		items = append(items, converted)
+	}
+
+	page := pagination.Page[device.Device]{Items: items}
+	if more && len(items) > 0 {
+		last := items[len(items)-1]
+		page.NextCursor = EncodeCursor(Cursor{K: last.CreatedAt, I: last.ID})
+	}
+	return page, nil
+}
+
 func rowToDevice(g gen.GetDeviceRow) (device.Device, error) {
 	return populateDevice(device.Device{
 		ID:                g.ID,

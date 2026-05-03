@@ -1,25 +1,31 @@
 import { useEffect } from "react";
 import { useBranding } from "../queries/branding";
 
-// Maps the customer-admin's branding.primary_color into two CSS
-// custom properties on :root, which the Tailwind theme exposes as
-// `bg-brand`, `text-brand`, `text-brand-fg`, etc.
+// Maps the customer-admin's branding.primary_color and
+// branding.secondary_color into four CSS custom properties on
+// :root, which the Tailwind theme exposes as `bg-brand`,
+// `text-brand-fg`, `text-brand-secondary`, etc.
 //
-//   --mc-brand    — the configured hex color verbatim
-//   --mc-brand-fg — black or white, picked for sufficient contrast
+//   --mc-brand               — primary hex verbatim (CTA fill)
+//   --mc-brand-fg            — black or white for primary contrast
+//   --mc-brand-secondary     — secondary hex (links, outlines)
+//   --mc-brand-secondary-fg  — black or white for secondary contrast
 //
-// Falls back to #000000 / #ffffff while the branding query loads,
-// matching the compile-time fallback in lib/queries/branding.ts.
+// Falls back to mender's magenta + teal while the branding query
+// loads, matching the compile-time fallback in
+// lib/queries/branding.ts and the seed values in index.css.
 export function useBrandTheme() {
   const { branding } = useBranding();
   useEffect(() => {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
-    const primary = normalizeHex(branding.primary_color) ?? "#000000";
-    const fg = pickForeground(primary);
+    const primary = normalizeHex(branding.primary_color) ?? "#921267";
+    const secondary = normalizeHex(branding.secondary_color) ?? "#01869e";
     root.style.setProperty("--mc-brand", primary);
-    root.style.setProperty("--mc-brand-fg", fg);
-  }, [branding.primary_color]);
+    root.style.setProperty("--mc-brand-fg", pickForeground(primary));
+    root.style.setProperty("--mc-brand-secondary", secondary);
+    root.style.setProperty("--mc-brand-secondary-fg", pickForeground(secondary));
+  }, [branding.primary_color, branding.secondary_color]);
 }
 
 function normalizeHex(input: string): string | null {

@@ -466,9 +466,9 @@ func (s *Server) recordClaim(r *http.Request, action string, c claim.Claim, extr
 	actor, _ := userFromContext(r.Context())
 	id := actor.ID
 	md := map[string]any{
-		"claim_id":     c.ID.String(),
-		"claimant_id":  c.ClaimantID.String(),
-		"organization": c.OrganizationID.String(),
+		"claim_id":        c.ID.String(),
+		"claimant_id":     c.ClaimantID.String(),
+		"organization_id": c.OrganizationID.String(),
 	}
 	for k, v := range extra {
 		md[k] = v

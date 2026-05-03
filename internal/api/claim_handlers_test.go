@@ -81,6 +81,23 @@ func TestCreateClaim_HappyPath(t *testing.T) {
 	if e.Subject.Type != audit.SubjectDevice || e.Subject.ID != deviceID.String() {
 		t.Errorf("audit subject = %+v", e.Subject)
 	}
+	// Metadata key naming locked in: organization_id (not the
+	// pre-fix legacy "organization") matches every other claim
+	// audit event and the rest of the audit pipeline.
+	if _, ok := e.Metadata["organization_id"]; !ok {
+		t.Errorf("audit metadata missing organization_id; got keys: %v", keysOf(e.Metadata))
+	}
+	if _, badKey := e.Metadata["organization"]; badKey {
+		t.Errorf("audit metadata still has legacy 'organization' key; should be 'organization_id'")
+	}
+}
+
+func keysOf(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }
 
 func TestCreateClaim_RejectsPlatformAdmin(t *testing.T) {

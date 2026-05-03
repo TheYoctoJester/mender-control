@@ -23,7 +23,7 @@ func newTestKey(t *testing.T) crypto.Key {
 
 func TestSystemConfigRepository_DefaultRow(t *testing.T) {
 	pool := startContainer(t)
-	if _, err := pool.Exec(t.Context(), `UPDATE system_config SET mender_server_url = '', mender_webhook_secret = NULL, branding_primary_color = '#000000', branding_logo_url = '', branding_product_name = 'Mender Control', poll_base_interval_seconds = 30, device_sync_interval_seconds = 900, audit_retention_days = 365, session_duration_seconds = 86400, mender_pat_state = 'unconfigured', mender_pat_expires_at = NULL, mender_pat_last_verified_at = NULL, updated_by = NULL WHERE id = 1`); err != nil {
+	if _, err := pool.Exec(t.Context(), `UPDATE system_config SET mender_server_url = '', mender_webhook_secret = NULL, branding_primary_color = '#921267', branding_secondary_color = '#01869E', branding_logo_url = '', branding_product_name = 'Mender Control', poll_base_interval_seconds = 30, device_sync_interval_seconds = 900, audit_retention_days = 365, session_duration_seconds = 86400, mender_pat_state = 'unconfigured', mender_pat_expires_at = NULL, mender_pat_last_verified_at = NULL, updated_by = NULL WHERE id = 1`); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	repo := NewSystemConfigRepository(pool, newTestKey(t))
@@ -36,7 +36,10 @@ func TestSystemConfigRepository_DefaultRow(t *testing.T) {
 		t.Errorf("default pat_state = %q, want unconfigured", cfg.MenderPATState)
 	}
 	if cfg.BrandingPrimaryColor != sysconfig.DefaultPrimaryColor {
-		t.Errorf("default color = %q", cfg.BrandingPrimaryColor)
+		t.Errorf("default primary = %q, want %q", cfg.BrandingPrimaryColor, sysconfig.DefaultPrimaryColor)
+	}
+	if cfg.BrandingSecondaryColor != sysconfig.DefaultSecondaryColor {
+		t.Errorf("default secondary = %q, want %q", cfg.BrandingSecondaryColor, sysconfig.DefaultSecondaryColor)
 	}
 	if cfg.BrandingProductName != sysconfig.DefaultProductName {
 		t.Errorf("default product = %q", cfg.BrandingProductName)

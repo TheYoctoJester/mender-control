@@ -482,6 +482,20 @@ type ChannelSubscriberItem struct {
 	SubscribedAt time.Time `json:"subscribed_at"`
 }
 
+// MyChannelItem is one row in GET /me/channels: a visible channel
+// the caller is subscribed to, with the listings reachable through
+// it (filtered to the caller's actively-owned device types). Empty
+// `listings` is meaningful — it means the channel is set up for
+// the user but nothing in it matches their devices yet.
+type MyChannelItem struct {
+	Channel  ChannelResponse   `json:"channel"`
+	Listings []ListingResponse `json:"listings"`
+}
+
+type ListMyChannelsResponse struct {
+	Items []MyChannelItem `json:"items"`
+}
+
 // --- Deployments (slice 7) -------------------------------------------------
 
 type CreateDeploymentRequest struct {

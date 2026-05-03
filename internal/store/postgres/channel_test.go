@@ -108,6 +108,87 @@ func TestChannelRepository_DuplicateChannelName(t *testing.T) {
 	}
 }
 
+func TestChannelRepository_ListChannelsForEndUser_VisibilityFilter(t *testing.T) {
+	pool := startContainer(t)
+	truncateAll(t, pool)
+	repo := NewChannelRepository(pool)
+
+	admin := seedAdmin(t, pool, "admin@example.com")
+	alice := seedEndUser(t, pool, "alice@example.com")
+
+	visible, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Stable", Visible: true})
+	if err != nil {
+		t.Fatalf("CreateChannel visible: %v", err)
+	}
+	hidden, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Hidden", Visible: false})
+	if err != nil {
+		t.Fatalf("CreateChannel hidden: %v", err)
+	}
+	for _, c := range []channel.Channel{visible, hidden} {
+		if err := repo.AddSubscriber(t.Context(), c.ID, alice.ID, &admin.ID); err != nil {
+			t.Fatalf("subscribe %q: %v", c.Name, err)
+		}
+	}
+	got, err := repo.ListChannelsForEndUser(t.Context(), alice.ID)
+	if err != nil {
+		t.Fatalf("ListChannelsForEndUser: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != visible.ID {
+		t.Errorf("expected only the visible channel, got %+v", got)
+	}
+}
+
+func TestChannelRepository_ListChannelListingsForEndUser_DeviceTypeOverlap(t *testing.T) {
+	pool := startContainer(t)
+	truncateAll(t, pool)
+	repo := NewChannelRepository(pool)
+	ownerships := NewOwnershipRepository(pool)
+
+	admin := seedAdmin(t, pool, "admin@example.com")
+	alice := seedEndUser(t, pool, "alice@example.com")
+	dev := seedDevice(t, pool) // device_type = "test-device"
+
+	if _, err := ownerships.Assign(t.Context(), dev.ID, alice.ID, admin.ID, ""); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+
+	ch, err := repo.CreateChannel(t.Context(), channel.Channel{Name: "Stable", Visible: true})
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	matching, err := repo.CreateListing(t.Context(), newRelease("Match", "match-1", []string{"test-device"}))
+	if err != nil {
+		t.Fatalf("CreateListing match: %v", err)
+	}
+	mismatched, err := repo.CreateListing(t.Context(), newRelease("Other", "other-1", []string{"raspberrypi4"}))
+	if err != nil {
+		t.Fatalf("CreateListing other: %v", err)
+	}
+	for _, l := range []channel.Listing{matching, mismatched} {
+		if err := repo.AttachListing(t.Context(), ch.ID, l.ID, &admin.ID); err != nil {
+			t.Fatalf("attach %q: %v", l.Name, err)
+		}
+	}
+
+	got, err := repo.ListChannelListingsForEndUser(t.Context(), alice.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("ListChannelListingsForEndUser: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != matching.ID {
+		t.Errorf("expected only the device-type-matching listing, got %+v", got)
+	}
+
+	// A user with no devices gets an empty list, never an error.
+	bob := seedEndUser(t, pool, "bob@example.com")
+	bobs, err := repo.ListChannelListingsForEndUser(t.Context(), bob.ID, ch.ID)
+	if err != nil {
+		t.Fatalf("bob: %v", err)
+	}
+	if len(bobs) != 0 {
+		t.Errorf("expected empty for owner with no devices, got %+v", bobs)
+	}
+}
+
 func TestChannelRepository_MembershipAndVisibility(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)

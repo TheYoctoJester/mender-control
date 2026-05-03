@@ -68,6 +68,19 @@ type Repository interface {
 	RemoveSubscriber(ctx context.Context, channelID, userID uuid.UUID) error
 	ListSubscribers(ctx context.Context, channelID uuid.UUID) ([]Subscriber, error)
 	ListChannelsForUser(ctx context.Context, userID uuid.UUID) ([]Channel, error)
+
+	// ListChannelsForEndUser is the visibility-aware sibling of
+	// ListChannelsForUser: returns only channels with visible=true.
+	// Used by GET /me/channels (the end-user "Releases by channel"
+	// surface).
+	ListChannelsForEndUser(ctx context.Context, userID uuid.UUID) ([]Channel, error)
+
+	// ListChannelListingsForEndUser returns the listings attached
+	// to channelID that overlap one of userID's actively-owned
+	// device types. Caller verifies channel visibility +
+	// subscription separately (typically via ListChannelsForEndUser
+	// in the same request).
+	ListChannelListingsForEndUser(ctx context.Context, userID, channelID uuid.UUID) ([]Listing, error)
 }
 
 // Subscriber is the lightweight user shape returned by the channel

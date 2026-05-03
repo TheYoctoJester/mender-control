@@ -183,6 +183,7 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
 		g.Get("/api/v1/me/devices/{id}/deployments", s.handleListMyDeviceDeployments)
 		g.Get("/api/v1/me/listings", s.handleListMyListings)
+		g.Get("/api/v1/me/channels", s.handleListMyChannels)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
 		g.Get("/api/v1/me/organizations", s.handleListMyOrganizations)
 

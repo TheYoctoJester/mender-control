@@ -442,6 +442,73 @@ func (f *Fake) ListChannelsForUser(_ context.Context, userID uuid.UUID) ([]Chann
 	return out, nil
 }
 
+func (f *Fake) ListChannelsForEndUser(_ context.Context, userID uuid.UUID) ([]Channel, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Channel, 0)
+	for _, s := range f.subscribers {
+		if s.UserID != userID {
+			continue
+		}
+		c, ok := f.channels[s.ChannelID]
+		if !ok || !c.Visible {
+			continue
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID.String() < out[j].ID.String()
+	})
+	return out, nil
+}
+
+func (f *Fake) ListChannelListingsForEndUser(ctx context.Context, userID, channelID uuid.UUID) ([]Listing, error) {
+	f.mu.Lock()
+	owned := f.owned
+	f.mu.Unlock()
+	types := map[string]struct{}{}
+	for _, t := range owned(ctx, userID) {
+		types[t] = struct{}{}
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(types) == 0 {
+		return []Listing{}, nil
+	}
+	out := make([]Listing, 0)
+	for _, m := range f.channelListings {
+		if m.ChannelID != channelID {
+			continue
+		}
+		l, ok := f.listings[m.ListingID]
+		if !ok {
+			continue
+		}
+		matches := false
+		for _, dt := range l.DeviceTypes {
+			if _, ok := types[dt]; ok {
+				matches = true
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		out = append(out, l)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID.String() > out[j].ID.String()
+	})
+	return out, nil
+}
+
 // --- helpers ----------------------------------------------------------------
 
 func (f *Fake) collectListingsLocked(pred func(Listing) bool) []Listing {

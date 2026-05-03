@@ -5,8 +5,6 @@
 package gen
 
 import (
-	"net/netip"
-
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -127,16 +125,6 @@ type Ownership struct {
 	UnassignedAt pgtype.Timestamptz
 	UnassignedBy *uuid.UUID
 	Notes        string
-}
-
-type Session struct {
-	ID                 string
-	UserID             uuid.UUID
-	CreatedAt          pgtype.Timestamptz
-	ExpiresAt          pgtype.Timestamptz
-	IpAddr             *netip.Addr
-	UserAgent          *string
-	ImpersonatedUserID *uuid.UUID
 }
 
 type User struct {

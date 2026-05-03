@@ -389,6 +389,37 @@ func (r *ChannelRepository) ListChannelsForUser(ctx context.Context, userID uuid
 	return out, nil
 }
 
+func (r *ChannelRepository) ListChannelsForEndUser(ctx context.Context, userID uuid.UUID) ([]channel.Channel, error) {
+	rows, err := r.q().ListEndUserChannels(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list end-user channels: %w", err)
+	}
+	out := make([]channel.Channel, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, channelFromRow(row))
+	}
+	return out, nil
+}
+
+func (r *ChannelRepository) ListChannelListingsForEndUser(ctx context.Context, userID, channelID uuid.UUID) ([]channel.Listing, error) {
+	rows, err := r.q().ListEndUserChannelListings(ctx, gen.ListEndUserChannelListingsParams{
+		OwnerID:   userID,
+		ChannelID: channelID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list end-user channel listings: %w", err)
+	}
+	out := make([]channel.Listing, 0, len(rows))
+	for _, row := range rows {
+		l, convErr := listingFromRow(row)
+		if convErr != nil {
+			return nil, convErr
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
 // --- helpers ----------------------------------------------------------------
 
 func validateListing(l channel.Listing) error {

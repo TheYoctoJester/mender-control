@@ -76,3 +76,40 @@ FROM channel_subscribers cs
 JOIN channels c ON c.id = cs.channel_id
 WHERE cs.user_id = $1
 ORDER BY c.name ASC, c.id ASC;
+
+-- name: ListEndUserChannels :many
+-- End-user feed: the visible channels a user is subscribed to.
+-- Mirrors ListListingsForEndUser's "visible AND subscribed"
+-- predicate but at the channel level. Used by GET /me/channels
+-- to surface the channel metaphor to end users (slice-8.1
+-- grumpy-review finding #7).
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+FROM channel_subscribers cs
+JOIN channels c ON c.id = cs.channel_id
+WHERE cs.user_id = $1
+  AND c.visible = TRUE
+ORDER BY c.name ASC, c.id ASC;
+
+-- name: ListEndUserChannelListings :many
+-- Listings attached to a specific channel that an end-user can
+-- actually deploy: the listing must be device-type-compatible
+-- with at least one of the user's actively-owned devices. The
+-- caller is responsible for verifying the channel is visible and
+-- the user is subscribed (use ListEndUserChannels for that).
+WITH owned_device_types AS (
+    SELECT array_agg(DISTINCT d.device_type)::TEXT[] AS types
+    FROM ownerships o
+    JOIN devices d ON o.device_id = d.id
+    WHERE o.owner_id = sqlc.arg(owner_id)::UUID
+      AND o.unassigned_at IS NULL
+      AND d.device_type IS NOT NULL
+      AND d.device_type <> ''
+)
+SELECT l.id, l.name, l.mender_release_name, l.description,
+       l.changelog, l.device_types, l.created_at, l.updated_at
+FROM listings AS l
+JOIN channel_listings cl ON cl.listing_id = l.id
+WHERE cl.channel_id = sqlc.arg(channel_id)::UUID
+  AND (SELECT types FROM owned_device_types) IS NOT NULL
+  AND l.device_types ?| (SELECT types FROM owned_device_types)
+ORDER BY l.created_at DESC, l.id DESC;

@@ -70,6 +70,39 @@ func (s *Server) handleListMyListings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GET /api/v1/me/channels (any authenticated user)
+//
+// Returns the visible channels the caller is subscribed to, each
+// with the listings reachable through it (already filtered by
+// the caller's actively-owned device types). Pairs with
+// /api/v1/me/listings — the latter is the flat list, this is the
+// channel-grouped view (slice-8.1 grumpy-review finding #7).
+func (s *Server) handleListMyChannels(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	channels, err := s.channels.ListChannelsForEndUser(r.Context(), actor.ID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	items := make([]dto.MyChannelItem, 0, len(channels))
+	for _, c := range channels {
+		listings, err := s.channels.ListChannelListingsForEndUser(r.Context(), actor.ID, c.ID)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		items = append(items, dto.MyChannelItem{
+			Channel:  channelResponse(c),
+			Listings: listingResponseList(listings),
+		})
+	}
+	writeJSON(w, http.StatusOK, dto.ListMyChannelsResponse{Items: items})
+}
+
 // GET /api/v1/listings/{id} (admin)
 func (s *Server) handleGetListing(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseChannelID(w, r)

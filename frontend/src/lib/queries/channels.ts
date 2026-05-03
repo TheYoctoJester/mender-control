@@ -14,6 +14,7 @@ import type {
 } from "../api/types";
 
 const meListingsKey = ["me", "channel"] as const;
+const meChannelsKey = ["me", "channels"] as const;
 
 export const listingKeys = {
   all: ["listings"] as const,
@@ -58,6 +59,7 @@ export function useCreateListing() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: listingKeys.all });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -71,6 +73,7 @@ export function useUpdateListing() {
       void qc.invalidateQueries({ queryKey: listingKeys.all });
       void qc.invalidateQueries({ queryKey: channelKeys.all });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -84,6 +87,7 @@ export function useDeleteListing() {
       void qc.invalidateQueries({ queryKey: listingKeys.all });
       void qc.invalidateQueries({ queryKey: channelKeys.all });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -127,6 +131,7 @@ export function useUpdateChannel() {
       void qc.invalidateQueries({ queryKey: channelKeys.all });
       void qc.invalidateQueries({ queryKey: channelKeys.byId(id) });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -139,6 +144,7 @@ export function useDeleteChannel() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: channelKeys.all });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -153,6 +159,7 @@ export function useAttachListing() {
     onSuccess: (_data, { channelID }) => {
       void qc.invalidateQueries({ queryKey: channelKeys.byId(channelID) });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -165,6 +172,7 @@ export function useDetachListing() {
     onSuccess: (_data, { channelID }) => {
       void qc.invalidateQueries({ queryKey: channelKeys.byId(channelID) });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -177,6 +185,7 @@ export function useAddChannelSubscriber() {
     onSuccess: (_data, { channelID }) => {
       void qc.invalidateQueries({ queryKey: channelKeys.byId(channelID) });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }
@@ -189,6 +198,7 @@ export function useRemoveChannelSubscriber() {
     onSuccess: (_data, { channelID }) => {
       void qc.invalidateQueries({ queryKey: channelKeys.byId(channelID) });
       void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
     },
   });
 }

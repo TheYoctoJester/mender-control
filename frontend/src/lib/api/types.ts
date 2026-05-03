@@ -470,6 +470,20 @@ export type ChannelDetail = {
   subscribers: ChannelSubscriber[];
 };
 
+// MyChannelItem is GET /me/channels — the visible channels the
+// caller is subscribed to plus the listings reachable through
+// each (already filtered to the caller's owned device types). An
+// empty `listings` array means the channel applies to the user
+// but nothing in it matches their devices yet.
+export type MyChannelItem = {
+  channel: Channel;
+  listings: Listing[];
+};
+
+export type ListMyChannelsResponse = {
+  items: MyChannelItem[];
+};
+
 // --- Deployments (slice 7) ----------------------------------------------
 
 export type DeploymentStatus =

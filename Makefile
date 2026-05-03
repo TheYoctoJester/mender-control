@@ -120,6 +120,38 @@ dev-down:
 dev-nuke:
 	docker compose -f deploy/docker/dev-compose.yml down -v
 
+# ---- Dev services (api + worker) -------------------------------------------
+#
+# The api applies both schema and River migrations on startup; the
+# worker exits if it starts before the River tables exist. So the
+# correct startup order is api-then-worker, with a short wait for
+# the api's /healthz to return 200. dev-services-up encodes that.
+#
+# Logs land in /tmp/mc-{api,worker}.log. Both processes detach into
+# the background; use `make dev-services-down` to stop them cleanly.
+# Env vars need to come from the caller's shell — the recipe doesn't
+# carry secrets. See docs/PROGRESS.md "Quick start" for the recipe.
+
+.PHONY: dev-services-up dev-services-down
+dev-services-up:
+	@./bin/api > /tmp/mc-api.log 2>&1 &
+	@echo "api starting, waiting for /healthz..."
+	@for i in $$(seq 1 40); do \
+	  if curl -sf http://localhost:8080/healthz >/dev/null 2>&1; then \
+	    echo "api up at :8080"; \
+	    break; \
+	  fi; \
+	  sleep 0.25; \
+	done
+	@./bin/worker > /tmp/mc-worker.log 2>&1 &
+	@echo "worker started; logs at /tmp/mc-{api,worker}.log"
+
+dev-services-down:
+	-@pkill -f 'bin/api$$'    || true
+	-@pkill -f 'bin/worker$$' || true
+	@sleep 1
+	@echo "stopped"
+
 # ---- CI aggregate -----------------------------------------------------------
 
 .PHONY: ci

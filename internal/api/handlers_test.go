@@ -456,9 +456,9 @@ func TestCreateUser_HappyPath(t *testing.T) {
 		t.Errorf("status mismatch: %q", got.Status)
 	}
 	// Auto-add to Default Org with the role-mapped per-org role.
-	m, err := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
-	if err != nil {
-		t.Fatalf("expected new user in Default Org: %v", err)
+	m, mErr := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
+	if mErr != nil {
+		t.Fatalf("expected new user in Default Org: %v", mErr)
 	}
 	if m.Role != organization.RoleMember {
 		t.Errorf("default-org role = %q, want member (regular → member)", m.Role)
@@ -488,9 +488,9 @@ func TestCreateUser_PlatformAdminBecomesOrgAdmin(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	m, err := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
-	if err != nil {
-		t.Fatalf("expected new admin in Default Org: %v", err)
+	m, mErr := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
+	if mErr != nil {
+		t.Fatalf("expected new admin in Default Org: %v", mErr)
 	}
 	if m.Role != organization.RoleAdmin {
 		t.Errorf("default-org role = %q, want admin (platform_admin → admin)", m.Role)

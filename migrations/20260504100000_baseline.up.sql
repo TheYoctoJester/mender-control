@@ -1,922 +1,588 @@
 -- Squashed baseline schema, 2026-05-03.
 --
 -- Replaces the per-slice migrations 20260430195319_initial_schema
--- through 20260504080000_branding_secondary_color. Those iterative
--- files have been removed; their accumulated effect is captured
--- here, freed of the data-fixup / column-rename kludges they
--- needed during development (the customer_admin → platform_admin
--- enum rename, the two-step nullable-add-then-NOT-NULL on
--- devices.organization_id, the rebrand backfill that flipped
--- branding_primary_color from #000000 to #921267, etc.).
+-- through 20260504080000_branding_secondary_color. The accumulated
+-- effect of those iterations is captured here, freed of the data-
+-- fixup / column-rename kludges they needed during development:
+-- the customer_admin → platform_admin enum rename, the two-step
+-- nullable-add-then-NOT-NULL pattern for devices.organization_id,
+-- the catalog → channel + catalog_release → listing rename pass,
+-- the rebrand backfill that flipped existing rows from #000000 to
+-- #921267, and the slice-11 backfill of pre-org users into the
+-- Default Org.
 --
--- The schema produced is identical to the post-migration state of
--- the dev database on 2026-05-03; pg_dump --schema-only of that
--- DB is the source. River's tables and the schema_migrations
--- bookkeeping are deliberately out of scope here — River creates
--- its own on worker startup, and golang-migrate manages its own
--- bookkeeping table.
+-- Ordered top-to-bottom by dependency: extensions → auth (users,
+-- sessions) → orgs (organizations, organization_members) →
+-- devices + ownership → release/channel cache → deployments →
+-- audit → system + claims. Each table block opens with a
+-- docs/planning/06-database-schema.md section reference so the
+-- design rationale is one click away.
 --
--- Bootstrap data appended at the bottom: the system_config
--- singleton (id=1) and the Default Organization
--- (00000000-0000-0000-0000-000000000001).
+-- Bootstrap data (system_config singleton + Default Organization)
+-- lives at the very bottom as ON CONFLICT DO NOTHING inserts so
+-- the file is idempotent against an already-seeded DB.
+--
+-- River's own tables and golang-migrate's schema_migrations are
+-- intentionally NOT in scope here — River creates its own on
+-- worker startup (cmd/api wires this via postgres.MigrateRiver),
+-- and golang-migrate manages its own bookkeeping.
+--
+-- Upgrading from a pre-baseline DB:
+-- ---------------------------------
+-- An operator with a DB that ran the old per-slice migrations has
+-- a `schema_migrations` table pointing at a deleted version
+-- (e.g. 20260504080000). To resume tracking against this baseline
+-- without re-applying the schema:
+--
+--     UPDATE schema_migrations
+--        SET version = 20260504100000, dirty = false;
+--
+-- For a fresh install just `make dev-up && make migrate-up`.
 
---
--- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
---
+-- =========================================================================
+-- 1. Extensions
+-- =========================================================================
 
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
---
--- Name: pgcrypto; Type: EXTENSION; Schema: -; Owner: -
---
+-- =========================================================================
+-- 2. Auth: users + sessions
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.1 (users), §4.2 (sessions).
+-- The id column is gen_random_uuid()-defaulted; sessions.id is the
+-- opaque cookie value chosen client-side and is therefore VARCHAR.
+-- Roles are platform-level: platform_admin (system-wide admin) and
+-- regular (everyone else). Per-org roles live in organization_members
+-- and are independent of this column.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
+CREATE TABLE users (
+    id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    email           VARCHAR(320) NOT NULL,
+    display_name    VARCHAR(256) NOT NULL,
+    role            VARCHAR(32)  NOT NULL,
+    status          VARCHAR(32)  NOT NULL DEFAULT 'active',
+    password_hash   VARCHAR(255) NOT NULL,
+    last_login_at   TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
---
--- Name: audit_events; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.audit_events (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
-    actor_id uuid,
-    actor_email character varying(320) DEFAULT ''::character varying NOT NULL,
-    action character varying(128) NOT NULL,
-    subject_type character varying(32) NOT NULL,
-    subject_id character varying(128) NOT NULL,
-    severity character varying(32) DEFAULT 'info'::character varying NOT NULL,
-    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    CONSTRAINT ck_audit_severity CHECK (((severity)::text = ANY ((ARRAY['info'::character varying, 'warning'::character varying, 'error'::character varying])::text[])))
+    CONSTRAINT uq_users_email     UNIQUE (email),
+    CONSTRAINT ck_users_role      CHECK (role IN ('platform_admin', 'regular')),
+    CONSTRAINT ck_users_status    CHECK (status IN ('active', 'disabled')),
+    CONSTRAINT ck_users_email_lc  CHECK (email = lower(email))
 );
 
---
--- Name: channel_listings; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_users_role_status   ON users (role, status);
+CREATE INDEX ix_users_created_at_id ON users (created_at DESC, id DESC);
 
-CREATE TABLE public.channel_listings (
-    channel_id uuid NOT NULL,
-    listing_id uuid NOT NULL,
-    added_at timestamp with time zone DEFAULT now() NOT NULL,
-    added_by uuid
+-- Session impersonation: when an admin acts as another user, the
+-- session row's user_id stays the admin (so the admin's own
+-- identity is recoverable on stop) and impersonated_user_id
+-- carries the target. The auth layer treats requests as if from
+-- the impersonated user.
+CREATE TABLE sessions (
+    id                    VARCHAR(64)  PRIMARY KEY,
+    user_id               UUID         NOT NULL,
+    impersonated_user_id  UUID,
+    created_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    expires_at            TIMESTAMPTZ  NOT NULL,
+    ip_addr               INET,
+    user_agent            VARCHAR(256),
+
+    CONSTRAINT fk_sessions_user_id
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT fk_sessions_impersonated_user_id
+        FOREIGN KEY (impersonated_user_id) REFERENCES users(id)
+        ON DELETE CASCADE ON UPDATE NO ACTION
 );
 
---
--- Name: channel_subscribers; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_sessions_user_id    ON sessions (user_id);
+CREATE INDEX ix_sessions_expires_at ON sessions (expires_at);
+CREATE INDEX ix_sessions_impersonated_user_id
+    ON sessions (impersonated_user_id) WHERE impersonated_user_id IS NOT NULL;
 
-CREATE TABLE public.channel_subscribers (
-    channel_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    subscribed_at timestamp with time zone DEFAULT now() NOT NULL,
-    subscribed_by uuid
+-- =========================================================================
+-- 3. Organizations
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.13 (organizations),
+-- §4.14 (organization_members) and 04-domain-model.md §15. Orgs are
+-- MC-internal groupings (each MC instance still talks to exactly
+-- one Mender Server tenant). The per-org role lives on the
+-- membership row and is admin/member; the global users.role is
+-- orthogonal.
+
+CREATE TABLE organizations (
+    id          UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    name        VARCHAR(256) NOT NULL,
+    description TEXT         NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT uq_organizations_name            UNIQUE (name),
+    CONSTRAINT ck_organizations_name_len        CHECK (char_length(name) BETWEEN 1 AND 256),
+    CONSTRAINT ck_organizations_description_len CHECK (char_length(description) <= 8192)
 );
 
---
--- Name: channels; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_organizations_created_at_id ON organizations (created_at DESC, id DESC);
 
-CREATE TABLE public.channels (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    name character varying(256) NOT NULL,
-    description text DEFAULT ''::text NOT NULL,
-    visible boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_channels_description_len CHECK ((length(description) <= 8192)),
-    CONSTRAINT ck_channels_name_len CHECK (((length((name)::text) >= 1) AND (length((name)::text) <= 256)))
+CREATE TABLE organization_members (
+    user_id         UUID        NOT NULL,
+    organization_id UUID        NOT NULL,
+    role            VARCHAR(16) NOT NULL,
+    joined_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    PRIMARY KEY (user_id, organization_id),
+    CONSTRAINT fk_org_members_user
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_org_members_organization
+        FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CONSTRAINT ck_org_members_role CHECK (role IN ('admin', 'member'))
 );
 
---
--- Name: deployments; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_org_members_org_role ON organization_members (organization_id, role);
+CREATE INDEX ix_org_members_user     ON organization_members (user_id);
 
-CREATE TABLE public.deployments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    name character varying(256) NOT NULL,
-    initiated_by_user_id uuid NOT NULL,
-    release_id uuid NOT NULL,
-    target_device_ids jsonb NOT NULL,
-    status character varying(32) DEFAULT 'pending'::character varying NOT NULL,
-    chunk_size integer NOT NULL,
-    statistics jsonb DEFAULT '{}'::jsonb NOT NULL,
-    started_at timestamp with time zone,
-    finished_at timestamp with time zone,
-    aborted_at timestamp with time zone,
-    aborted_by uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_deployments_aborted_consistent CHECK (((aborted_at IS NULL) = (aborted_by IS NULL))),
-    CONSTRAINT ck_deployments_chunk_size_positive CHECK ((chunk_size > 0)),
-    CONSTRAINT ck_deployments_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'in_progress'::character varying, 'finished'::character varying, 'aborted'::character varying, 'failed'::character varying, 'partial_failure'::character varying])::text[])))
+-- =========================================================================
+-- 4. Devices + ownership
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.4 (devices), §4.5
+-- (ownerships). The device id is the Mender Server UUID copied
+-- verbatim — devices are a synced cache, not locally generated.
+-- organization_id is NOT NULL with a default of the Default Org;
+-- worker-synced devices land there until an admin reassigns them.
+
+CREATE TABLE devices (
+    id                    UUID         PRIMARY KEY,
+    name                  VARCHAR(256) NOT NULL DEFAULT '',
+    status                VARCHAR(32)  NOT NULL,
+    device_type           VARCHAR(256) NOT NULL,
+    installed_artifact    VARCHAR(256) NOT NULL DEFAULT '',
+    last_seen_at          TIMESTAMPTZ,
+    last_inventory_sync   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    inventory_attrs       JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    tags                  JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    organization_id       UUID         NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
+    search_text           TEXT         GENERATED ALWAYS AS (
+                              coalesce(name, '') || ' ' ||
+                              coalesce(device_type, '') || ' ' ||
+                              coalesce(installed_artifact, '') || ' ' ||
+                              coalesce(inventory_attrs::text, '')
+                          ) STORED,
+    created_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT ck_devices_status CHECK (status IN
+        ('accepted', 'pending', 'rejected', 'preauthorized', 'noauth', 'decommissioned')),
+    CONSTRAINT fk_devices_organization
+        FOREIGN KEY (organization_id) REFERENCES organizations(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION
 );
 
---
--- Name: device_claims; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_devices_status            ON devices (status);
+CREATE INDEX ix_devices_device_type       ON devices (device_type);
+CREATE INDEX ix_devices_last_seen_at      ON devices (last_seen_at DESC NULLS LAST);
+CREATE INDEX ix_devices_created_at_id     ON devices (created_at DESC, id DESC);
+CREATE INDEX ix_devices_organization      ON devices (organization_id);
+CREATE INDEX gix_devices_inventory_attrs  ON devices USING GIN (inventory_attrs);
+CREATE INDEX gix_devices_tags             ON devices USING GIN (tags);
+CREATE INDEX gix_devices_search_text_trgm ON devices USING GIN (search_text gin_trgm_ops);
 
-CREATE TABLE public.device_claims (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    device_id uuid NOT NULL,
-    organization_id uuid NOT NULL,
-    claimant_id uuid NOT NULL,
-    status character varying(16) NOT NULL,
-    note text DEFAULT ''::text NOT NULL,
-    resolved_at timestamp with time zone,
-    resolved_by uuid,
-    resolution_note text DEFAULT ''::text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_device_claims_resolved CHECK ((((status)::text = 'pending'::text) = (resolved_at IS NULL))),
-    CONSTRAINT ck_device_claims_status CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'accepted'::character varying, 'rejected'::character varying, 'cancelled'::character varying, 'auto_rejected'::character varying])::text[])))
+-- Ownerships: at most one active row per device (partial unique
+-- index). Reassign is a transaction (UPDATE old SET unassigned_at,
+-- INSERT new); the unique constraint applies at commit time so the
+-- two-statement transition stays atomic.
+CREATE TABLE ownerships (
+    id              UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id       UUID          NOT NULL,
+    owner_id        UUID          NOT NULL,
+    assigned_at     TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    assigned_by     UUID          NOT NULL,
+    unassigned_at   TIMESTAMPTZ,
+    unassigned_by   UUID,
+    notes           VARCHAR(1000) NOT NULL DEFAULT '',
+
+    CONSTRAINT fk_ownerships_device_id
+        FOREIGN KEY (device_id) REFERENCES devices(id)
+        ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT fk_ownerships_owner_id
+        FOREIGN KEY (owner_id) REFERENCES users(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION,
+    CONSTRAINT fk_ownerships_assigned_by
+        FOREIGN KEY (assigned_by) REFERENCES users(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION,
+    CONSTRAINT fk_ownerships_unassigned_by
+        FOREIGN KEY (unassigned_by) REFERENCES users(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION,
+
+    CONSTRAINT ck_ownerships_unassign_consistent
+        CHECK ((unassigned_at IS NULL) = (unassigned_by IS NULL))
 );
 
---
--- Name: devices; Type: TABLE; Schema: public; Owner: -
---
+CREATE UNIQUE INDEX uq_ownerships_active_per_device
+    ON ownerships (device_id) WHERE unassigned_at IS NULL;
+CREATE INDEX ix_ownerships_owner_id_active
+    ON ownerships (owner_id) WHERE unassigned_at IS NULL;
+CREATE INDEX ix_ownerships_device_id_history
+    ON ownerships (device_id, assigned_at DESC);
 
-CREATE TABLE public.devices (
-    id uuid NOT NULL,
-    name character varying(256) DEFAULT ''::character varying NOT NULL,
-    status character varying(32) NOT NULL,
-    device_type character varying(256) NOT NULL,
-    installed_artifact character varying(256) DEFAULT ''::character varying NOT NULL,
-    last_seen_at timestamp with time zone,
-    last_inventory_sync timestamp with time zone DEFAULT now() NOT NULL,
-    inventory_attrs jsonb DEFAULT '{}'::jsonb NOT NULL,
-    tags jsonb DEFAULT '{}'::jsonb NOT NULL,
-    search_text text GENERATED ALWAYS AS ((((((((COALESCE(name, ''::character varying))::text || ' '::text) || (COALESCE(device_type, ''::character varying))::text) || ' '::text) || (COALESCE(installed_artifact, ''::character varying))::text) || ' '::text) || COALESCE((inventory_attrs)::text, ''::text))) STORED,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    organization_id uuid DEFAULT '00000000-0000-0000-0000-000000000001'::uuid NOT NULL,
-    CONSTRAINT ck_devices_status CHECK (((status)::text = ANY ((ARRAY['accepted'::character varying, 'pending'::character varying, 'rejected'::character varying, 'preauthorized'::character varying, 'noauth'::character varying, 'decommissioned'::character varying])::text[])))
+-- =========================================================================
+-- 5. Mender release cache + channel/listing curation
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.6 (listings), §4.16
+-- (channels), §4.17 (channel_listings), §4.18 (channel_subscribers),
+-- §4.19 (mender_releases). Mental model:
+--
+--   Mender release   = the binary uploaded to Mender Server. Cached
+--                      locally in `mender_releases`; pruned on each
+--                      sync pass (last_synced_at < pass-start vanishes).
+--   Listing          = curated wrapper around a release with display
+--                      metadata (name, description, changelog,
+--                      compatibility list).
+--   Channel          = admin-curated, named container of listings.
+--                      Per-channel `visible` is the kill switch.
+--   Subscriber       = a user who can see a channel's listings.
+
+-- mender_releases: read-only to the API; the worker's release_sync
+-- job is the writer. The PK is the release name itself — Mender
+-- Server enforces its uniqueness and there's no other stable id.
+CREATE TABLE mender_releases (
+    name              VARCHAR(256) PRIMARY KEY,
+    device_types      JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    artifact_count    INTEGER      NOT NULL DEFAULT 0,
+    modified_at       TIMESTAMPTZ,
+    last_synced_at    TIMESTAMPTZ  NOT NULL,
+    created_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT ck_mender_releases_name_len
+        CHECK (length(name) BETWEEN 1 AND 256),
+    CONSTRAINT ck_mender_releases_artifact_count_nonneg
+        CHECK (artifact_count >= 0)
 );
 
---
--- Name: listings; Type: TABLE; Schema: public; Owner: -
---
+-- Hot path: ListMenderReleases sorts by modified_at DESC NULLS LAST
+-- so the freshest releases bubble to the top of the picker.
+CREATE INDEX ix_mender_releases_modified
+    ON mender_releases (modified_at DESC NULLS LAST, name DESC);
+CREATE INDEX gix_mender_releases_device_types
+    ON mender_releases USING GIN (device_types);
 
-CREATE TABLE public.listings (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    name character varying(256) NOT NULL,
-    mender_release_name character varying(256) NOT NULL,
-    description text DEFAULT ''::text NOT NULL,
-    changelog text DEFAULT ''::text NOT NULL,
-    device_types jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_listings_changelog_len CHECK ((length(changelog) <= 8192)),
-    CONSTRAINT ck_listings_description_len CHECK ((length(description) <= 8192))
+CREATE TABLE listings (
+    id                     UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                   VARCHAR(256) NOT NULL,
+    mender_release_name    VARCHAR(256) NOT NULL,
+    description            TEXT         NOT NULL DEFAULT '',
+    changelog              TEXT         NOT NULL DEFAULT '',
+    device_types           JSONB        NOT NULL DEFAULT '[]'::jsonb,
+    created_at             TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at             TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT uq_listings_mender_release_name UNIQUE (mender_release_name),
+    CONSTRAINT ck_listings_description_len     CHECK (length(description) <= 8192),
+    CONSTRAINT ck_listings_changelog_len       CHECK (length(changelog) <= 8192)
 );
 
---
--- Name: mender_deployments; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_listings_created_at_id  ON listings (created_at DESC, id DESC);
+CREATE INDEX gix_listings_device_types  ON listings USING GIN (device_types);
 
-CREATE TABLE public.mender_deployments (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    deployment_id uuid NOT NULL,
-    chunk_index integer NOT NULL,
-    chunk_total integer NOT NULL,
-    mender_deployment_id character varying(64),
-    device_ids jsonb NOT NULL,
-    status character varying(32) DEFAULT 'pending'::character varying NOT NULL,
-    creation_status character varying(32) DEFAULT 'pending_create'::character varying NOT NULL,
-    creation_error text DEFAULT ''::text NOT NULL,
-    creation_attempts integer DEFAULT 0 NOT NULL,
-    last_polled_at timestamp with time zone,
-    next_poll_at timestamp with time zone,
-    consecutive_unchanged_polls integer DEFAULT 0 NOT NULL,
-    statistics jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_mender_deployments_chunk_indices CHECK (((chunk_index >= 0) AND (chunk_index < chunk_total))),
-    CONSTRAINT ck_mender_deployments_creation_status CHECK (((creation_status)::text = ANY ((ARRAY['pending_create'::character varying, 'created'::character varying, 'create_failed'::character varying])::text[])))
+CREATE TABLE channels (
+    id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            VARCHAR(256) NOT NULL,
+    description     TEXT         NOT NULL DEFAULT '',
+    visible         BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT uq_channels_name             UNIQUE (name),
+    CONSTRAINT ck_channels_name_len         CHECK (length(name) BETWEEN 1 AND 256),
+    CONSTRAINT ck_channels_description_len  CHECK (length(description) <= 8192)
 );
 
---
--- Name: mender_pat_secret; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_channels_created_at_id ON channels (created_at DESC, id DESC);
+CREATE INDEX ix_channels_visible       ON channels (visible);
 
-CREATE TABLE public.mender_pat_secret (
-    id integer DEFAULT 1 NOT NULL,
-    encrypted_token bytea NOT NULL,
-    pat_id character varying(64) NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_mender_pat_secret_singleton CHECK ((id = 1))
+-- M:N channels ↔ listings.
+CREATE TABLE channel_listings (
+    channel_id  UUID         NOT NULL,
+    listing_id  UUID         NOT NULL,
+    added_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    added_by    UUID,
+
+    PRIMARY KEY (channel_id, listing_id),
+    CONSTRAINT fk_channel_listings_channel
+        FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE,
+    CONSTRAINT fk_channel_listings_listing
+        FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE CASCADE,
+    CONSTRAINT fk_channel_listings_added_by
+        FOREIGN KEY (added_by)   REFERENCES users(id)    ON DELETE SET NULL
 );
 
---
--- Name: mender_releases; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_channel_listings_listing ON channel_listings (listing_id);
 
-CREATE TABLE public.mender_releases (
-    name character varying(256) NOT NULL,
-    device_types jsonb DEFAULT '[]'::jsonb NOT NULL,
-    artifact_count integer DEFAULT 0 NOT NULL,
-    modified_at timestamp with time zone,
-    last_synced_at timestamp with time zone NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_mender_releases_artifact_count_nonneg CHECK ((artifact_count >= 0)),
-    CONSTRAINT ck_mender_releases_name_len CHECK (((length((name)::text) >= 1) AND (length((name)::text) <= 256)))
+-- M:N channels ↔ users.
+CREATE TABLE channel_subscribers (
+    channel_id     UUID         NOT NULL,
+    user_id        UUID         NOT NULL,
+    subscribed_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    subscribed_by  UUID,
+
+    PRIMARY KEY (channel_id, user_id),
+    CONSTRAINT fk_channel_subscribers_channel
+        FOREIGN KEY (channel_id)    REFERENCES channels(id) ON DELETE CASCADE,
+    CONSTRAINT fk_channel_subscribers_user
+        FOREIGN KEY (user_id)       REFERENCES users(id)    ON DELETE CASCADE,
+    CONSTRAINT fk_channel_subscribers_subscribed_by
+        FOREIGN KEY (subscribed_by) REFERENCES users(id)    ON DELETE SET NULL
 );
 
---
--- Name: organization_members; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_channel_subscribers_user ON channel_subscribers (user_id);
 
-CREATE TABLE public.organization_members (
-    user_id uuid NOT NULL,
-    organization_id uuid NOT NULL,
-    role character varying(16) NOT NULL,
-    joined_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_org_members_role CHECK (((role)::text = ANY ((ARRAY['admin'::character varying, 'member'::character varying])::text[])))
+-- =========================================================================
+-- 6. Deployments
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.7 (deployments),
+-- §4.8 (mender_deployments) and 04-domain-model.md §6.
+-- The parent `deployments` row is one per "the user clicked
+-- Deploy". `mender_deployments` is one per chunk of devices
+-- (chunk_size enforced at the API layer per
+-- 03-mender-server-integration.md §5). The aggregated statistics
+-- column on each chunk is sufficient for the v1 progress UI;
+-- per-device detail is deferred.
+
+CREATE TABLE deployments (
+    id                    UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                  VARCHAR(256) NOT NULL,
+    initiated_by_user_id  UUID         NOT NULL,
+    release_id            UUID         NOT NULL,
+    target_device_ids     JSONB        NOT NULL,
+    status                VARCHAR(32)  NOT NULL DEFAULT 'pending',
+    chunk_size            INTEGER      NOT NULL,
+    statistics            JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    started_at            TIMESTAMPTZ,
+    finished_at           TIMESTAMPTZ,
+    aborted_at            TIMESTAMPTZ,
+    aborted_by            UUID,
+    created_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at            TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT fk_deployments_initiated_by
+        FOREIGN KEY (initiated_by_user_id) REFERENCES users(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION,
+    CONSTRAINT fk_deployments_release
+        FOREIGN KEY (release_id) REFERENCES listings(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION,
+    CONSTRAINT fk_deployments_aborted_by
+        FOREIGN KEY (aborted_by) REFERENCES users(id)
+        ON DELETE RESTRICT ON UPDATE NO ACTION,
+
+    CONSTRAINT ck_deployments_status CHECK (status IN
+        ('pending', 'in_progress', 'finished', 'aborted', 'failed', 'partial_failure')),
+    CONSTRAINT ck_deployments_chunk_size_positive CHECK (chunk_size > 0),
+    CONSTRAINT ck_deployments_aborted_consistent
+        CHECK ((aborted_at IS NULL) = (aborted_by IS NULL))
 );
 
---
--- Name: organizations; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_deployments_initiated_by_created
+    ON deployments (initiated_by_user_id, created_at DESC);
+CREATE INDEX ix_deployments_status        ON deployments (status);
+CREATE INDEX ix_deployments_created_at_id ON deployments (created_at DESC, id DESC);
+CREATE INDEX ix_deployments_release       ON deployments (release_id);
 
-CREATE TABLE public.organizations (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    name character varying(256) NOT NULL,
-    description text DEFAULT ''::text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_organizations_description_len CHECK ((char_length(description) <= 8192)),
-    CONSTRAINT ck_organizations_name_len CHECK (((char_length((name)::text) >= 1) AND (char_length((name)::text) <= 256)))
+CREATE TABLE mender_deployments (
+    id                          UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    deployment_id               UUID         NOT NULL,
+    chunk_index                 INTEGER      NOT NULL,
+    chunk_total                 INTEGER      NOT NULL,
+    mender_deployment_id        VARCHAR(64),
+    device_ids                  JSONB        NOT NULL,
+    status                      VARCHAR(32)  NOT NULL DEFAULT 'pending',
+    creation_status             VARCHAR(32)  NOT NULL DEFAULT 'pending_create',
+    creation_error              TEXT         NOT NULL DEFAULT '',
+    creation_attempts           INTEGER      NOT NULL DEFAULT 0,
+    last_polled_at              TIMESTAMPTZ,
+    next_poll_at                TIMESTAMPTZ,
+    consecutive_unchanged_polls INTEGER      NOT NULL DEFAULT 0,
+    statistics                  JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    created_at                  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at                  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT fk_mender_deployments_deployment_id
+        FOREIGN KEY (deployment_id) REFERENCES deployments(id)
+        ON DELETE CASCADE ON UPDATE NO ACTION,
+    CONSTRAINT uq_mender_deployments_chunk
+        UNIQUE (deployment_id, chunk_index),
+    CONSTRAINT ck_mender_deployments_creation_status CHECK (creation_status IN
+        ('pending_create', 'created', 'create_failed')),
+    CONSTRAINT ck_mender_deployments_chunk_indices
+        CHECK (chunk_index >= 0 AND chunk_index < chunk_total)
 );
 
---
--- Name: ownerships; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_mender_deployments_deployment_id
+    ON mender_deployments (deployment_id);
+CREATE INDEX ix_mender_deployments_next_poll
+    ON mender_deployments (next_poll_at)
+    WHERE creation_status = 'created' AND status NOT IN ('finished', 'aborted');
+CREATE INDEX ix_mender_deployments_creation_status
+    ON mender_deployments (creation_status, created_at)
+    WHERE creation_status = 'pending_create';
 
-CREATE TABLE public.ownerships (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    device_id uuid NOT NULL,
-    owner_id uuid NOT NULL,
-    assigned_at timestamp with time zone DEFAULT now() NOT NULL,
-    assigned_by uuid NOT NULL,
-    unassigned_at timestamp with time zone,
-    unassigned_by uuid,
-    notes character varying(1000) DEFAULT ''::character varying NOT NULL,
-    CONSTRAINT ck_ownerships_unassign_consistent CHECK (((unassigned_at IS NULL) = (unassigned_by IS NULL)))
+-- =========================================================================
+-- 7. Audit log
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.10. Append-only at
+-- the application layer; only the maintenance compaction job
+-- ever issues DELETE. No FK on actor_id — the audit log must
+-- survive user lifecycle (deletes, disables, renames).
+
+CREATE TABLE audit_events (
+    id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    occurred_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    actor_id        UUID,
+    actor_email     VARCHAR(320) NOT NULL DEFAULT '',
+    action          VARCHAR(128) NOT NULL,
+    subject_type    VARCHAR(32)  NOT NULL,
+    subject_id      VARCHAR(128) NOT NULL,
+    severity        VARCHAR(32)  NOT NULL DEFAULT 'info',
+    metadata        JSONB        NOT NULL DEFAULT '{}'::jsonb,
+
+    CONSTRAINT ck_audit_severity CHECK (severity IN ('info', 'warning', 'error'))
 );
 
---
--- Name: sessions; Type: TABLE; Schema: public; Owner: -
---
+CREATE INDEX ix_audit_occurred_at_id
+    ON audit_events (occurred_at DESC, id DESC);
+CREATE INDEX ix_audit_actor_occurred
+    ON audit_events (actor_id, occurred_at DESC) WHERE actor_id IS NOT NULL;
+CREATE INDEX ix_audit_subject
+    ON audit_events (subject_type, subject_id);
+CREATE INDEX ix_audit_action_occurred
+    ON audit_events (action, occurred_at DESC);
+CREATE INDEX gix_audit_metadata
+    ON audit_events USING GIN (metadata);
 
-CREATE TABLE public.sessions (
-    id character varying(64) NOT NULL,
-    user_id uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    expires_at timestamp with time zone NOT NULL,
-    ip_addr inet,
-    user_agent character varying(256),
-    impersonated_user_id uuid
+-- =========================================================================
+-- 8. System config + Mender PAT secret
+-- =========================================================================
+-- See docs/planning/06-database-schema.md §4.11 (system_config),
+-- §4.12 (mender_pat_secret). Both are singletons, id = 1.
+--
+-- system_config defaults reflect the mender.io rebrand (magenta
+-- primary + teal secondary, "Mender Control" product name).
+-- mender_webhook_secret and mender_pat_secret.encrypted_token are
+-- AES-GCM encrypted with the master key from the env; the API
+-- never round-trips plaintext past these tables.
+
+CREATE TABLE system_config (
+    id                           INTEGER      PRIMARY KEY DEFAULT 1,
+    mender_server_url            VARCHAR(512) NOT NULL DEFAULT '',
+    mender_pat_state             VARCHAR(32)  NOT NULL DEFAULT 'unconfigured',
+    mender_pat_expires_at        TIMESTAMPTZ,
+    mender_pat_last_verified_at  TIMESTAMPTZ,
+    mender_webhook_secret        BYTEA,
+    branding_primary_color       VARCHAR(7)   NOT NULL DEFAULT '#921267',
+    branding_secondary_color     VARCHAR(7)   NOT NULL DEFAULT '#01869E',
+    branding_logo_url            VARCHAR(512) NOT NULL DEFAULT '',
+    branding_product_name        VARCHAR(128) NOT NULL DEFAULT 'Mender Control',
+    poll_base_interval_seconds   INTEGER      NOT NULL DEFAULT 30,
+    device_sync_interval_seconds INTEGER      NOT NULL DEFAULT 900,
+    audit_retention_days         INTEGER      NOT NULL DEFAULT 365,
+    session_duration_seconds     INTEGER      NOT NULL DEFAULT 86400,
+    updated_at                   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_by                   UUID,
+
+    CONSTRAINT ck_system_config_singleton CHECK (id = 1),
+    CONSTRAINT ck_system_config_pat_state CHECK (mender_pat_state IN
+        ('unconfigured', 'valid', 'expiring_soon', 'expiring_imminent', 'invalid', 'unknown')),
+    CONSTRAINT ck_system_config_color
+        CHECK (branding_primary_color ~ '^#[0-9a-fA-F]{6}$'),
+    CONSTRAINT ck_system_config_secondary_color
+        CHECK (branding_secondary_color ~ '^#[0-9a-fA-F]{6}$'),
+    CONSTRAINT ck_system_config_intervals CHECK (
+        poll_base_interval_seconds >= 5 AND
+        device_sync_interval_seconds >= 60 AND
+        audit_retention_days >= 1 AND
+        session_duration_seconds >= 300
+    ),
+    CONSTRAINT fk_system_config_updated_by
+        FOREIGN KEY (updated_by) REFERENCES users(id)
+        ON DELETE SET NULL ON UPDATE NO ACTION
 );
 
---
--- Name: system_config; Type: TABLE; Schema: public; Owner: -
---
+CREATE TABLE mender_pat_secret (
+    id              INTEGER      PRIMARY KEY DEFAULT 1,
+    encrypted_token BYTEA        NOT NULL,
+    pat_id          VARCHAR(64)  NOT NULL,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
-CREATE TABLE public.system_config (
-    id integer DEFAULT 1 NOT NULL,
-    mender_server_url character varying(512) DEFAULT ''::character varying NOT NULL,
-    mender_pat_state character varying(32) DEFAULT 'unconfigured'::character varying NOT NULL,
-    mender_pat_expires_at timestamp with time zone,
-    mender_pat_last_verified_at timestamp with time zone,
-    mender_webhook_secret bytea,
-    branding_primary_color character varying(7) DEFAULT '#921267'::character varying NOT NULL,
-    branding_logo_url character varying(512) DEFAULT ''::character varying NOT NULL,
-    branding_product_name character varying(128) DEFAULT 'Mender Control'::character varying NOT NULL,
-    poll_base_interval_seconds integer DEFAULT 30 NOT NULL,
-    device_sync_interval_seconds integer DEFAULT 900 NOT NULL,
-    audit_retention_days integer DEFAULT 365 NOT NULL,
-    session_duration_seconds integer DEFAULT 86400 NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_by uuid,
-    branding_secondary_color character varying(7) DEFAULT '#01869E'::character varying NOT NULL,
-    CONSTRAINT ck_system_config_color CHECK (((branding_primary_color)::text ~ '^#[0-9a-fA-F]{6}$'::text)),
-    CONSTRAINT ck_system_config_intervals CHECK (((poll_base_interval_seconds >= 5) AND (device_sync_interval_seconds >= 60) AND (audit_retention_days >= 1) AND (session_duration_seconds >= 300))),
-    CONSTRAINT ck_system_config_pat_state CHECK (((mender_pat_state)::text = ANY ((ARRAY['unconfigured'::character varying, 'valid'::character varying, 'expiring_soon'::character varying, 'expiring_imminent'::character varying, 'invalid'::character varying, 'unknown'::character varying])::text[]))),
-    CONSTRAINT ck_system_config_secondary_color CHECK (((branding_secondary_color)::text ~ '^#[0-9a-fA-F]{6}$'::text)),
-    CONSTRAINT ck_system_config_singleton CHECK ((id = 1))
+    CONSTRAINT ck_mender_pat_secret_singleton CHECK (id = 1)
 );
 
+-- =========================================================================
+-- 9. Device claim workflow
+-- =========================================================================
+-- See docs/planning/04-domain-model.md §16 (Claim) for the full
+-- lifecycle and cascade rules.
 --
--- Name: users; Type: TABLE; Schema: public; Owner: -
---
+-- A regular org member expresses interest in an unassigned device
+-- with a "claim". An org admin (NOT the claimant) accepts or
+-- rejects. Accept atomically writes the ownership row and auto-
+-- rejects sibling pending claims for the same device. Resolved
+-- rows stay around for audit; the partial unique index lets a
+-- user re-claim after a reject/cancel.
 
-CREATE TABLE public.users (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    email character varying(320) NOT NULL,
-    display_name character varying(256) NOT NULL,
-    role character varying(32) NOT NULL,
-    status character varying(32) DEFAULT 'active'::character varying NOT NULL,
-    password_hash character varying(255) NOT NULL,
-    last_login_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_users_email_lc CHECK (((email)::text = lower((email)::text))),
-    CONSTRAINT ck_users_role CHECK (((role)::text = ANY ((ARRAY['platform_admin'::character varying, 'regular'::character varying])::text[]))),
-    CONSTRAINT ck_users_status CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'disabled'::character varying])::text[])))
+CREATE TABLE device_claims (
+    id              UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
+    device_id       UUID         NOT NULL,
+    organization_id UUID         NOT NULL,
+    claimant_id     UUID         NOT NULL,
+    status          VARCHAR(16)  NOT NULL,
+    note            TEXT         NOT NULL DEFAULT '',
+    resolved_at     TIMESTAMPTZ,
+    resolved_by     UUID,
+    resolution_note TEXT         NOT NULL DEFAULT '',
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+
+    CONSTRAINT fk_device_claims_device
+        FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+    CONSTRAINT fk_device_claims_organization
+        FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CONSTRAINT fk_device_claims_claimant
+        FOREIGN KEY (claimant_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_device_claims_resolved_by
+        FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL,
+
+    CONSTRAINT ck_device_claims_status CHECK (status IN
+        ('pending', 'accepted', 'rejected', 'cancelled', 'auto_rejected')),
+    CONSTRAINT ck_device_claims_resolved
+        CHECK ((status = 'pending') = (resolved_at IS NULL))
 );
 
---
--- Name: audit_events audit_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.audit_events
-    ADD CONSTRAINT audit_events_pkey PRIMARY KEY (id);
-
---
--- Name: listings catalog_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.listings
-    ADD CONSTRAINT catalog_entries_pkey PRIMARY KEY (id);
-
---
--- Name: channel_listings catalog_memberships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_listings
-    ADD CONSTRAINT catalog_memberships_pkey PRIMARY KEY (channel_id, listing_id);
-
---
--- Name: channel_subscribers catalog_subscribers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_subscribers
-    ADD CONSTRAINT catalog_subscribers_pkey PRIMARY KEY (channel_id, user_id);
-
---
--- Name: channels catalogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channels
-    ADD CONSTRAINT catalogs_pkey PRIMARY KEY (id);
-
---
--- Name: deployments deployments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.deployments
-    ADD CONSTRAINT deployments_pkey PRIMARY KEY (id);
-
---
--- Name: device_claims device_claims_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.device_claims
-    ADD CONSTRAINT device_claims_pkey PRIMARY KEY (id);
-
---
--- Name: devices devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.devices
-    ADD CONSTRAINT devices_pkey PRIMARY KEY (id);
-
---
--- Name: mender_deployments mender_deployments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mender_deployments
-    ADD CONSTRAINT mender_deployments_pkey PRIMARY KEY (id);
-
---
--- Name: mender_pat_secret mender_pat_secret_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mender_pat_secret
-    ADD CONSTRAINT mender_pat_secret_pkey PRIMARY KEY (id);
-
---
--- Name: mender_releases mender_releases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mender_releases
-    ADD CONSTRAINT mender_releases_pkey PRIMARY KEY (name);
-
---
--- Name: organization_members organization_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_members
-    ADD CONSTRAINT organization_members_pkey PRIMARY KEY (user_id, organization_id);
-
---
--- Name: organizations organizations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organizations
-    ADD CONSTRAINT organizations_pkey PRIMARY KEY (id);
-
---
--- Name: ownerships ownerships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ownerships
-    ADD CONSTRAINT ownerships_pkey PRIMARY KEY (id);
-
---
--- Name: sessions sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT sessions_pkey PRIMARY KEY (id);
-
---
--- Name: system_config system_config_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.system_config
-    ADD CONSTRAINT system_config_pkey PRIMARY KEY (id);
-
---
--- Name: channels uq_channels_name; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channels
-    ADD CONSTRAINT uq_channels_name UNIQUE (name);
-
---
--- Name: listings uq_listings_mender_release_name; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.listings
-    ADD CONSTRAINT uq_listings_mender_release_name UNIQUE (mender_release_name);
-
---
--- Name: mender_deployments uq_mender_deployments_chunk; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mender_deployments
-    ADD CONSTRAINT uq_mender_deployments_chunk UNIQUE (deployment_id, chunk_index);
-
---
--- Name: organizations uq_organizations_name; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organizations
-    ADD CONSTRAINT uq_organizations_name UNIQUE (name);
-
---
--- Name: users uq_users_email; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT uq_users_email UNIQUE (email);
-
---
--- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
-
---
--- Name: gix_audit_metadata; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX gix_audit_metadata ON public.audit_events USING gin (metadata);
-
---
--- Name: gix_devices_inventory_attrs; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX gix_devices_inventory_attrs ON public.devices USING gin (inventory_attrs);
-
---
--- Name: gix_devices_search_text_trgm; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX gix_devices_search_text_trgm ON public.devices USING gin (search_text public.gin_trgm_ops);
-
---
--- Name: gix_devices_tags; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX gix_devices_tags ON public.devices USING gin (tags);
-
---
--- Name: gix_listings_device_types; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX gix_listings_device_types ON public.listings USING gin (device_types);
-
---
--- Name: gix_mender_releases_device_types; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX gix_mender_releases_device_types ON public.mender_releases USING gin (device_types);
-
---
--- Name: ix_audit_action_occurred; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_audit_action_occurred ON public.audit_events USING btree (action, occurred_at DESC);
-
---
--- Name: ix_audit_actor_occurred; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_audit_actor_occurred ON public.audit_events USING btree (actor_id, occurred_at DESC) WHERE (actor_id IS NOT NULL);
-
---
--- Name: ix_audit_occurred_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_audit_occurred_at_id ON public.audit_events USING btree (occurred_at DESC, id DESC);
-
---
--- Name: ix_audit_subject; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_audit_subject ON public.audit_events USING btree (subject_type, subject_id);
-
---
--- Name: ix_channel_listings_listing; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_channel_listings_listing ON public.channel_listings USING btree (listing_id);
-
---
--- Name: ix_channel_subscribers_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_channel_subscribers_user ON public.channel_subscribers USING btree (user_id);
-
---
--- Name: ix_channels_created_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_channels_created_at_id ON public.channels USING btree (created_at DESC, id DESC);
-
---
--- Name: ix_channels_visible; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_channels_visible ON public.channels USING btree (visible);
-
---
--- Name: ix_deployments_created_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_deployments_created_at_id ON public.deployments USING btree (created_at DESC, id DESC);
-
---
--- Name: ix_deployments_initiated_by_created; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_deployments_initiated_by_created ON public.deployments USING btree (initiated_by_user_id, created_at DESC);
-
---
--- Name: ix_deployments_release; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_deployments_release ON public.deployments USING btree (release_id);
-
---
--- Name: ix_deployments_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_deployments_status ON public.deployments USING btree (status);
-
---
--- Name: ix_device_claims_claimant; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_device_claims_claimant ON public.device_claims USING btree (claimant_id, created_at DESC);
-
---
--- Name: ix_device_claims_pending_device; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_device_claims_pending_device ON public.device_claims USING btree (device_id) WHERE ((status)::text = 'pending'::text);
-
---
--- Name: ix_device_claims_pending_org; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_device_claims_pending_org ON public.device_claims USING btree (organization_id) WHERE ((status)::text = 'pending'::text);
-
---
--- Name: ix_devices_created_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_devices_created_at_id ON public.devices USING btree (created_at DESC, id DESC);
-
---
--- Name: ix_devices_device_type; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_devices_device_type ON public.devices USING btree (device_type);
-
---
--- Name: ix_devices_last_seen_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_devices_last_seen_at ON public.devices USING btree (last_seen_at DESC NULLS LAST);
-
---
--- Name: ix_devices_organization; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_devices_organization ON public.devices USING btree (organization_id);
-
---
--- Name: ix_devices_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_devices_status ON public.devices USING btree (status);
-
---
--- Name: ix_listings_created_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_listings_created_at_id ON public.listings USING btree (created_at DESC, id DESC);
-
---
--- Name: ix_mender_deployments_creation_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_mender_deployments_creation_status ON public.mender_deployments USING btree (creation_status, created_at) WHERE ((creation_status)::text = 'pending_create'::text);
-
---
--- Name: ix_mender_deployments_deployment_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_mender_deployments_deployment_id ON public.mender_deployments USING btree (deployment_id);
-
---
--- Name: ix_mender_deployments_next_poll; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_mender_deployments_next_poll ON public.mender_deployments USING btree (next_poll_at) WHERE (((creation_status)::text = 'created'::text) AND ((status)::text <> ALL ((ARRAY['finished'::character varying, 'aborted'::character varying])::text[])));
-
---
--- Name: ix_mender_releases_modified; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_mender_releases_modified ON public.mender_releases USING btree (modified_at DESC NULLS LAST, name DESC);
-
---
--- Name: ix_org_members_org_role; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_org_members_org_role ON public.organization_members USING btree (organization_id, role);
-
---
--- Name: ix_org_members_user; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_org_members_user ON public.organization_members USING btree (user_id);
-
---
--- Name: ix_organizations_created_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_organizations_created_at_id ON public.organizations USING btree (created_at DESC, id DESC);
-
---
--- Name: ix_ownerships_device_id_history; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_ownerships_device_id_history ON public.ownerships USING btree (device_id, assigned_at DESC);
-
---
--- Name: ix_ownerships_owner_id_active; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_ownerships_owner_id_active ON public.ownerships USING btree (owner_id) WHERE (unassigned_at IS NULL);
-
---
--- Name: ix_sessions_expires_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_sessions_expires_at ON public.sessions USING btree (expires_at);
-
---
--- Name: ix_sessions_impersonated_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_sessions_impersonated_user_id ON public.sessions USING btree (impersonated_user_id) WHERE (impersonated_user_id IS NOT NULL);
-
---
--- Name: ix_sessions_user_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_sessions_user_id ON public.sessions USING btree (user_id);
-
---
--- Name: ix_users_created_at_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_users_created_at_id ON public.users USING btree (created_at DESC, id DESC);
-
---
--- Name: ix_users_role_status; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_users_role_status ON public.users USING btree (role, status);
-
---
--- Name: uq_device_claims_pending; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX uq_device_claims_pending ON public.device_claims USING btree (claimant_id, device_id) WHERE ((status)::text = 'pending'::text);
-
---
--- Name: uq_ownerships_active_per_device; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX uq_ownerships_active_per_device ON public.ownerships USING btree (device_id) WHERE (unassigned_at IS NULL);
-
---
--- Name: device_claims device_claims_claimant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.device_claims
-    ADD CONSTRAINT device_claims_claimant_id_fkey FOREIGN KEY (claimant_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
---
--- Name: device_claims device_claims_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.device_claims
-    ADD CONSTRAINT device_claims_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.devices(id) ON DELETE CASCADE;
-
---
--- Name: device_claims device_claims_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.device_claims
-    ADD CONSTRAINT device_claims_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
---
--- Name: device_claims device_claims_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.device_claims
-    ADD CONSTRAINT device_claims_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
---
--- Name: devices devices_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.devices
-    ADD CONSTRAINT devices_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
-
---
--- Name: channel_listings fk_channel_listings_added_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_listings
-    ADD CONSTRAINT fk_channel_listings_added_by FOREIGN KEY (added_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
---
--- Name: channel_listings fk_channel_listings_channel; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_listings
-    ADD CONSTRAINT fk_channel_listings_channel FOREIGN KEY (channel_id) REFERENCES public.channels(id) ON DELETE CASCADE;
-
---
--- Name: channel_listings fk_channel_listings_listing; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_listings
-    ADD CONSTRAINT fk_channel_listings_listing FOREIGN KEY (listing_id) REFERENCES public.listings(id) ON DELETE CASCADE;
-
---
--- Name: channel_subscribers fk_channel_subscribers_channel; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_subscribers
-    ADD CONSTRAINT fk_channel_subscribers_channel FOREIGN KEY (channel_id) REFERENCES public.channels(id) ON DELETE CASCADE;
-
---
--- Name: channel_subscribers fk_channel_subscribers_subscribed_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_subscribers
-    ADD CONSTRAINT fk_channel_subscribers_subscribed_by FOREIGN KEY (subscribed_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
---
--- Name: channel_subscribers fk_channel_subscribers_user; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.channel_subscribers
-    ADD CONSTRAINT fk_channel_subscribers_user FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
---
--- Name: deployments fk_deployments_aborted_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.deployments
-    ADD CONSTRAINT fk_deployments_aborted_by FOREIGN KEY (aborted_by) REFERENCES public.users(id) ON DELETE RESTRICT;
-
---
--- Name: deployments fk_deployments_initiated_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.deployments
-    ADD CONSTRAINT fk_deployments_initiated_by FOREIGN KEY (initiated_by_user_id) REFERENCES public.users(id) ON DELETE RESTRICT;
-
---
--- Name: deployments fk_deployments_release; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.deployments
-    ADD CONSTRAINT fk_deployments_release FOREIGN KEY (release_id) REFERENCES public.listings(id) ON DELETE RESTRICT;
-
---
--- Name: mender_deployments fk_mender_deployments_deployment_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.mender_deployments
-    ADD CONSTRAINT fk_mender_deployments_deployment_id FOREIGN KEY (deployment_id) REFERENCES public.deployments(id) ON DELETE CASCADE;
-
---
--- Name: organization_members fk_org_members_organization; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_members
-    ADD CONSTRAINT fk_org_members_organization FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
-
---
--- Name: organization_members fk_org_members_user; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.organization_members
-    ADD CONSTRAINT fk_org_members_user FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
---
--- Name: ownerships fk_ownerships_assigned_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ownerships
-    ADD CONSTRAINT fk_ownerships_assigned_by FOREIGN KEY (assigned_by) REFERENCES public.users(id) ON DELETE RESTRICT;
-
---
--- Name: ownerships fk_ownerships_device_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ownerships
-    ADD CONSTRAINT fk_ownerships_device_id FOREIGN KEY (device_id) REFERENCES public.devices(id) ON DELETE CASCADE;
-
---
--- Name: ownerships fk_ownerships_owner_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ownerships
-    ADD CONSTRAINT fk_ownerships_owner_id FOREIGN KEY (owner_id) REFERENCES public.users(id) ON DELETE RESTRICT;
-
---
--- Name: ownerships fk_ownerships_unassigned_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.ownerships
-    ADD CONSTRAINT fk_ownerships_unassigned_by FOREIGN KEY (unassigned_by) REFERENCES public.users(id) ON DELETE RESTRICT;
-
---
--- Name: sessions fk_sessions_impersonated_user_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT fk_sessions_impersonated_user_id FOREIGN KEY (impersonated_user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
---
--- Name: sessions fk_sessions_user_id; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sessions
-    ADD CONSTRAINT fk_sessions_user_id FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
-
---
--- Name: system_config fk_system_config_updated_by; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.system_config
-    ADD CONSTRAINT fk_system_config_updated_by FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
-
---
--- Bootstrap data
---
+CREATE UNIQUE INDEX uq_device_claims_pending
+    ON device_claims (claimant_id, device_id) WHERE status = 'pending';
+CREATE INDEX ix_device_claims_pending_org
+    ON device_claims (organization_id) WHERE status = 'pending';
+CREATE INDEX ix_device_claims_pending_device
+    ON device_claims (device_id) WHERE status = 'pending';
+CREATE INDEX ix_device_claims_claimant
+    ON device_claims (claimant_id, created_at DESC);
+
+-- =========================================================================
+-- 10. Bootstrap data
+-- =========================================================================
 
 -- system_config singleton. UPDATE-only after this seed; the API
 -- code asserts exactly one row exists at id = 1.
 INSERT INTO system_config (id) VALUES (1) ON CONFLICT DO NOTHING;
 
--- Default Organization. Hard-coded UUID so admin tooling and the
--- devices.organization_id default can refer to it without an
--- extra lookup. Auto-created users land here unless an admin
--- assigns them elsewhere. Renaming or deleting this org is
--- supported once another org exists.
+-- Default Organization. Hard-coded UUID so the devices.organization_id
+-- DEFAULT and the user-create handlers can reference it without an
+-- extra lookup. Newly-created users land here automatically (the
+-- POST /api/v1/users handler and bin/admin user create-admin both
+-- insert an organization_members row); admins reassign as needed.
+-- Renaming or deleting this org is supported once another org
+-- exists.
 INSERT INTO organizations (id, name, description)
 VALUES (
     '00000000-0000-0000-0000-000000000001',

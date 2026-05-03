@@ -257,19 +257,26 @@ Cursor pagination with `page_size=50`.
 > backends. Section 7.1 below documents the live flow; the rest of
 > §7 stays deferred until slices 6 and 7 ship the supporting
 > endpoints.
+>
+> **Revised on 2026-05-03:** §7.2-§7.5 are all live now. The
+> sub-section descriptions below still say "deferred" inline — left
+> as historical record, see the dated revisions inside each section
+> for the live state.
 
 The end-user flows the product framing in `01-overview.md` §3 calls
 for are:
 
 - §7.1 — View own devices (filtered by ownership). **Live** as of
   slice 5.5.
-- §7.2 — See applicable releases per device (deferred to slice 6).
-- §7.3 — Initiate a deployment to one or more own devices (deferred
-  to slice 7).
-- §7.4 — Watch per-device and aggregate deployment progress
-  (deferred to slice 7).
-- §7.5 — View own audit trail (deferred — needs a new
-  `GET /api/v1/me/audit` endpoint).
+- §7.2 — See applicable releases per device. **Live** via
+  `/me/listings` (slice 6) and `/me/channels` (post-slice-12 polish).
+- §7.3 — Initiate a deployment to one or more own devices. **Live**
+  via the per-listing Deploy button on `/me/listings` and
+  `/me/channels` (slice 7).
+- §7.4 — Watch per-device and aggregate deployment progress. **Live**
+  at `/me/deployments` and `/me/deployments/:id` (slice 7).
+- §7.5 — View own audit trail. **Live** at `/me/audit` ("Activity"
+  in the nav; slice 12).
 
 These flows reuse the same auth, CSRF, layout, and TanStack Query
 patterns documented in §1 of this document and §14 of
@@ -337,23 +344,37 @@ extra plumbing.
 - Deployment / catalog actions (deferred to §7.2 and §7.3 once
   slices 6 and 7 land).
 
-### 7.2 See applicable releases per device (deferred)
+### 7.2 See applicable releases per device (shipped)
 
-Specified once slice 6 (catalog) lands. Will use a new
-`GET /api/v1/me/catalog` endpoint that filters
-`catalog_entries` by visibility and `device_types` overlap with the
-caller's owned devices.
+> **Revised on 2026-05-03:** Live since slice 6 (`/me/listings` —
+> flat list filtered by visibility + device-type overlap) and the
+> post-slice-12 polish round (`/me/channels` — same content
+> grouped by subscribed channel). The endpoint name landed as
+> `GET /api/v1/me/listings` instead of the originally-planned
+> `/me/catalog` after the slice-8.1 catalog→channel/listing
+> rename.
 
-### 7.3 Initiate a deployment (deferred)
+### 7.3 Initiate a deployment (shipped)
 
-Specified once slice 7 (deployments) lands.
+> **Revised on 2026-05-03:** Live since slice 7. End users get a
+> per-listing **Deploy** button on `/me/listings` and
+> `/me/channels`; the dialog reuses the same DeployDialog the
+> admin shell uses, scoped to the user's owned device-type-
+> compatible devices.
 
-### 7.4 Watch deployment progress (deferred)
+### 7.4 Watch deployment progress (shipped)
 
-Specified once slice 7 lands. Polling cadence per
-`03-mender-server-integration.md` §6.
+> **Revised on 2026-05-03:** Live since slice 7. End users land on
+> `/me/deployments` (their own rollouts) and drill into
+> `/me/deployments/:id`. Polling cadence per
+> `03-mender-server-integration.md` §6 is owned by the worker;
+> the SPA refetches on focus and on TanStack-Query invalidation.
 
-### 7.5 End-user audit trail (deferred)
+### 7.5 End-user audit trail (shipped)
 
-Needs a new `GET /api/v1/me/audit` endpoint scoped to the caller's
-own actions. Specified when that endpoint lands.
+`GET /api/v1/me/audit` filters the audit feed to the caller's
+actor row plus events whose subject is a device they own (the
+"someone touched a device that's mine" case — assignments,
+deployments). The SPA exposes it at `/me/audit` ("Activity" in
+the end-user nav). Implemented as part of the slice-12 inbox
+buildout; see `internal/api/audit_handlers.go::handleListMyAudit`.

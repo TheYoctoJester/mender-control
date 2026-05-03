@@ -118,10 +118,17 @@ on top of slice 8.1:
   exact gap left by the Go URL-contract test, which only checks
   frontend↔backend paths, not SPA-internal routing.
 
-End-user "Channels" view is consciously deferred (grumpy-review
-finding #7): end users see a flat Releases list, never a Channel
-listing. Filed for slice 9 / a follow-up if the metaphor gets
-confusing in real customer use.
+End-user "Channels" view shipped on 2026-05-03 in the post-rebrand
+polish round: `/me/channels` groups subscribed channels with their
+device-type-compatible listings, and the end-user nav promotes it
+to "Releases" while the flat per-listing view (`/me/listings`)
+stays one click away as "All releases". Closes the slice-8.1
+grumpy-review finding #7.
+
+The same round closed up `07-ux-flows.md`'s §7.5 (audit) which had
+shipped earlier as part of slice 12 but stayed labelled "deferred"
+in the doc. §7.2-§7.5 are now all marked live in-place with dated
+revision notes.
 
 ### Slice 11 — organizations as a user/device scope (2026-05-02)
 

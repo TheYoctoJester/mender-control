@@ -90,6 +90,11 @@ func testServerWithDevices(
 	ownershipFake := ownership.NewFake()
 	channelFake := channel.NewFake()
 	organizationFake := organization.NewFake()
+	// Seed the Default Org so auto-add-on-create works in tests
+	// the same way it does against a freshly-migrated DB. Tests
+	// that want a different org can either CreateOrganization or
+	// just ignore the seeded one.
+	organizationFake.SeedDefault()
 	claimFake := claim.NewFake()
 	deploymentFake := deployment.NewFake()
 	releaseFake := release.NewFake()
@@ -422,7 +427,7 @@ func TestListUsers_HappyPath(t *testing.T) {
 }
 
 func TestCreateUser_HappyPath(t *testing.T) {
-	srv, repo, _ := testServer(t)
+	srv, repo, _, _, _, _, server := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
@@ -449,6 +454,46 @@ func TestCreateUser_HappyPath(t *testing.T) {
 	}
 	if got.Status != string(user.StatusActive) {
 		t.Errorf("status mismatch: %q", got.Status)
+	}
+	// Auto-add to Default Org with the role-mapped per-org role.
+	m, err := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
+	if err != nil {
+		t.Fatalf("expected new user in Default Org: %v", err)
+	}
+	if m.Role != organization.RoleMember {
+		t.Errorf("default-org role = %q, want member (regular → member)", m.Role)
+	}
+}
+
+func TestCreateUser_PlatformAdminBecomesOrgAdmin(t *testing.T) {
+	srv, repo, _, _, _, _, server := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	body := dto.CreateUserRequest{
+		Email:           "second-admin@example.com",
+		DisplayName:     "Second Admin",
+		Role:            string(user.RolePlatformAdmin),
+		InitialPassword: "second-admin-1!",
+	}
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/users", session, csrf, body))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var got dto.CreateUserResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	m, err := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
+	if err != nil {
+		t.Fatalf("expected new admin in Default Org: %v", err)
+	}
+	if m.Role != organization.RoleAdmin {
+		t.Errorf("default-org role = %q, want admin (platform_admin → admin)", m.Role)
 	}
 }
 

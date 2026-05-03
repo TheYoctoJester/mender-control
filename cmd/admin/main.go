@@ -15,6 +15,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/store/postgres"
 )
@@ -61,7 +62,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "subcommands:")
 	fmt.Fprintln(w, "  version                  print version and exit")
-	fmt.Fprintln(w, "  user create-admin        create the first customer-admin user")
+	fmt.Fprintln(w, "  user create-admin        create the first platform admin user")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "user create-admin options:")
 	fmt.Fprintln(w, "  --email <addr>           required; lowercase RFC 5322 address")
@@ -113,6 +114,7 @@ func runCreateAdmin(args []string, stdin io.Reader, stdout io.Writer) error {
 	defer pool.Close()
 
 	repo := postgres.NewUserRepository(pool)
+	orgs := postgres.NewOrganizationRepository(pool)
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
 	svc := user.NewService(repo)
 
@@ -126,7 +128,18 @@ func runCreateAdmin(args []string, stdin io.Reader, stdout io.Writer) error {
 		return fmt.Errorf("creating admin: %w", err)
 	}
 
-	fmt.Fprintf(stdout, "created customer admin %s (id=%s)\n", u.Email, u.ID)
+	// Add the new admin to the Default Organization as an org
+	// admin, mirroring the API's POST /users behavior. Without this
+	// step a fresh platform admin can sign in but sees nothing on
+	// /me/devices and has no claim queue. Best-effort: the user
+	// row exists either way.
+	if err := orgs.AddMember(ctx, u.ID, organization.DefaultOrganizationID, organization.RoleAdmin); err != nil {
+		fmt.Fprintf(stdout,
+			"warning: created user %s but failed to add to Default Organization: %v\n",
+			u.Email, err)
+	}
+
+	fmt.Fprintf(stdout, "created platform admin %s (id=%s)\n", u.Email, u.ID)
 	return nil
 }
 

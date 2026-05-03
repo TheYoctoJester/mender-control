@@ -10,9 +10,14 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
 
+const hexColor = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Use a 6-digit hex like #921267");
+
 const schema = z.object({
   branding: z.object({
-    primary_color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a 6-digit hex like #000000"),
+    primary_color: hexColor,
+    secondary_color: hexColor,
     logo_url: z.string().url("Must be a URL").or(z.literal("")),
     product_name: z.string().min(1, "Required").max(128, "Max 128 characters"),
   }),
@@ -89,9 +94,18 @@ export function SystemConfigPage() {
               <Field
                 label="Primary color"
                 htmlFor="b-color"
+                hint="CTA / brand-fill (mender magenta default)."
                 error={form.formState.errors.branding?.primary_color?.message}
               >
                 <Input id="b-color" {...form.register("branding.primary_color")} />
+              </Field>
+              <Field
+                label="Secondary color"
+                htmlFor="b-color2"
+                hint="Links / outlines (mender teal default)."
+                error={form.formState.errors.branding?.secondary_color?.message}
+              >
+                <Input id="b-color2" {...form.register("branding.secondary_color")} />
               </Field>
               <Field
                 label="Product name"

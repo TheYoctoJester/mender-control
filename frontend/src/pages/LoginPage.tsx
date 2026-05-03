@@ -65,25 +65,41 @@ export function LoginPage() {
     }
   }
 
+  const isDefaultName = branding.product_name === "Mender Control";
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
-      <Card className="w-full max-w-sm">
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
+      <div className="flex w-full max-w-sm flex-col items-center gap-6">
+        {/* Wordmark above the card so the brand reads first.
+            Three-tier fallback mirrors BrandLogo. */}
+        <div className="flex items-center gap-2">
+          {branding.logo_url ? (
+            <img
+              src={branding.logo_url}
+              alt={branding.product_name}
+              className="h-8 w-auto"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = "none";
+              }}
+            />
+          ) : isDefaultName ? (
+            <img
+              src="/mender-control-wordmark.svg"
+              alt={branding.product_name}
+              className="h-8 w-auto"
+            />
+          ) : (
+            <span className="font-display text-xl font-bold tracking-tight text-ink dark:text-slate-100">
+              {branding.product_name}
+            </span>
+          )}
+        </div>
+        <Card className="w-full">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            {branding.logo_url ? (
-              <img
-                src={branding.logo_url}
-                alt=""
-                aria-hidden
-                className="h-6 w-auto"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.display = "none";
-                }}
-              />
-            ) : null}
-            <span>{branding.product_name}</span>
-          </CardTitle>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Sign in to continue.</p>
+          <CardTitle>Sign in</CardTitle>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Use your platform credentials to continue.
+          </p>
         </CardHeader>
         <CardBody>
           <form className="flex flex-col gap-3" onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -113,7 +129,8 @@ export function LoginPage() {
             </Button>
           </form>
         </CardBody>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

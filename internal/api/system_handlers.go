@@ -266,6 +266,10 @@ func (s *Server) handlePatchSystemConfig(w http.ResponseWriter, r *http.Request)
 			changed["primary_color"] = *b.PrimaryColor
 			cfg.BrandingPrimaryColor = *b.PrimaryColor
 		}
+		if b.SecondaryColor != nil {
+			changed["secondary_color"] = *b.SecondaryColor
+			cfg.BrandingSecondaryColor = *b.SecondaryColor
+		}
 		if b.LogoURL != nil {
 			changed["logo_url"] = *b.LogoURL
 			cfg.BrandingLogoURL = *b.LogoURL
@@ -326,9 +330,10 @@ func (s *Server) systemConfigResponse(r *http.Request, cfg sysconfig.SystemConfi
 			WebhookConfigured: cfg.WebhookSecret != "",
 		},
 		Branding: dto.SystemConfigBranding{
-			PrimaryColor: cfg.BrandingPrimaryColor,
-			LogoURL:      cfg.BrandingLogoURL,
-			ProductName:  cfg.BrandingProductName,
+			PrimaryColor:   cfg.BrandingPrimaryColor,
+			SecondaryColor: cfg.BrandingSecondaryColor,
+			LogoURL:        cfg.BrandingLogoURL,
+			ProductName:    cfg.BrandingProductName,
 		},
 		Operational: dto.SystemConfigOperational{
 			PollBaseIntervalSeconds:   cfg.PollBaseIntervalSeconds,
@@ -385,9 +390,10 @@ func (s *Server) handleGetBranding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.BrandingResponse{
-		ProductName:  cfg.BrandingProductName,
-		PrimaryColor: cfg.BrandingPrimaryColor,
-		LogoURL:      cfg.BrandingLogoURL,
+		ProductName:    cfg.BrandingProductName,
+		PrimaryColor:   cfg.BrandingPrimaryColor,
+		SecondaryColor: cfg.BrandingSecondaryColor,
+		LogoURL:        cfg.BrandingLogoURL,
 	})
 }
 

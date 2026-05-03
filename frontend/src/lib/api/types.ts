@@ -253,6 +253,7 @@ export type InboxResponse = {
 
 export type SystemConfigBranding = {
   primary_color: string;
+  secondary_color: string;
   logo_url: string;
   product_name: string;
 };
@@ -324,6 +325,7 @@ export type RotateWebhookSecretResponse = {
 export type Branding = {
   product_name: string;
   primary_color: string;
+  secondary_color: string;
   logo_url: string;
 };
 

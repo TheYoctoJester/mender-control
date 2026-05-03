@@ -275,9 +275,10 @@ type RotateWebhookSecretResponse struct {
 // Served without auth so the LoginPage can render before a session
 // exists. No PAT, webhook, or operational tunables leak.
 type BrandingResponse struct {
-	ProductName  string `json:"product_name"`
-	PrimaryColor string `json:"primary_color"`
-	LogoURL      string `json:"logo_url"`
+	ProductName    string `json:"product_name"`
+	PrimaryColor   string `json:"primary_color"`
+	SecondaryColor string `json:"secondary_color"`
+	LogoURL        string `json:"logo_url"`
 }
 
 // --- System config (admin) -------------------------------------------------
@@ -291,9 +292,10 @@ type SystemConfigMender struct {
 }
 
 type SystemConfigBranding struct {
-	PrimaryColor string `json:"primary_color"`
-	LogoURL      string `json:"logo_url"`
-	ProductName  string `json:"product_name"`
+	PrimaryColor   string `json:"primary_color"`
+	SecondaryColor string `json:"secondary_color"`
+	LogoURL        string `json:"logo_url"`
+	ProductName    string `json:"product_name"`
 }
 
 type SystemConfigOperational struct {
@@ -326,9 +328,10 @@ type PatchSystemConfigRequest struct {
 }
 
 type PatchBranding struct {
-	PrimaryColor *string `json:"primary_color" validate:"omitempty,hexcolor"`
-	LogoURL      *string `json:"logo_url"      validate:"omitempty,url|len=0"`
-	ProductName  *string `json:"product_name"  validate:"omitempty,min=1,max=128"`
+	PrimaryColor   *string `json:"primary_color"   validate:"omitempty,hexcolor"`
+	SecondaryColor *string `json:"secondary_color" validate:"omitempty,hexcolor"`
+	LogoURL        *string `json:"logo_url"        validate:"omitempty,url|len=0"`
+	ProductName    *string `json:"product_name"    validate:"omitempty,min=1,max=128"`
 }
 
 type PatchOperational struct {

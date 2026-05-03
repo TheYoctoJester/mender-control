@@ -45,9 +45,10 @@ type SystemConfig struct {
 	MenderPATLastVerifiedAt  *time.Time
 	WebhookSecret            string
 
-	BrandingPrimaryColor string
-	BrandingLogoURL      string
-	BrandingProductName  string
+	BrandingPrimaryColor   string
+	BrandingSecondaryColor string
+	BrandingLogoURL        string
+	BrandingProductName    string
 
 	PollBaseIntervalSeconds   int
 	DeviceSyncIntervalSeconds int
@@ -61,7 +62,12 @@ type SystemConfig struct {
 // Default values match the SQL defaults so that callers can construct a
 // reasonable starting point without round-tripping through Postgres.
 const (
-	DefaultPrimaryColor               = "#000000"
+	// Primary CTA / brand-fill color. Magenta from mender.io's
+	// design system; admins can override via /system/config.
+	DefaultPrimaryColor = "#921267"
+	// Secondary / link color. Teal, paired with the primary
+	// magenta in mender.io's identity.
+	DefaultSecondaryColor             = "#01869E"
 	DefaultProductName                = "Mender Control"
 	DefaultPollBaseIntervalSeconds    = 30
 	DefaultDeviceSyncIntervalSeconds  = 900

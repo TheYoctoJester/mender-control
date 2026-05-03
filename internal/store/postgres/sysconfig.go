@@ -48,6 +48,7 @@ func (r *SystemConfigRepository) Get(ctx context.Context) (sysconfig.SystemConfi
 		MenderPATExpiresAt:        fromTimestamptzPtr(row.MenderPatExpiresAt),
 		MenderPATLastVerifiedAt:   fromTimestamptzPtr(row.MenderPatLastVerifiedAt),
 		BrandingPrimaryColor:      row.BrandingPrimaryColor,
+		BrandingSecondaryColor:    row.BrandingSecondaryColor,
 		BrandingLogoURL:           row.BrandingLogoUrl,
 		BrandingProductName:       row.BrandingProductName,
 		PollBaseIntervalSeconds:   int(row.PollBaseIntervalSeconds),
@@ -93,6 +94,7 @@ func (r *SystemConfigRepository) Update(ctx context.Context, cfg sysconfig.Syste
 		MenderPatLastVerifiedAt:   toTimestamptzPtr(cfg.MenderPATLastVerifiedAt),
 		MenderWebhookSecret:       encryptedSecret,
 		BrandingPrimaryColor:      cfg.BrandingPrimaryColor,
+		BrandingSecondaryColor:    cfg.BrandingSecondaryColor,
 		BrandingLogoUrl:           cfg.BrandingLogoURL,
 		BrandingProductName:       cfg.BrandingProductName,
 		// G115: configured intervals are bounded to plausible day-counts in the

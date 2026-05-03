@@ -4,9 +4,13 @@ import type { Branding } from "../api/types";
 
 export const brandingKey = ["branding"] as const;
 
+// Defaults match index.css and the migration's seed values; if the
+// network call to /api/v1/branding fails, the SPA still renders in
+// the canonical mender.io identity rather than an empty/black UI.
 const fallback: Branding = {
   product_name: "Mender Control",
-  primary_color: "#000000",
+  primary_color: "#921267",
+  secondary_color: "#01869E",
   logo_url: "",
 };
 

@@ -20,6 +20,7 @@ func NewFake() *Fake {
 		cfg: SystemConfig{
 			MenderPATState:            PATStateUnconfigured,
 			BrandingPrimaryColor:      DefaultPrimaryColor,
+			BrandingSecondaryColor:    DefaultSecondaryColor,
 			BrandingProductName:       DefaultProductName,
 			PollBaseIntervalSeconds:   DefaultPollBaseIntervalSeconds,
 			DeviceSyncIntervalSeconds: DefaultDeviceSyncIntervalSeconds,

@@ -1141,8 +1141,11 @@ func TestGetSystemConfig_DefaultsAndMasking(t *testing.T) {
 	if got.Mender.WebhookConfigured {
 		t.Errorf("expected webhook_configured = false on default")
 	}
-	if got.Branding.PrimaryColor != "#000000" {
-		t.Errorf("default color = %q", got.Branding.PrimaryColor)
+	if got.Branding.PrimaryColor != "#921267" {
+		t.Errorf("default primary color = %q, want mender magenta", got.Branding.PrimaryColor)
+	}
+	if got.Branding.SecondaryColor != "#01869E" {
+		t.Errorf("default secondary color = %q, want mender teal", got.Branding.SecondaryColor)
 	}
 	if got.Branding.ProductName != "Mender Control" {
 		t.Errorf("default product = %q", got.Branding.ProductName)
@@ -1165,10 +1168,15 @@ func TestPatchSystemConfig_BrandingAndOperational(t *testing.T) {
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	color := "#1a2b3c"
+	secondary := "#74c385"
 	product := "Mendertron 9000"
 	poll := 45
 	body := dto.PatchSystemConfigRequest{
-		Branding:    &dto.PatchBranding{PrimaryColor: &color, ProductName: &product},
+		Branding: &dto.PatchBranding{
+			PrimaryColor:   &color,
+			SecondaryColor: &secondary,
+			ProductName:    &product,
+		},
 		Operational: &dto.PatchOperational{PollBaseIntervalSeconds: &poll},
 	}
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf, body))
@@ -1186,6 +1194,9 @@ func TestPatchSystemConfig_BrandingAndOperational(t *testing.T) {
 	if got.Branding.PrimaryColor != color {
 		t.Errorf("color = %q, want %q", got.Branding.PrimaryColor, color)
 	}
+	if got.Branding.SecondaryColor != secondary {
+		t.Errorf("secondary = %q, want %q", got.Branding.SecondaryColor, secondary)
+	}
 	if got.Branding.ProductName != product {
 		t.Errorf("product = %q, want %q", got.Branding.ProductName, product)
 	}
@@ -1199,6 +1210,9 @@ func TestPatchSystemConfig_BrandingAndOperational(t *testing.T) {
 	stored := sysconfigFake.Snapshot()
 	if stored.BrandingPrimaryColor != color {
 		t.Errorf("color not persisted: %q", stored.BrandingPrimaryColor)
+	}
+	if stored.BrandingSecondaryColor != secondary {
+		t.Errorf("secondary not persisted: %q", stored.BrandingSecondaryColor)
 	}
 
 	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == "system.config_change" })

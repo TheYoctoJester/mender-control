@@ -304,10 +304,10 @@ Notes:
 > slice 8 (still pointing at the listings table after the rename;
 > Postgres tracks FKs by OID so the constraint follows the rename).
 > The CREATE TABLE block below remains the slice-6 shape for
-> historical reference — see `migrations/20260501190000_deployments.up.sql`,
-> `migrations/20260501210000_catalogs.up.sql`, and
-> `migrations/20260502090000_channels_and_listings.up.sql` for the
-> authoritative current-shape DDL.
+> historical reference. Authoritative current-shape DDL lives in
+> `migrations/20260504100000_baseline.up.sql` (the squashed
+> baseline as of 2026-05-03 collapsed the per-slice migrations
+> into one file).
 
 ### 4.6 `catalog_entries` (slice-6 shape, superseded — see revisions above)
 

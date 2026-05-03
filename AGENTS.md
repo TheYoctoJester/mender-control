@@ -86,6 +86,27 @@ The full LAN run recipe (env vars, listen address, cookie-secure
 flag, etc.) lives in `docs/PROGRESS.md` §"Quick start: build and
 run on the LAN" — follow that exactly, do not reinvent.
 
+## Schema migrations
+
+`migrations/` was squashed on 2026-05-03 into a single baseline
+(`20260504100000_baseline.up.sql`). The historical per-slice
+migrations are no longer in the tree — the design notes in
+`docs/planning/06-database-schema.md` and the slice walkthroughs
+in `docs/PROGRESS.md` still describe how each table came to be,
+but the authoritative current-shape DDL is the baseline file.
+
+Operators with a DB that ran the old per-slice migrations need
+to point `schema_migrations` at the baseline before running any
+new migrations:
+
+```sql
+UPDATE schema_migrations SET version = 20260504100000, dirty = false;
+```
+
+Fresh installs just `make dev-up && make migrate-up`. New
+schema changes go in new `<timestamp>_<name>.up.sql` files
+ordered after the baseline.
+
 ## Decisions that are easy to violate by accident
 
 These come up across `docs/planning/` repeatedly and are the ones

@@ -65,6 +65,33 @@ func (f *Fake) Delete(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (f *Fake) ListDeviceTypes(_ context.Context, orgIDs []uuid.UUID) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	scope := map[uuid.UUID]struct{}{}
+	for _, oid := range orgIDs {
+		scope[oid] = struct{}{}
+	}
+	seen := map[string]struct{}{}
+	for _, d := range f.devices {
+		if d.DeviceType == "" {
+			continue
+		}
+		if len(scope) > 0 {
+			if _, ok := scope[d.OrganizationID]; !ok {
+				continue
+			}
+		}
+		seen[d.DeviceType] = struct{}{}
+	}
+	out := make([]string, 0, len(seen))
+	for t := range seen {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // ListMine mirrors the Postgres ListMyDevices query: union of the
 // user's owned devices and unassigned devices in their member
 // orgs. Filter status/device_type/search apply on top.

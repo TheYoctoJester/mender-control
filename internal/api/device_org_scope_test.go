@@ -69,6 +69,55 @@ func TestListDevices_OrgAdminScopedToOwnOrgs(t *testing.T) {
 	}
 }
 
+func TestListDeviceTypes_OrgScopedAndDistinct(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
+
+	acme, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, acme.ID, organization.RoleAdmin)
+
+	// Acme has rpi4 and nuc; Other has the leaked-device-type. Bob
+	// must only see rpi4 + nuc (deduped, sorted).
+	seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4")
+	seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4") // dupe device_type
+	seedDeviceInOrg(t, srv, acme.ID, "nuc")
+	seedDeviceInOrg(t, srv, other.ID, "leaked-device-type")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/devices/device-types", sess, csrf, nil))
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var got dto.ListDeviceTypesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := []string{"nuc", "raspberrypi4"}
+	if len(got.Items) != len(want) || got.Items[0] != want[0] || got.Items[1] != want[1] {
+		t.Errorf("expected %v, got %v", want, got.Items)
+	}
+}
+
+func TestListDeviceTypes_RegularUserForbidden(t *testing.T) {
+	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, "alice@example.com", "pw-pwwwwwwww")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodGet, httpSrv.URL+"/api/v1/devices/device-types", sess, csrf, nil))
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
 func TestListDevices_RegularUserForbidden(t *testing.T) {
 	httpSrv, repo, _, _, _, _, _ := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)

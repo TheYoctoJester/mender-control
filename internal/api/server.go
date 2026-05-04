@@ -207,6 +207,10 @@ func (s *Server) Routes() http.Handler {
 		// → unscoped; org admin → scoped to their orgs; regular
 		// user → 403) and applies the org filter to the list.
 		g.Get("/api/v1/devices", s.handleListDevices)
+		// /devices/device-types must come before /devices/{id} so
+		// chi doesn't bind id="device-types" — chi matches in
+		// declaration order on the same prefix.
+		g.Get("/api/v1/devices/device-types", s.handleListDeviceTypes)
 		g.Get("/api/v1/devices/{id}", s.handleGetDevice)
 		g.Get("/api/v1/devices/{id}/deployments", s.handleListDeviceDeployments)
 		g.Patch("/api/v1/devices/{id}/organization", s.handleMoveDeviceToOrganization)

@@ -23,6 +23,12 @@ type Repository interface {
 	ListMine(ctx context.Context, userID uuid.UUID, memberOrgIDs []uuid.UUID, filter ListFilter) (pagination.Page[Device], error)
 	Upsert(ctx context.Context, d Device) error
 	Delete(ctx context.Context, id uuid.UUID) error
+	// ListDeviceTypes returns the distinct, sorted device_type
+	// strings observed on cached devices, optionally scoped to the
+	// given organizations. Empty / null types are filtered out.
+	// Powers the listing-create UI's "device types in your fleet"
+	// suggestion chips.
+	ListDeviceTypes(ctx context.Context, orgIDs []uuid.UUID) ([]string, error)
 }
 
 // ListFilter is the query shape for the admin and end-user device lists.

@@ -29,6 +29,55 @@ func mustDevice(t *testing.T, name, deviceType string, status device.Status, whe
 	}
 }
 
+func TestDeviceRepository_ListDeviceTypes(t *testing.T) {
+	pool := startContainer(t)
+	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {
+		t.Fatalf("truncate: %v", err)
+	}
+	repo := NewDeviceRepository(pool)
+	now := time.Now()
+
+	// Seed three devices in the Default Org with two distinct
+	// device types (one duplicated). One device with empty
+	// device_type is ignored. All land in the Default Org by
+	// default; the org-scoping branch is exercised by the unit
+	// test in internal/api.
+	for _, d := range []device.Device{
+		mustDevice(t, "a", "raspberrypi4", device.StatusAccepted, now),
+		mustDevice(t, "b", "raspberrypi4", device.StatusAccepted, now),
+		mustDevice(t, "c", "nuc", device.StatusAccepted, now),
+	} {
+		if err := repo.Upsert(t.Context(), d); err != nil {
+			t.Fatalf("upsert: %v", err)
+		}
+	}
+	// Empty device_type — must be filtered out.
+	empty := mustDevice(t, "d", "", device.StatusAccepted, now)
+	if err := repo.Upsert(t.Context(), empty); err != nil {
+		t.Fatalf("upsert empty: %v", err)
+	}
+
+	// nil scope means platform-admin (no filter).
+	got, err := repo.ListDeviceTypes(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("ListDeviceTypes: %v", err)
+	}
+	want := []string{"nuc", "raspberrypi4"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("expected %v, got %v", want, got)
+	}
+
+	// A scope with only an unrelated org id returns nothing.
+	other := uuid.New()
+	got2, err := repo.ListDeviceTypes(t.Context(), []uuid.UUID{other})
+	if err != nil {
+		t.Fatalf("ListDeviceTypes scoped: %v", err)
+	}
+	if len(got2) != 0 {
+		t.Errorf("expected empty, got %v", got2)
+	}
+}
+
 func TestDeviceRepository_UpsertAndGet(t *testing.T) {
 	pool := startContainer(t)
 	if _, err := pool.Exec(t.Context(), `TRUNCATE devices CASCADE`); err != nil {

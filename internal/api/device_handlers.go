@@ -121,6 +121,41 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// GET /api/v1/devices/device-types (platform_admin OR any org admin)
+//
+// Returns the distinct device_type strings observed on cached
+// devices, scoped the same way GET /api/v1/devices is: platform
+// admin sees the whole fleet, org admin sees only their orgs'
+// devices, regular user 403s. Powers the listing-create UI's
+// suggestion chips so admins don't have to retype Mender device
+// strings from memory.
+func (s *Server) handleListDeviceTypes(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	scope, err := s.resolveOrgScope(r.Context(), actor)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if scope.Forbidden {
+		s.write403(w, r)
+		return
+	}
+	var orgIDs []uuid.UUID
+	if !scope.PlatformAdmin {
+		orgIDs = scope.OrganizationIDs
+	}
+	types, err := s.devices.ListDeviceTypes(r.Context(), orgIDs)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.ListDeviceTypesResponse{Items: types})
+}
+
 // GET /api/v1/devices/{id}/deployments (platform_admin OR org admin of the device's org)
 //
 // Admin variant of /me/devices/{id}/deployments — same handler

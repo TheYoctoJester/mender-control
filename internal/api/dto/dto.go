@@ -365,6 +365,15 @@ type ListDevicesResponse struct {
 	Total      *int         `json:"total"`
 }
 
+// ListDeviceTypesResponse is GET /api/v1/devices/device-types —
+// distinct device_type strings observed on cached devices,
+// org-scoped like ListDevicesResponse. Used by the SPA's
+// listing-create dialog to surface in-fleet device types as
+// click-to-add chips.
+type ListDeviceTypesResponse struct {
+	Items []string `json:"items"`
+}
+
 type MoveDeviceRequest struct {
 	OrganizationID uuid.UUID `json:"organization_id" validate:"required"`
 }

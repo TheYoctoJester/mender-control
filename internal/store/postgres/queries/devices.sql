@@ -70,6 +70,22 @@ WHERE
 ORDER BY d.created_at DESC, d.id DESC
 LIMIT sqlc.arg(page_size)::INTEGER;
 
+-- name: ListDeviceTypes :many
+-- Distinct, sorted device_type strings observed on cached devices,
+-- optionally scoped to a set of organizations (the slice-11 org-
+-- admin scope). Empty / null device_types are filtered out — the
+-- consumer is the listing-create UI's suggestion picker, where
+-- those rows would just clutter the chip strip.
+SELECT DISTINCT d.device_type
+FROM devices AS d
+WHERE d.device_type IS NOT NULL
+  AND d.device_type <> ''
+  AND (
+      sqlc.narg(organization_ids)::UUID[] IS NULL
+      OR d.organization_id = ANY(sqlc.narg(organization_ids)::UUID[])
+  )
+ORDER BY d.device_type ASC;
+
 -- name: ListMyDevices :many
 -- The /me/devices feed for any authenticated user. Visibility is
 -- the OR of two predicates: devices the user actively owns, AND

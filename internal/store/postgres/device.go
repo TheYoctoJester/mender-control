@@ -92,6 +92,23 @@ func (r *DeviceRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return r.q().DeleteDevice(ctx, id)
 }
 
+func (r *DeviceRepository) ListDeviceTypes(ctx context.Context, orgIDs []uuid.UUID) ([]string, error) {
+	// sqlc generates a `[]uuid.UUID` argument; the SQL treats null
+	// as "no scope". Pass nil to leave the predicate open.
+	var arg []uuid.UUID
+	if len(orgIDs) > 0 {
+		arg = orgIDs
+	}
+	rows, err := r.q().ListDeviceTypes(ctx, arg)
+	if err != nil {
+		return nil, fmt.Errorf("list device types: %w", err)
+	}
+	if rows == nil {
+		return []string{}, nil
+	}
+	return rows, nil
+}
+
 func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (pagination.Page[device.Device], error) {
 	pr := filter.PageRequest.Normalized()
 

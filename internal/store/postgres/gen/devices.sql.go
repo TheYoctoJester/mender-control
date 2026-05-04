@@ -66,6 +66,43 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (GetDeviceRow, er
 	return i, err
 }
 
+const listDeviceTypes = `-- name: ListDeviceTypes :many
+SELECT DISTINCT d.device_type
+FROM devices AS d
+WHERE d.device_type IS NOT NULL
+  AND d.device_type <> ''
+  AND (
+      $1::UUID[] IS NULL
+      OR d.organization_id = ANY($1::UUID[])
+  )
+ORDER BY d.device_type ASC
+`
+
+// Distinct, sorted device_type strings observed on cached devices,
+// optionally scoped to a set of organizations (the slice-11 org-
+// admin scope). Empty / null device_types are filtered out — the
+// consumer is the listing-create UI's suggestion picker, where
+// those rows would just clutter the chip strip.
+func (q *Queries) ListDeviceTypes(ctx context.Context, organizationIds []uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listDeviceTypes, organizationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var device_type string
+		if err := rows.Scan(&device_type); err != nil {
+			return nil, err
+		}
+		items = append(items, device_type)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDevices = `-- name: ListDevices :many
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,

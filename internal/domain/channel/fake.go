@@ -25,16 +25,44 @@ type Fake struct {
 	channels        map[uuid.UUID]Channel
 	channelListings []ChannelListing
 	subscribers     []Subscription
+	orgSubs         []OrgSubscription
 	users           map[uuid.UUID]Subscriber
+	orgs            map[uuid.UUID]OrgSubscriber
+	memberOrgs      func(ctx context.Context, userID uuid.UUID) []uuid.UUID
 	owned           func(ctx context.Context, ownerID uuid.UUID) []string
 }
 
 func NewFake() *Fake {
 	return &Fake{
-		listings: map[uuid.UUID]Listing{},
-		channels: map[uuid.UUID]Channel{},
-		users:    map[uuid.UUID]Subscriber{},
-		owned:    func(_ context.Context, _ uuid.UUID) []string { return nil },
+		listings:   map[uuid.UUID]Listing{},
+		channels:   map[uuid.UUID]Channel{},
+		users:      map[uuid.UUID]Subscriber{},
+		orgs:       map[uuid.UUID]OrgSubscriber{},
+		owned:      func(_ context.Context, _ uuid.UUID) []string { return nil },
+		memberOrgs: func(_ context.Context, _ uuid.UUID) []uuid.UUID { return nil },
+	}
+}
+
+// SetMemberOrgsLookup wires the org-membership lookup for the
+// end-user visibility predicate. Tests exercising org-subscribed
+// channels register one; otherwise visibility falls through the
+// direct-user path alone.
+func (f *Fake) SetMemberOrgsLookup(fn func(ctx context.Context, userID uuid.UUID) []uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memberOrgs = fn
+}
+
+// SetOrgDirectory mirrors SetUserDirectory but for organizations:
+// production joins the organizations table to surface name +
+// description on the channel-detail "Organizations" section, the
+// fake asks the test for the mapping.
+func (f *Fake) SetOrgDirectory(orgs []OrgSubscriber) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.orgs = map[uuid.UUID]OrgSubscriber{}
+	for _, o := range orgs {
+		f.orgs[o.OrganizationID] = o
 	}
 }
 
@@ -145,27 +173,22 @@ func (f *Fake) ListListings(_ context.Context, filter ListingListFilter) (pagina
 func (f *Fake) ListListingsForEndUser(ctx context.Context, ownerID uuid.UUID, filter ListingListFilter) (pagination.Page[Listing], error) {
 	f.mu.Lock()
 	owned := f.owned
+	memberOrgs := f.memberOrgs
 	f.mu.Unlock()
 	types := map[string]struct{}{}
 	for _, t := range owned(ctx, ownerID) {
 		types[t] = struct{}{}
+	}
+	memberSet := map[uuid.UUID]struct{}{}
+	for _, oid := range memberOrgs(ctx, ownerID) {
+		memberSet[oid] = struct{}{}
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	pr := filter.PageRequest.Normalized()
 
-	visibleChannels := map[uuid.UUID]struct{}{}
-	for _, s := range f.subscribers {
-		if s.UserID != ownerID {
-			continue
-		}
-		c, ok := f.channels[s.ChannelID]
-		if !ok || !c.Visible {
-			continue
-		}
-		visibleChannels[c.ID] = struct{}{}
-	}
+	visibleChannels := f.visibleChannelsForUserLocked(ownerID, memberSet)
 	reachable := map[uuid.UUID]struct{}{}
 	for _, m := range f.channelListings {
 		if _, ok := visibleChannels[m.ChannelID]; ok {
@@ -190,18 +213,18 @@ func (f *Fake) ListListingsForEndUser(ctx context.Context, ownerID uuid.UUID, fi
 	return paginate(out, pr.PageSize), nil
 }
 
-func (f *Fake) IsListingVisibleToUser(_ context.Context, listingID, userID uuid.UUID) (bool, error) {
+func (f *Fake) IsListingVisibleToUser(ctx context.Context, listingID, userID uuid.UUID) (bool, error) {
+	f.mu.Lock()
+	memberOrgs := f.memberOrgs
+	f.mu.Unlock()
+	memberSet := map[uuid.UUID]struct{}{}
+	for _, oid := range memberOrgs(ctx, userID) {
+		memberSet[oid] = struct{}{}
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	subscribed := map[uuid.UUID]struct{}{}
-	for _, s := range f.subscribers {
-		if s.UserID == userID {
-			c, ok := f.channels[s.ChannelID]
-			if ok && c.Visible {
-				subscribed[c.ID] = struct{}{}
-			}
-		}
-	}
+	subscribed := f.visibleChannelsForUserLocked(userID, memberSet)
 	for _, m := range f.channelListings {
 		if m.ListingID != listingID {
 			continue
@@ -211,6 +234,30 @@ func (f *Fake) IsListingVisibleToUser(_ context.Context, listingID, userID uuid.
 		}
 	}
 	return false, nil
+}
+
+// visibleChannelsForUserLocked computes the set of visible
+// channel IDs the user can see — direct subscriptions UNION
+// org-subscription via membership. Caller holds f.mu.
+func (f *Fake) visibleChannelsForUserLocked(userID uuid.UUID, memberOrgs map[uuid.UUID]struct{}) map[uuid.UUID]struct{} {
+	out := map[uuid.UUID]struct{}{}
+	for _, s := range f.subscribers {
+		if s.UserID != userID {
+			continue
+		}
+		if c, ok := f.channels[s.ChannelID]; ok && c.Visible {
+			out[c.ID] = struct{}{}
+		}
+	}
+	for _, os := range f.orgSubs {
+		if _, ok := memberOrgs[os.OrganizationID]; !ok {
+			continue
+		}
+		if c, ok := f.channels[os.ChannelID]; ok && c.Visible {
+			out[c.ID] = struct{}{}
+		}
+	}
+	return out
 }
 
 // --- Channels ---------------------------------------------------------------
@@ -407,6 +454,63 @@ func (f *Fake) RemoveSubscriber(_ context.Context, channelID, userID uuid.UUID) 
 	return nil
 }
 
+func (f *Fake) AddOrgSubscriber(_ context.Context, channelID, orgID uuid.UUID, subscribedBy *uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.channels[channelID]; !ok {
+		return ErrNotFound
+	}
+	for _, s := range f.orgSubs {
+		if s.ChannelID == channelID && s.OrganizationID == orgID {
+			return nil // idempotent, mirrors Postgres ON CONFLICT
+		}
+	}
+	f.orgSubs = append(f.orgSubs, OrgSubscription{
+		ChannelID:      channelID,
+		OrganizationID: orgID,
+		SubscribedAt:   time.Now().UTC(),
+		SubscribedBy:   subscribedBy,
+	})
+	return nil
+}
+
+func (f *Fake) RemoveOrgSubscriber(_ context.Context, channelID, orgID uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	before := len(f.orgSubs)
+	out := f.orgSubs[:0]
+	for _, s := range f.orgSubs {
+		if s.ChannelID == channelID && s.OrganizationID == orgID {
+			continue
+		}
+		out = append(out, s)
+	}
+	f.orgSubs = out
+	if len(f.orgSubs) == before {
+		return ErrOrgNotSubscribed
+	}
+	return nil
+}
+
+func (f *Fake) ListOrgSubscribers(_ context.Context, channelID uuid.UUID) ([]OrgSubscriber, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]OrgSubscriber, 0)
+	for _, s := range f.orgSubs {
+		if s.ChannelID != channelID {
+			continue
+		}
+		o, ok := f.orgs[s.OrganizationID]
+		if !ok {
+			o = OrgSubscriber{OrganizationID: s.OrganizationID}
+		}
+		o.SubscribedAt = s.SubscribedAt
+		out = append(out, o)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 func (f *Fake) ListSubscribers(_ context.Context, channelID uuid.UUID) ([]Subscriber, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -442,19 +546,23 @@ func (f *Fake) ListChannelsForUser(_ context.Context, userID uuid.UUID) ([]Chann
 	return out, nil
 }
 
-func (f *Fake) ListChannelsForEndUser(_ context.Context, userID uuid.UUID) ([]Channel, error) {
+func (f *Fake) ListChannelsForEndUser(ctx context.Context, userID uuid.UUID) ([]Channel, error) {
+	f.mu.Lock()
+	memberOrgs := f.memberOrgs
+	f.mu.Unlock()
+	memberSet := map[uuid.UUID]struct{}{}
+	for _, oid := range memberOrgs(ctx, userID) {
+		memberSet[oid] = struct{}{}
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]Channel, 0)
-	for _, s := range f.subscribers {
-		if s.UserID != userID {
-			continue
+	visible := f.visibleChannelsForUserLocked(userID, memberSet)
+	out := make([]Channel, 0, len(visible))
+	for id := range visible {
+		if c, ok := f.channels[id]; ok {
+			out = append(out, c)
 		}
-		c, ok := f.channels[s.ChannelID]
-		if !ok || !c.Visible {
-			continue
-		}
-		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name != out[j].Name {

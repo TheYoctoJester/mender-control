@@ -55,9 +55,10 @@ LIMIT sqlc.arg(page_size)::INTEGER;
 
 -- name: ListEndUserListings :many
 -- End-user feed. A listing is visible to a user iff it's attached
--- to at least one channel they're subscribed to AND that channel is
--- visible AND the listing's device_types overlap one of the user's
--- actively-owned device types.
+-- to at least one visible channel the user can see (directly
+-- subscribed OR a member of an org-subscribed org) AND the
+-- listing's device_types overlap one of the user's actively-owned
+-- device types.
 WITH owned_device_types AS (
     SELECT array_agg(DISTINCT d.device_type)::TEXT[] AS types
     FROM ownerships o
@@ -70,11 +71,24 @@ WITH owned_device_types AS (
 SELECT DISTINCT l.id, l.name, l.mender_release_name, l.description,
        l.changelog, l.device_types, l.created_at, l.updated_at
 FROM listings AS l
-JOIN channel_listings cl    ON cl.listing_id = l.id
-JOIN channels c             ON c.id = cl.channel_id
-JOIN channel_subscribers cs ON cs.channel_id = c.id
+JOIN channel_listings cl ON cl.listing_id = l.id
+JOIN channels c          ON c.id = cl.channel_id
 WHERE c.visible = TRUE
-  AND cs.user_id = sqlc.arg(owner_id)::UUID
+  AND (
+      EXISTS (
+          SELECT 1 FROM channel_subscribers cs
+          WHERE cs.channel_id = c.id
+            AND cs.user_id = sqlc.arg(owner_id)::UUID
+      )
+      OR EXISTS (
+          SELECT 1
+          FROM channel_org_subscribers cos
+          JOIN organization_members om
+              ON om.organization_id = cos.organization_id
+          WHERE cos.channel_id = c.id
+            AND om.user_id = sqlc.arg(owner_id)::UUID
+      )
+  )
   AND (SELECT types FROM owned_device_types) IS NOT NULL
   AND l.device_types ?| (SELECT types FROM owned_device_types)
   AND (
@@ -87,15 +101,28 @@ LIMIT sqlc.arg(page_size)::INTEGER;
 -- name: IsListingVisibleToUser :one
 -- Used by the deployment Create handler to scope end-user
 -- deployments: returns TRUE iff the listing is reachable through
--- any channel the user is subscribed to and that channel is
--- visible. Device-type overlap is enforced separately on the
--- target device list.
+-- any visible channel the user can see (directly subscribed OR a
+-- member of an org-subscribed org). Device-type overlap is
+-- enforced separately on the target device list.
 SELECT EXISTS (
     SELECT 1
     FROM channel_listings cl
-    JOIN channels c             ON c.id = cl.channel_id
-    JOIN channel_subscribers cs ON cs.channel_id = c.id
+    JOIN channels c ON c.id = cl.channel_id
     WHERE cl.listing_id = sqlc.arg(listing_id)::UUID
-      AND cs.user_id = sqlc.arg(user_id)::UUID
       AND c.visible = TRUE
+      AND (
+          EXISTS (
+              SELECT 1 FROM channel_subscribers cs
+              WHERE cs.channel_id = c.id
+                AND cs.user_id = sqlc.arg(user_id)::UUID
+          )
+          OR EXISTS (
+              SELECT 1
+              FROM channel_org_subscribers cos
+              JOIN organization_members om
+                  ON om.organization_id = cos.organization_id
+              WHERE cos.channel_id = c.id
+                AND om.user_id = sqlc.arg(user_id)::UUID
+          )
+      )
 ) AS visible;

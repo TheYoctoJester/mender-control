@@ -12,6 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addChannelOrgSubscriber = `-- name: AddChannelOrgSubscriber :exec
+INSERT INTO channel_org_subscribers (channel_id, organization_id, subscribed_by)
+VALUES ($1, $2, $3)
+ON CONFLICT (channel_id, organization_id) DO NOTHING
+`
+
+type AddChannelOrgSubscriberParams struct {
+	ChannelID      uuid.UUID
+	OrganizationID uuid.UUID
+	SubscribedBy   *uuid.UUID
+}
+
+func (q *Queries) AddChannelOrgSubscriber(ctx context.Context, arg AddChannelOrgSubscriberParams) error {
+	_, err := q.db.Exec(ctx, addChannelOrgSubscriber, arg.ChannelID, arg.OrganizationID, arg.SubscribedBy)
+	return err
+}
+
 const addChannelSubscriber = `-- name: AddChannelSubscriber :exec
 INSERT INTO channel_subscribers (channel_id, user_id, subscribed_by)
 VALUES ($1, $2, $3)
@@ -165,6 +182,48 @@ func (q *Queries) ListChannelListings(ctx context.Context, channelID uuid.UUID) 
 			&i.UpdatedAt,
 			&i.AddedAt,
 			&i.AddedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChannelOrgSubscribers = `-- name: ListChannelOrgSubscribers :many
+SELECT o.id, o.name, o.description, cos.subscribed_at
+FROM channel_org_subscribers cos
+JOIN organizations o ON o.id = cos.organization_id
+WHERE cos.channel_id = $1
+ORDER BY o.name ASC, o.id ASC
+`
+
+type ListChannelOrgSubscribersRow struct {
+	ID           uuid.UUID
+	Name         string
+	Description  string
+	SubscribedAt pgtype.Timestamptz
+}
+
+// Channel-detail "Organizations" section. Joins organizations
+// so the SPA gets the name + description without a second call.
+func (q *Queries) ListChannelOrgSubscribers(ctx context.Context, channelID uuid.UUID) ([]ListChannelOrgSubscribersRow, error) {
+	rows, err := q.db.Query(ctx, listChannelOrgSubscribers, channelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChannelOrgSubscribersRow{}
+	for rows.Next() {
+		var i ListChannelOrgSubscribersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.SubscribedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -392,19 +451,29 @@ func (q *Queries) ListEndUserChannelListings(ctx context.Context, arg ListEndUse
 }
 
 const listEndUserChannels = `-- name: ListEndUserChannels :many
-SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
-FROM channel_subscribers cs
-JOIN channels c ON c.id = cs.channel_id
-WHERE cs.user_id = $1
-  AND c.visible = TRUE
+SELECT DISTINCT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+FROM channels c
+WHERE c.visible = TRUE
+  AND (
+      EXISTS (
+          SELECT 1 FROM channel_subscribers cs
+          WHERE cs.channel_id = c.id AND cs.user_id = $1
+      )
+      OR EXISTS (
+          SELECT 1
+          FROM channel_org_subscribers cos
+          JOIN organization_members om
+              ON om.organization_id = cos.organization_id
+          WHERE cos.channel_id = c.id AND om.user_id = $1
+      )
+  )
 ORDER BY c.name ASC, c.id ASC
 `
 
-// End-user feed: the visible channels a user is subscribed to.
-// Mirrors ListListingsForEndUser's "visible AND subscribed"
-// predicate but at the channel level. Used by GET /me/channels
-// to surface the channel metaphor to end users (slice-8.1
-// grumpy-review finding #7).
+// End-user feed: the visible channels a user can see. The
+// predicate UNIONs direct user subscriptions with indirect org
+// subscriptions (every member of an org-subscribed channel sees
+// it). DISTINCT folds the case where both gates apply.
 func (q *Queries) ListEndUserChannels(ctx context.Context, userID uuid.UUID) ([]Channel, error) {
 	rows, err := q.db.Query(ctx, listEndUserChannels, userID)
 	if err != nil {
@@ -430,6 +499,24 @@ func (q *Queries) ListEndUserChannels(ctx context.Context, userID uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const removeChannelOrgSubscriber = `-- name: RemoveChannelOrgSubscriber :execrows
+DELETE FROM channel_org_subscribers
+WHERE channel_id = $1 AND organization_id = $2
+`
+
+type RemoveChannelOrgSubscriberParams struct {
+	ChannelID      uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+func (q *Queries) RemoveChannelOrgSubscriber(ctx context.Context, arg RemoveChannelOrgSubscriberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeChannelOrgSubscriber, arg.ChannelID, arg.OrganizationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const removeChannelSubscriber = `-- name: RemoveChannelSubscriber :execrows

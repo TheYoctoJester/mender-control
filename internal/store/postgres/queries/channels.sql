@@ -78,16 +78,26 @@ WHERE cs.user_id = $1
 ORDER BY c.name ASC, c.id ASC;
 
 -- name: ListEndUserChannels :many
--- End-user feed: the visible channels a user is subscribed to.
--- Mirrors ListListingsForEndUser's "visible AND subscribed"
--- predicate but at the channel level. Used by GET /me/channels
--- to surface the channel metaphor to end users (slice-8.1
--- grumpy-review finding #7).
-SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
-FROM channel_subscribers cs
-JOIN channels c ON c.id = cs.channel_id
-WHERE cs.user_id = $1
-  AND c.visible = TRUE
+-- End-user feed: the visible channels a user can see. The
+-- predicate UNIONs direct user subscriptions with indirect org
+-- subscriptions (every member of an org-subscribed channel sees
+-- it). DISTINCT folds the case where both gates apply.
+SELECT DISTINCT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+FROM channels c
+WHERE c.visible = TRUE
+  AND (
+      EXISTS (
+          SELECT 1 FROM channel_subscribers cs
+          WHERE cs.channel_id = c.id AND cs.user_id = $1
+      )
+      OR EXISTS (
+          SELECT 1
+          FROM channel_org_subscribers cos
+          JOIN organization_members om
+              ON om.organization_id = cos.organization_id
+          WHERE cos.channel_id = c.id AND om.user_id = $1
+      )
+  )
 ORDER BY c.name ASC, c.id ASC;
 
 -- name: ListEndUserChannelListings :many
@@ -113,3 +123,21 @@ WHERE cl.channel_id = sqlc.arg(channel_id)::UUID
   AND (SELECT types FROM owned_device_types) IS NOT NULL
   AND l.device_types ?| (SELECT types FROM owned_device_types)
 ORDER BY l.created_at DESC, l.id DESC;
+
+-- name: AddChannelOrgSubscriber :exec
+INSERT INTO channel_org_subscribers (channel_id, organization_id, subscribed_by)
+VALUES ($1, $2, $3)
+ON CONFLICT (channel_id, organization_id) DO NOTHING;
+
+-- name: RemoveChannelOrgSubscriber :execrows
+DELETE FROM channel_org_subscribers
+WHERE channel_id = $1 AND organization_id = $2;
+
+-- name: ListChannelOrgSubscribers :many
+-- Channel-detail "Organizations" section. Joins organizations
+-- so the SPA gets the name + description without a second call.
+SELECT o.id, o.name, o.description, cos.subscribed_at
+FROM channel_org_subscribers cos
+JOIN organizations o ON o.id = cos.organization_id
+WHERE cos.channel_id = $1
+ORDER BY o.name ASC, o.id ASC;

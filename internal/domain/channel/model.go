@@ -69,6 +69,16 @@ type Subscription struct {
 	SubscribedBy *uuid.UUID
 }
 
+// OrgSubscription joins a Channel to an Organization. Every member
+// of the org gets visibility on the channel, in addition to any
+// direct user subscriptions. End-user predicates UNION the two.
+type OrgSubscription struct {
+	ChannelID      uuid.UUID
+	OrganizationID uuid.UUID
+	SubscribedAt   time.Time
+	SubscribedBy   *uuid.UUID
+}
+
 const (
 	MaxNameLength            = 256
 	MaxReleaseNameLength     = 256
@@ -82,6 +92,7 @@ var (
 	ErrNotFound      = errors.New("channel/listing not found")
 	ErrAlreadyExists = errors.New("channel/listing already exists with that key")
 	ErrInUse         = errors.New("channel has dependents and cannot be deleted")
-	ErrNotSubscribed = errors.New("user is not a subscriber to this channel")
-	ErrNotAttached   = errors.New("listing is not attached to this channel")
+	ErrNotSubscribed    = errors.New("user is not a subscriber to this channel")
+	ErrNotAttached      = errors.New("listing is not attached to this channel")
+	ErrOrgNotSubscribed = errors.New("organization is not a subscriber to this channel")
 )

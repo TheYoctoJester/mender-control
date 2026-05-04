@@ -81,6 +81,15 @@ type Repository interface {
 	// subscription separately (typically via ListChannelsForEndUser
 	// in the same request).
 	ListChannelListingsForEndUser(ctx context.Context, userID, channelID uuid.UUID) ([]Listing, error)
+
+	// --- Organization subscriptions --------------------------------------
+	//
+	// Mirrors AddSubscriber/RemoveSubscriber/ListSubscribers but on
+	// the organization axis. End-user predicates union direct
+	// (user) and indirect (via org membership) cases.
+	AddOrgSubscriber(ctx context.Context, channelID, orgID uuid.UUID, subscribedBy *uuid.UUID) error
+	RemoveOrgSubscriber(ctx context.Context, channelID, orgID uuid.UUID) error
+	ListOrgSubscribers(ctx context.Context, channelID uuid.UUID) ([]OrgSubscriber, error)
 }
 
 // Subscriber is the lightweight user shape returned by the channel
@@ -91,4 +100,14 @@ type Subscriber struct {
 	DisplayName  string
 	Role         string
 	SubscribedAt time.Time
+}
+
+// OrgSubscriber is the lightweight org shape for the channel-
+// detail "Organizations" section. Carrying name + description
+// avoids a second round-trip from the SPA.
+type OrgSubscriber struct {
+	OrganizationID uuid.UUID
+	Name           string
+	Description    string
+	SubscribedAt   time.Time
 }

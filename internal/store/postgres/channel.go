@@ -389,6 +389,51 @@ func (r *ChannelRepository) ListChannelsForUser(ctx context.Context, userID uuid
 	return out, nil
 }
 
+// --- Organization subscriptions --------------------------------------------
+
+func (r *ChannelRepository) AddOrgSubscriber(ctx context.Context, channelID, orgID uuid.UUID, subscribedBy *uuid.UUID) error {
+	err := r.q().AddChannelOrgSubscriber(ctx, gen.AddChannelOrgSubscriberParams{
+		ChannelID:      channelID,
+		OrganizationID: orgID,
+		SubscribedBy:   subscribedBy,
+	})
+	if err != nil {
+		return fmt.Errorf("add channel org subscriber: %w", err)
+	}
+	return nil
+}
+
+func (r *ChannelRepository) RemoveOrgSubscriber(ctx context.Context, channelID, orgID uuid.UUID) error {
+	rows, err := r.q().RemoveChannelOrgSubscriber(ctx, gen.RemoveChannelOrgSubscriberParams{
+		ChannelID:      channelID,
+		OrganizationID: orgID,
+	})
+	if err != nil {
+		return fmt.Errorf("remove channel org subscriber: %w", err)
+	}
+	if rows == 0 {
+		return channel.ErrOrgNotSubscribed
+	}
+	return nil
+}
+
+func (r *ChannelRepository) ListOrgSubscribers(ctx context.Context, channelID uuid.UUID) ([]channel.OrgSubscriber, error) {
+	rows, err := r.q().ListChannelOrgSubscribers(ctx, channelID)
+	if err != nil {
+		return nil, fmt.Errorf("list channel org subscribers: %w", err)
+	}
+	out := make([]channel.OrgSubscriber, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, channel.OrgSubscriber{
+			OrganizationID: row.ID,
+			Name:           row.Name,
+			Description:    row.Description,
+			SubscribedAt:   row.SubscribedAt.Time,
+		})
+	}
+	return out, nil
+}
+
 func (r *ChannelRepository) ListChannelsForEndUser(ctx context.Context, userID uuid.UUID) ([]channel.Channel, error) {
 	rows, err := r.q().ListEndUserChannels(ctx, userID)
 	if err != nil {

@@ -5,6 +5,7 @@ import type {
   DeviceDetailResponse,
   DeviceListItem,
   ListDevicesParams,
+  ListDeviceTypesResponse,
   Page,
 } from "../api/types";
 
@@ -13,7 +14,19 @@ export const deviceKeys = {
   list: (params: ListDevicesParams) => ["devices", "list", params] as const,
   byId: (id: string) => ["devices", "byId", id] as const,
   deployments: (id: string) => ["devices", id, "deployments"] as const,
+  types: () => ["devices", "device-types"] as const,
 };
+
+// Suggestion chips for the listing-create dialog. Org-scoped on
+// the server (platform admin → fleet-wide; org admin → their orgs)
+// so the SPA doesn't need to repeat the scope decision.
+export function useListDeviceTypes() {
+  return useQuery({
+    queryKey: deviceKeys.types(),
+    queryFn: ({ signal }) =>
+      apiRequest<ListDeviceTypesResponse>("/api/v1/devices/device-types", { signal }),
+  });
+}
 
 export function useListDevices(params: ListDevicesParams) {
   return useQuery({

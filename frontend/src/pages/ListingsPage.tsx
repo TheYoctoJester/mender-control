@@ -9,6 +9,7 @@ import {
   useUpdateListing,
 } from "../lib/queries/channels";
 import { useListMenderReleases } from "../lib/queries/menderReleases";
+import { useListDeviceTypes } from "../lib/queries/devices";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
@@ -44,6 +45,73 @@ function csvToArray(csv: string): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+// DeviceTypeChips renders a click-to-add suggestion strip below
+// the comma-separated device_types input. The user's existing
+// CSV is parsed; chips already in it are dimmed and disabled to
+// keep idempotency obvious. Sources merge in priority order:
+// Mender release's device_types (when one is picked) first, then
+// in-fleet device_types from /api/v1/devices/device-types. Free-
+// text in the input remains the canonical interface.
+function DeviceTypeChips({
+  csv,
+  onAppend,
+  fromRelease,
+}: {
+  csv: string;
+  onAppend: (next: string) => void;
+  fromRelease?: string[];
+}) {
+  const types = useListDeviceTypes();
+  const inCSV = new Set(csvToArray(csv));
+  const merged = new Set<string>();
+  for (const t of fromRelease ?? []) merged.add(t);
+  for (const t of types.data?.items ?? []) merged.add(t);
+  const all = [...merged];
+  if (all.length === 0) {
+    if (types.isLoading) {
+      return (
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Loading device-type suggestions…
+        </p>
+      );
+    }
+    return (
+      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        No device-type suggestions yet — type the Mender device string by hand.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      <span className="self-center text-xs text-slate-500 dark:text-slate-400">
+        Suggestions:
+      </span>
+      {all.map((t) => {
+        const used = inCSV.has(t);
+        return (
+          <button
+            key={t}
+            type="button"
+            disabled={used}
+            onClick={() => {
+              const next = csv.trim() === "" ? t : csv.replace(/,\s*$/, "") + ", " + t;
+              onAppend(next);
+            }}
+            className={
+              "rounded-full border px-2 py-0.5 font-mono text-[0.7rem] " +
+              (used
+                ? "border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-600"
+                : "border-slate-300 bg-white text-slate-700 hover:border-brand hover:text-brand dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200")
+            }
+          >
+            {t}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 // ListingsPage manages the per-Mender-release rows the
@@ -301,6 +369,15 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           hint="Comma-separated. Must match Mender device_type strings."
         >
           <Input id="cr-dt" {...form.register("device_types_csv")} placeholder="raspberrypi4, nuc" />
+          <DeviceTypeChips
+            csv={form.watch("device_types_csv") ?? ""}
+            onAppend={(next) => form.setValue("device_types_csv", next, { shouldDirty: true })}
+            fromRelease={
+              releases.data?.items.find(
+                (r) => r.name === form.watch("mender_release_name"),
+              )?.device_types
+            }
+          />
         </Field>
         <Field label="Description" htmlFor="cr-desc">
           <Textarea id="cr-desc" rows={3} {...form.register("description")} />
@@ -388,6 +465,11 @@ function EditDialog({ release, onClose }: { release: Listing | null; onClose: ()
         </Field>
         <Field label="Device types" htmlFor="er-dt" hint="Comma-separated.">
           <Input id="er-dt" {...form.register("device_types_csv")} />
+          <DeviceTypeChips
+            csv={form.watch("device_types_csv") ?? ""}
+            onAppend={(next) => form.setValue("device_types_csv", next, { shouldDirty: true })}
+            fromRelease={release.device_types}
+          />
         </Field>
         <Field label="Description" htmlFor="er-desc">
           <Textarea id="er-desc" rows={3} {...form.register("description")} />

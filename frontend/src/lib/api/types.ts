@@ -444,6 +444,13 @@ export type ListChannelsResponse = {
   items: Channel[];
 };
 
+// Distinct device_type strings observed on cached devices
+// (org-scoped for the caller). Used by the listing-create dialog
+// to surface in-fleet types as one-click suggestion chips.
+export type ListDeviceTypesResponse = {
+  items: string[];
+};
+
 export type CreateChannelRequest = {
   name: string;
   description?: string;

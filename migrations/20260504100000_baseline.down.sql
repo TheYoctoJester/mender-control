@@ -9,6 +9,7 @@
 DROP TABLE IF EXISTS device_claims;
 DROP TABLE IF EXISTS mender_deployments;
 DROP TABLE IF EXISTS deployments;
+DROP TABLE IF EXISTS channel_org_subscribers;
 DROP TABLE IF EXISTS channel_subscribers;
 DROP TABLE IF EXISTS channel_listings;
 DROP TABLE IF EXISTS channels;

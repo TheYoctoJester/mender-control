@@ -339,6 +339,26 @@ CREATE TABLE channel_subscribers (
 
 CREATE INDEX ix_channel_subscribers_user ON channel_subscribers (user_id);
 
+-- M:N channels ↔ organizations. Every member of a subscribed
+-- org gains visibility to the channel; end-user predicates UNION
+-- this with channel_subscribers.
+CREATE TABLE channel_org_subscribers (
+    channel_id      UUID         NOT NULL,
+    organization_id UUID         NOT NULL,
+    subscribed_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    subscribed_by   UUID,
+
+    PRIMARY KEY (channel_id, organization_id),
+    CONSTRAINT fk_channel_org_subscribers_channel
+        FOREIGN KEY (channel_id)      REFERENCES channels(id)      ON DELETE CASCADE,
+    CONSTRAINT fk_channel_org_subscribers_org
+        FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CONSTRAINT fk_channel_org_subscribers_subscribed_by
+        FOREIGN KEY (subscribed_by)   REFERENCES users(id)         ON DELETE SET NULL
+);
+
+CREATE INDEX ix_channel_org_subscribers_org ON channel_org_subscribers (organization_id);
+
 -- =========================================================================
 -- 6. Deployments
 -- =========================================================================

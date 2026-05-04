@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -135,6 +136,49 @@ func TestOrganizationMember_AddRemoveRoleChange(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("remove last admin status = %d, want 422", resp.StatusCode)
+	}
+}
+
+// Adding a user that's already a member must 409 with the
+// "already a member" message — not the org-name-conflict copy
+// the handler used to surface (writeOrganizationError mapped
+// both cases through ErrAlreadyExists).
+func TestAddOrganizationMember_DuplicateGetsAlreadyMemberMessage(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	org, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), admin.ID, org.ID, organization.RoleAdmin)
+	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, org.ID, organization.RoleMember)
+
+	body, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, Role: "member"})
+	req := authedRequest(t, http.MethodPost,
+		httpSrv.URL+"/api/v1/organizations/"+org.ID.String()+"/members",
+		sess, csrf, json.RawMessage(body))
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", resp.StatusCode)
+	}
+	var got struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !strings.Contains(got.Error.Message, "already a member") {
+		t.Errorf("message = %q, want it to mention 'already a member'", got.Error.Message)
+	}
+	if strings.Contains(got.Error.Message, "name already exists") {
+		t.Errorf("message must not surface the org-name-conflict copy: %q", got.Error.Message)
 	}
 }
 

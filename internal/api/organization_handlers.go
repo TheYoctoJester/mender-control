@@ -339,6 +339,8 @@ func writeOrganizationError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "organization not found")
 	case errors.Is(err, organization.ErrAlreadyExists):
 		WriteSimpleError(w, r, http.StatusConflict, CodeConflict, "organization with that name already exists")
+	case errors.Is(err, organization.ErrAlreadyMember):
+		WriteSimpleError(w, r, http.StatusConflict, CodeConflict, "user is already a member of this organization")
 	case errors.Is(err, organization.ErrLastAdmin):
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"would leave the organization with zero admins")

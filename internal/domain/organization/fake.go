@@ -177,7 +177,7 @@ func (f *Fake) AddMember(_ context.Context, userID, orgID uuid.UUID, role Role) 
 	}
 	key := memberKey{UserID: userID, OrgID: orgID}
 	if _, exists := f.members[key]; exists {
-		return ErrAlreadyExists
+		return ErrAlreadyMember
 	}
 	f.members[key] = Member{
 		UserID:         userID,

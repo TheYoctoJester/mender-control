@@ -23,6 +23,12 @@ import (
 var (
 	ErrNotFound      = errors.New("organization: not found")
 	ErrAlreadyExists = errors.New("organization: already exists")
+	// ErrAlreadyMember is returned by AddMember when (user, org)
+	// already exists. Distinct from ErrAlreadyExists (which the
+	// org-name uniqueness path uses) so handlers can surface a
+	// truthful message — getting "organization with that name
+	// already exists" on a member-add was confusing on the SPA.
+	ErrAlreadyMember = errors.New("organization: user is already a member")
 	// ErrLastAdmin is returned by RemoveMember and
 	// UpdateMemberRole when the operation would leave an org with
 	// zero admins. The invariant is enforced at the domain layer

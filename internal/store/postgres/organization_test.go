@@ -166,8 +166,8 @@ func TestOrganizationRepository_DuplicateMember(t *testing.T) {
 	if err := repo.AddMember(t.Context(), alice.ID, org.ID, organization.RoleAdmin); err != nil {
 		t.Fatalf("first add: %v", err)
 	}
-	if err := repo.AddMember(t.Context(), alice.ID, org.ID, organization.RoleMember); !errors.Is(err, organization.ErrAlreadyExists) {
-		t.Errorf("dup add = %v, want ErrAlreadyExists", err)
+	if err := repo.AddMember(t.Context(), alice.ID, org.ID, organization.RoleMember); !errors.Is(err, organization.ErrAlreadyMember) {
+		t.Errorf("dup add = %v, want ErrAlreadyMember", err)
 	}
 }
 

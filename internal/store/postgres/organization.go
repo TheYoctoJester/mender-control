@@ -157,7 +157,7 @@ func (r *OrganizationRepository) AddMember(ctx context.Context, userID, orgID uu
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
 			if pgErr.Code == "23505" {
-				return organization.ErrAlreadyExists
+				return organization.ErrAlreadyMember
 			}
 			if pgErr.Code == "23503" {
 				return organization.ErrNotFound

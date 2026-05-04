@@ -35,8 +35,9 @@ type Repository interface {
 
 	// --- Membership -----------------------------------------------------------
 
-	// AddMember inserts (user, org, role). Returns ErrAlreadyExists
-	// if the pair already exists.
+	// AddMember inserts (user, org, role). Returns ErrAlreadyMember
+	// when the (user, org) pair is already there; ErrNotFound when
+	// either side's FK target is missing.
 	AddMember(ctx context.Context, userID, orgID uuid.UUID, role Role) error
 	// RemoveMember deletes the (user, org) row. Returns
 	// ErrLastAdmin if the user is the only admin of the org.

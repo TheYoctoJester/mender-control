@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -123,11 +124,23 @@ export function ListingsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Listing | null>(null);
   const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Deep-link from /system/mender/releases: ?create=<release_name>
+  // opens the dialog pre-filled with that Mender release. We strip
+  // the param after consuming it so a refresh doesn't re-open the
+  // dialog over an already-created listing.
+  const prefillRelease = searchParams.get("create") ?? undefined;
 
   const list = useListListings({
     q: search || undefined,
     page_size: 50,
   });
+
+  useEffect(() => {
+    if (prefillRelease) {
+      setCreateOpen(true);
+    }
+  }, [prefillRelease]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -194,7 +207,18 @@ export function ListingsPage() {
         </CardBody>
       </Card>
 
-      <CreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+      <CreateDialog
+        open={createOpen}
+        prefillRelease={prefillRelease}
+        onClose={() => {
+          setCreateOpen(false);
+          if (searchParams.has("create")) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("create");
+            setSearchParams(next, { replace: true });
+          }
+        }}
+      />
       <EditDialog release={editTarget} onClose={() => setEditTarget(null)} />
       <DeployDialog
         open={deployTarget != null}
@@ -267,7 +291,15 @@ function ReleaseRow({
   );
 }
 
-function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function CreateDialog({
+  open,
+  onClose,
+  prefillRelease,
+}: {
+  open: boolean;
+  onClose: () => void;
+  prefillRelease?: string;
+}) {
   const create = useCreateListing();
   const releases = useListMenderReleases({ page_size: 500 });
   const [serverError, setServerError] = useState<string | null>(null);
@@ -286,9 +318,21 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
     if (open) {
       form.reset();
       setServerError(null);
+      // Pre-fill mender_release_name + the matching device_types
+      // from the cached release if a deep-link asked for it. The
+      // display name defaults to the release name; the admin can
+      // edit it before submitting.
+      if (prefillRelease) {
+        form.setValue("mender_release_name", prefillRelease);
+        form.setValue("name", prefillRelease);
+        const match = releases.data?.items.find((r) => r.name === prefillRelease);
+        if (match) {
+          form.setValue("device_types_csv", match.device_types.join(", "));
+        }
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, prefillRelease, releases.data?.items]);
 
   function onReleaseChange(name: string) {
     form.setValue("mender_release_name", name);

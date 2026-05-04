@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   useListMenderReleases,
   useTriggerMenderReleaseSync,
 } from "../lib/queries/menderReleases";
+import { useListListings } from "../lib/queries/channels";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
+import { Pill } from "../lib/ui/Status";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
@@ -20,12 +23,24 @@ export function MenderReleasesPage() {
   const [search, setSearch] = useState("");
   const [polling, setPolling] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const list = useListMenderReleases({
     q: search || undefined,
     page_size: 200,
   });
   const sync = useTriggerMenderReleaseSync();
+  // Cross-reference existing listings so we can dim the row's
+  // action when a listing already wraps the release; clicking
+  // Create on a row already in the catalog would just 409.
+  const listings = useListListings({ page_size: 500 });
+  const wrapped = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of listings.data?.items ?? []) {
+      set.add(l.mender_release_name);
+    }
+    return set;
+  }, [listings.data?.items]);
 
   async function onSync() {
     setSyncError(null);
@@ -109,6 +124,7 @@ export function MenderReleasesPage() {
                     <Th>Artifacts</Th>
                     <Th>Modified</Th>
                     <Th>Last synced</Th>
+                    <Th>Listing</Th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -136,6 +152,23 @@ export function MenderReleasesPage() {
                         <span className="font-mono text-xs">
                           {formatTimestamp(r.last_synced_at)}
                         </span>
+                      </Td>
+                      <Td>
+                        {wrapped.has(r.name) ? (
+                          <Pill tone="success">in catalog</Pill>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              navigate(
+                                `/listings?create=${encodeURIComponent(r.name)}`,
+                              )
+                            }
+                          >
+                            Create listing
+                          </Button>
+                        )}
                       </Td>
                     </tr>
                   ))}

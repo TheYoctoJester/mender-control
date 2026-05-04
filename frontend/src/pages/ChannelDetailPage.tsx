@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   useAttachListing,
+  useAddChannelOrgSubscriber,
   useAddChannelSubscriber,
   useGetChannel,
   useDetachListing,
+  useRemoveChannelOrgSubscriber,
   useRemoveChannelSubscriber,
   useUpdateChannel,
 } from "../lib/queries/channels";
 import { useListListings } from "../lib/queries/channels";
+import { useListOrganizations } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -121,6 +124,10 @@ export function ChannelDetailPage() {
       <SubscribersCard
         channelID={c.id}
         subscriberIDs={detail.data.subscribers.map((s) => s.user_id)}
+      />
+      <OrgSubscribersCard
+        channelID={c.id}
+        orgIDs={detail.data.org_subscribers.map((s) => s.organization_id)}
       />
     </div>
   );
@@ -406,6 +413,134 @@ function SubscribersCard({
                   </div>
                 </div>
                 <Button size="sm" variant="ghost" onClick={() => void onRemove(s.user_id)}>
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+// OrgSubscribersCard mirrors SubscribersCard at the organization
+// axis. Adding an org here gives every member of that org
+// visibility on the channel — handy for "everyone in the Acme
+// team gets the Beta channel" without per-user clicks.
+function OrgSubscribersCard({
+  channelID,
+  orgIDs,
+}: {
+  channelID: string;
+  orgIDs: string[];
+}) {
+  const detail = useGetChannel(channelID);
+  const orgs = useListOrganizations();
+  const add = useAddChannelOrgSubscriber();
+  const remove = useRemoveChannelOrgSubscriber();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const candidates = useMemo(() => {
+    const have = new Set(orgIDs);
+    return (orgs.data?.items ?? []).filter((o) => !have.has(o.id));
+  }, [orgIDs, orgs.data?.items]);
+
+  async function onAdd() {
+    if (!selected) return;
+    setError(null);
+    try {
+      await add.mutateAsync({ channelID, orgID: selected });
+      setSelected("");
+      setPickerOpen(false);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not subscribe organization.");
+        return;
+      }
+      setError("Could not subscribe organization.");
+    }
+  }
+
+  async function onRemove(orgID: string) {
+    if (!confirm("Remove this organization's subscription?")) return;
+    setError(null);
+    try {
+      await remove.mutateAsync({ channelID, orgID });
+    } catch (err) {
+      setError((err as Error).message ?? "Could not remove.");
+    }
+  }
+
+  const subs = detail.data?.org_subscribers ?? [];
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <CardTitle>Organizations</CardTitle>
+          {!pickerOpen ? (
+            <Button size="sm" onClick={() => setPickerOpen(true)} disabled={!candidates.length}>
+              {candidates.length ? "Subscribe organization" : "All orgs subscribed"}
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Every member of a subscribed organization sees this channel.
+        </p>
+      </CardHeader>
+      <CardBody>
+        {pickerOpen ? (
+          <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800">
+            <div className="flex-1">
+              <Field label="Organization" htmlFor="cd-add-org">
+                <Select id="cd-add-org" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                  <option value="">Select an organization…</option>
+                  {candidates.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Button onClick={() => void onAdd()} disabled={!selected || add.isPending}>
+              {add.isPending ? "Subscribing…" : "Subscribe"}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setPickerOpen(false);
+                setSelected("");
+                setError(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : null}
+        {error ? (
+          <div className="mb-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            {error}
+          </div>
+        ) : null}
+        {!subs.length ? (
+          <div className="text-sm text-slate-500 dark:text-slate-400">
+            No organizations subscribed yet. Click <em>Subscribe organization</em> above to add one.
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {subs.map((s) => (
+              <li key={s.organization_id} className="flex items-center justify-between py-2">
+                <div>
+                  <div className="text-sm font-medium">{s.name}</div>
+                  {s.description ? (
+                    <div className="text-xs text-slate-500 dark:text-slate-400">{s.description}</div>
+                  ) : null}
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => void onRemove(s.organization_id)}>
                   Remove
                 </Button>
               </li>

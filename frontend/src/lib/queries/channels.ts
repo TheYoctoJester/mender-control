@@ -202,3 +202,33 @@ export function useRemoveChannelSubscriber() {
     },
   });
 }
+
+// Org-level subscriptions: every member of the org gains
+// visibility on the channel. Mirrors the user-subscriber pair.
+// Invalidations include both /me/listings and /me/channels —
+// adding an org subscription expands every member's feed.
+export function useAddChannelOrgSubscriber() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelID, orgID }: { channelID: string; orgID: string }) =>
+      apiRequest<void>(`/api/v1/channels/${channelID}/org-subscribers/${orgID}`, { method: "POST" }),
+    onSuccess: (_data, { channelID }) => {
+      void qc.invalidateQueries({ queryKey: channelKeys.byId(channelID) });
+      void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
+    },
+  });
+}
+
+export function useRemoveChannelOrgSubscriber() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelID, orgID }: { channelID: string; orgID: string }) =>
+      apiRequest<void>(`/api/v1/channels/${channelID}/org-subscribers/${orgID}`, { method: "DELETE" }),
+    onSuccess: (_data, { channelID }) => {
+      void qc.invalidateQueries({ queryKey: channelKeys.byId(channelID) });
+      void qc.invalidateQueries({ queryKey: meListingsKey });
+      void qc.invalidateQueries({ queryKey: meChannelsKey });
+    },
+  });
+}

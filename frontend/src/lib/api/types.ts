@@ -471,10 +471,21 @@ export type ChannelSubscriber = {
   subscribed_at: string;
 };
 
+// One row in ChannelDetail.org_subscribers: an org whose members
+// inherit visibility on the channel. Mirrors ChannelSubscriber
+// but at the organization axis.
+export type ChannelOrgSubscriber = {
+  organization_id: string;
+  name: string;
+  description: string;
+  subscribed_at: string;
+};
+
 export type ChannelDetail = {
   channel: Channel;
   listings: Listing[];
   subscribers: ChannelSubscriber[];
+  org_subscribers: ChannelOrgSubscriber[];
 };
 
 // MyChannelItem is GET /me/channels — the visible channels the

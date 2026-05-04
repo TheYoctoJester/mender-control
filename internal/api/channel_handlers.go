@@ -315,10 +315,25 @@ func (s *Server) handleGetChannel(w http.ResponseWriter, r *http.Request) {
 			SubscribedAt: sub.SubscribedAt,
 		})
 	}
+	orgSubs, err := s.channels.ListOrgSubscribers(r.Context(), id)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	orgItems := make([]dto.ChannelOrgSubscriberItem, 0, len(orgSubs))
+	for _, sub := range orgSubs {
+		orgItems = append(orgItems, dto.ChannelOrgSubscriberItem{
+			OrganizationID: sub.OrganizationID,
+			Name:           sub.Name,
+			Description:    sub.Description,
+			SubscribedAt:   sub.SubscribedAt,
+		})
+	}
 	writeJSON(w, http.StatusOK, dto.ChannelDetailResponse{
-		Channel:     channelResponse(c),
-		Listings:    listingResponseList(listings),
-		Subscribers: subs,
+		Channel:        channelResponse(c),
+		Listings:       listingResponseList(listings),
+		Subscribers:    subs,
+		OrgSubscribers: orgItems,
 	})
 }
 
@@ -489,6 +504,66 @@ func (s *Server) handleRemoveChannelSubscriber(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// --- Organization subscriptions ---------------------------------------------
+
+// POST /api/v1/channels/{id}/org-subscribers/{org_id} (admin)
+//
+// Subscribes the named organization to the channel: every member
+// of the org gains visibility (UNIONed with direct user
+// subscriptions). Used for "give the whole Acme team access to
+// the Beta channel" without subscribing each user individually.
+func (s *Server) handleAddChannelOrgSubscriber(w http.ResponseWriter, r *http.Request) {
+	chID, ok := parseChannelID(w, r)
+	if !ok {
+		return
+	}
+	orgID, err := uuid.Parse(chi.URLParam(r, "org_id"))
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "org_id: must be a UUID")
+		return
+	}
+	if _, err := s.channels.GetChannel(r.Context(), chID); err != nil {
+		writeChannelError(w, r, err)
+		return
+	}
+	if _, err := s.organizations.GetOrganization(r.Context(), orgID); err != nil {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "organization not found")
+		return
+	}
+	actor, _ := userFromContext(r.Context())
+	by := actor.ID
+	if err := s.channels.AddOrgSubscriber(r.Context(), chID, orgID, &by); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	s.recordChannelEvent(r, "channel.org_subscriber.add", chID, orgID.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// DELETE /api/v1/channels/{id}/org-subscribers/{org_id} (admin)
+func (s *Server) handleRemoveChannelOrgSubscriber(w http.ResponseWriter, r *http.Request) {
+	chID, ok := parseChannelID(w, r)
+	if !ok {
+		return
+	}
+	orgID, err := uuid.Parse(chi.URLParam(r, "org_id"))
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "org_id: must be a UUID")
+		return
+	}
+	if err := s.channels.RemoveOrgSubscriber(r.Context(), chID, orgID); err != nil {
+		if errors.Is(err, channel.ErrOrgNotSubscribed) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
+				"organization is not a subscriber to this channel")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	s.recordChannelEvent(r, "channel.org_subscriber.remove", chID, orgID.String())
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // --- helpers ----------------------------------------------------------------
 
 func parseChannelID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -577,9 +652,10 @@ func (s *Server) recordChannelEvent(r *http.Request, action string, subjectID uu
 	actor, _ := userFromContext(r.Context())
 	id := actor.ID
 	// Action namespace decides subject type. listing.* operates on
-	// a Listing; channel.* (including channel.listing.* and
-	// channel.subscriber.*) operates on a Channel — the related
-	// listing or user id rides in metadata.label.
+	// a Listing; channel.* (including channel.listing.*,
+	// channel.subscriber.*, and channel.org_subscriber.*) operates
+	// on a Channel — the related listing/user/org id rides in
+	// metadata.label.
 	subjectType := audit.SubjectChannel
 	if strings.HasPrefix(action, "listing.") {
 		subjectType = audit.SubjectListing

@@ -264,6 +264,8 @@ func (s *Server) Routes() http.Handler {
 			a.Delete("/api/v1/channels/{id}/listings/{listing_id}", s.handleDetachListing)
 			a.Post("/api/v1/channels/{id}/subscribers/{user_id}", s.handleAddChannelSubscriber)
 			a.Delete("/api/v1/channels/{id}/subscribers/{user_id}", s.handleRemoveChannelSubscriber)
+			a.Post("/api/v1/channels/{id}/org-subscribers/{org_id}", s.handleAddChannelOrgSubscriber)
+			a.Delete("/api/v1/channels/{id}/org-subscribers/{org_id}", s.handleRemoveChannelOrgSubscriber)
 			a.Get("/api/v1/deployments", s.handleListDeployments)
 			a.Get("/api/v1/mender-releases", s.handleListMenderReleases)
 			a.Post("/api/v1/mender-releases/sync", s.handleSyncMenderReleases)

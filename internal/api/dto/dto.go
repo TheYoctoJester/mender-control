@@ -478,9 +478,10 @@ type UpdateChannelRequest struct {
 }
 
 type ChannelDetailResponse struct {
-	Channel     ChannelResponse         `json:"channel"`
-	Listings    []ListingResponse       `json:"listings"`
-	Subscribers []ChannelSubscriberItem `json:"subscribers"`
+	Channel        ChannelResponse              `json:"channel"`
+	Listings       []ListingResponse            `json:"listings"`
+	Subscribers    []ChannelSubscriberItem      `json:"subscribers"`
+	OrgSubscribers []ChannelOrgSubscriberItem   `json:"org_subscribers"`
 }
 
 type ChannelSubscriberItem struct {
@@ -489,6 +490,17 @@ type ChannelSubscriberItem struct {
 	DisplayName  string    `json:"display_name"`
 	Role         string    `json:"role"`
 	SubscribedAt time.Time `json:"subscribed_at"`
+}
+
+// ChannelOrgSubscriberItem is one org-subscription row in the
+// channel-detail response. Mirrors ChannelSubscriberItem but for
+// organizations: every member of the org gains visibility on the
+// channel.
+type ChannelOrgSubscriberItem struct {
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	SubscribedAt   time.Time `json:"subscribed_at"`
 }
 
 // MyChannelItem is one row in GET /me/channels: a visible channel

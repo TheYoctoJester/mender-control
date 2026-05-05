@@ -72,6 +72,7 @@ func run(configFile string) error {
 	channelRepo := postgres.NewChannelRepository(pool)
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
 	releaseRepo := postgres.NewReleaseRepository(pool)
+	auditRepo := postgres.NewAuditRepository(pool)
 
 	sc, err := sysconfigRepo.Get(rootCtx)
 	if err != nil {
@@ -92,9 +93,10 @@ func run(configFile string) error {
 		SysConfig:    sysconfigRepo,
 		PATs:         patStore,
 		Devices:      deviceRepo,
-		Channels: channelRepo,
+		Channels:     channelRepo,
 		Deployments:  deploymentRepo,
 		Releases:     releaseRepo,
+		Audits:       auditRepo,
 		UserAgent:    fmt.Sprintf("mender-control/%s", version),
 		PerPage:      100,
 		SyncInterval: syncInterval,

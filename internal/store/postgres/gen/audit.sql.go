@@ -48,6 +48,24 @@ func (q *Queries) AppendAuditEvent(ctx context.Context, arg AppendAuditEventPara
 	return err
 }
 
+const deleteAuditEventsOlderThan = `-- name: DeleteAuditEventsOlderThan :execrows
+DELETE FROM audit_events
+WHERE occurred_at < $1::TIMESTAMPTZ
+`
+
+// Retention pruning. Drops every audit row whose occurred_at is
+// strictly older than the supplied cutoff. The append-only contract
+// in 02-architecture.md §8 is not violated here: this is the
+// explicit retention compaction the doc reserves for a maintenance
+// job, not a per-row UPDATE/DELETE.
+func (q *Queries) DeleteAuditEventsOlderThan(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAuditEventsOlderThan, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listAuditEvents = `-- name: ListAuditEvents :many
 SELECT id, occurred_at, actor_id, actor_email, action,
        subject_type, subject_id, severity, metadata

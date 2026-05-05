@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -192,4 +193,15 @@ func actorIDPtr(p *uuid.UUID) *uuid.UUID {
 	}
 	id := *p
 	return &id
+}
+
+// DeleteOlderThan implements the retention compaction. It is the
+// only DELETE the repository exposes; ordinary append/read paths
+// remain non-mutating in line with the append-only contract.
+func (r *AuditRepository) DeleteOlderThan(ctx context.Context, cutoff time.Time) (int64, error) {
+	n, err := r.q().DeleteAuditEventsOlderThan(ctx, toTimestamptz(cutoff.UTC()))
+	if err != nil {
+		return 0, fmt.Errorf("pruning audit events older than %s: %w", cutoff.UTC().Format(time.RFC3339), err)
+	}
+	return n, nil
 }

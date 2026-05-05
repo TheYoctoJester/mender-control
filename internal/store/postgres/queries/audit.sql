@@ -6,6 +6,15 @@ INSERT INTO audit_events (
     $1, $2, $3, $4, $5, $6, $7, $8, $9
 );
 
+-- name: DeleteAuditEventsOlderThan :execrows
+-- Retention pruning. Drops every audit row whose occurred_at is
+-- strictly older than the supplied cutoff. The append-only contract
+-- in 02-architecture.md §8 is not violated here: this is the
+-- explicit retention compaction the doc reserves for a maintenance
+-- job, not a per-row UPDATE/DELETE.
+DELETE FROM audit_events
+WHERE occurred_at < sqlc.arg(cutoff)::TIMESTAMPTZ;
+
 -- name: ListAuditEvents :many
 SELECT id, occurred_at, actor_id, actor_email, action,
        subject_type, subject_id, severity, metadata

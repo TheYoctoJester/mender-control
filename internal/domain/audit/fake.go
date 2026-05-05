@@ -6,6 +6,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -162,4 +163,23 @@ func (f *Fake) Reset() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.events = nil
+}
+
+// DeleteOlderThan implements the retention compaction. Drops every
+// recorded event whose OccurredAt predates cutoff; returns the count
+// removed for the worker's logging path.
+func (f *Fake) DeleteOlderThan(_ context.Context, cutoff time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	kept := f.events[:0]
+	var removed int64
+	for _, e := range f.events {
+		if e.OccurredAt.Before(cutoff) {
+			removed++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	f.events = kept
+	return removed, nil
 }

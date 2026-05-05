@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
@@ -32,6 +33,9 @@ type Deps struct {
 	Channels    channel.Repository
 	Deployments deployment.Repository
 	Releases    release.Repository
+	// Audits, when non-nil, enables the recurring audit_prune job
+	// honoring system_config.audit_retention_days.
+	Audits audit.Repository
 
 	UserAgent    string
 	PerPage      int
@@ -148,6 +152,15 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 			return nil, fmt.Errorf("registering DeploymentAbortWorker: %w", err)
 		}
 	}
+	if d.Audits != nil {
+		if err := river.AddWorkerSafely(workers, &AuditPruneWorker{
+			SysConfig: d.SysConfig,
+			Audits:    d.Audits,
+			Logger:    logger,
+		}); err != nil {
+			return nil, fmt.Errorf("registering AuditPruneWorker: %w", err)
+		}
+	}
 
 	cfg := &river.Config{
 		Logger: logger,
@@ -201,6 +214,21 @@ func buildPeriodicJobs(d Deps, runOnStart bool) []*river.PeriodicJob {
 			river.PeriodicInterval(deployment.DefaultPollBaseInterval),
 			func() (river.JobArgs, *river.InsertOpts) {
 				return DeploymentPollArgs{}, nil
+			},
+			&river.PeriodicJobOpts{RunOnStart: false},
+		))
+	}
+	if d.Audits != nil {
+		// Daily audit retention prune. The handler reads
+		// system_config.audit_retention_days at each invocation,
+		// so an admin's edit on /system takes effect on the next
+		// day's tick. RunOnStart=false to avoid a startup-time
+		// surprise on a freshly-deployed instance with no audit
+		// rows yet.
+		jobs = append(jobs, river.NewPeriodicJob(
+			river.PeriodicInterval(24*time.Hour),
+			func() (river.JobArgs, *river.InsertOpts) {
+				return AuditPruneArgs{}, nil
 			},
 			&river.PeriodicJobOpts{RunOnStart: false},
 		))

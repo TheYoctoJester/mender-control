@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDownloadListingArtifact } from "../queries/artifacts";
 import { useAuth } from "../auth/hooks";
 import { ApiError } from "../api/client";
@@ -25,9 +25,11 @@ type Props = {
 };
 
 // DownloadDialog mints a signed URL from Mender Server and opens
-// it in a new tab. If the listing targets a single device type,
-// the dialog auto-submits on open; if multiple, the user picks
-// which one.
+// it in a new tab. If the listing targets a single device type the
+// dialog auto-submits on open; if multiple, the user picks which
+// one. window.open() may be popup-blocked when the await chain
+// stretches past the user gesture; we detect a null return and
+// surface the fallback link instead of pretending success.
 export function DownloadDialog({ open, onClose, release, scope, ownedDeviceTypes }: Props) {
   const { user } = useAuth();
   const isAdmin = user?.role === "platform_admin";
@@ -42,16 +44,35 @@ export function DownloadDialog({ open, onClose, release, scope, ownedDeviceTypes
   const [selected, setSelected] = useState<string>("");
   const [status, setStatus] = useState<"idle" | "fetching" | "ready" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
+  // popupBlocked tracks whether window.open was rejected so the
+  // ready-state copy reflects reality instead of claiming the
+  // download started in a tab that never opened.
+  const [popupBlocked, setPopupBlocked] = useState(false);
   const [result, setResult] = useState<{ url: string; filename: string; expiresAt: string } | null>(
     null,
   );
+
+  // Auto-submit on open when there's exactly one candidate device
+  // type. The ref guards against re-firing if the parent re-renders
+  // the dialog open with the same release id.
+  const autoSubmittedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setStatus("idle");
       setError(null);
       setResult(null);
+      setPopupBlocked(false);
       setSelected(candidates.length === 1 ? candidates[0] : "");
+      if (release && candidates.length === 1 && autoSubmittedRef.current !== release.id) {
+        autoSubmittedRef.current = release.id;
+        // Defer to next tick so the dialog mounts before the
+        // (potentially slow) network call kicks off.
+        setTimeout(() => void onDownload(candidates[0]), 0);
+      }
+      if (!open) autoSubmittedRef.current = null;
+    } else {
+      autoSubmittedRef.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, release?.id]);
@@ -61,15 +82,19 @@ export function DownloadDialog({ open, onClose, release, scope, ownedDeviceTypes
   async function onDownload(deviceType: string) {
     if (!release) return;
     setError(null);
+    setPopupBlocked(false);
     setStatus("fetching");
     try {
       const dl = await download.mutateAsync({ listingID: release.id, deviceType });
       setResult({ url: dl.url, filename: dl.filename, expiresAt: dl.expires_at });
       setStatus("ready");
       // Open the signed URL in a new tab. Some browsers block
-      // window.open() if not in direct response to a click event,
-      // but we're in the click-handler chain via the await above.
-      window.open(dl.url, "_blank", "noopener,noreferrer");
+      // window.open() if it's not in direct response to a click —
+      // the await above breaks that chain in some flows. Detect
+      // the null return and tell the user to click the fallback
+      // link instead of falsely claiming the tab opened.
+      const win = window.open(dl.url, "_blank", "noopener,noreferrer");
+      if (!win) setPopupBlocked(true);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message || "Could not get download link.");
@@ -118,19 +143,35 @@ export function DownloadDialog({ open, onClose, release, scope, ownedDeviceTypes
         ) : null}
 
         {status === "ready" && result ? (
-          <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
-            <div>
-              Download started in a new tab.{" "}
-              <a className="underline" href={result.url} rel="noopener noreferrer" target="_blank">
-                Click here
-              </a>{" "}
-              if it didn't open.
+          popupBlocked ? (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              <div>
+                Your browser blocked the new tab.{" "}
+                <a className="font-medium underline" href={result.url} rel="noopener noreferrer" target="_blank">
+                  Click to open the download
+                </a>
+                .
+              </div>
+              <div className="mt-1">
+                <code className="font-mono">{result.filename}</code> — link expires{" "}
+                <span className="font-mono">{formatTimestamp(result.expiresAt)}</span>
+              </div>
             </div>
-            <div className="mt-1">
-              <code className="font-mono">{result.filename}</code> — link expires{" "}
-              <span className="font-mono">{formatTimestamp(result.expiresAt)}</span>
+          ) : (
+            <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+              <div>
+                Download started in a new tab.{" "}
+                <a className="underline" href={result.url} rel="noopener noreferrer" target="_blank">
+                  Click here
+                </a>{" "}
+                if it didn't open.
+              </div>
+              <div className="mt-1">
+                <code className="font-mono">{result.filename}</code> — link expires{" "}
+                <span className="font-mono">{formatTimestamp(result.expiresAt)}</span>
+              </div>
             </div>
-          </div>
+          )
         ) : null}
 
         {error ? (

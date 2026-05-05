@@ -115,7 +115,13 @@ export function AppShell() {
   async function onImpersonate(userID: string) {
     const acted = await impersonate(userID);
     setImpersonateOpen(false);
-    navigate(roleHome(acted.role), { replace: true });
+    navigate(
+      roleHome({
+        role: acted.user.role,
+        adminOrganizationIDs: acted.adminOrganizationIDs,
+      }),
+      { replace: true },
+    );
   }
 
   return (

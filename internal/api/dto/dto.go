@@ -80,17 +80,22 @@ type CSRFResponse struct {
 
 // ImpersonationStateResponse is returned by both
 // POST /api/v1/admin/impersonate/{user_id} and
-// POST /api/v1/auth/stop-impersonation. The SPA refetches
-// /auth/me after either call, so the response shape only needs
-// to carry enough for an immediate UI update.
+// POST /api/v1/auth/stop-impersonation.
 type ImpersonationStateResponse struct {
-	Impersonating bool       `json:"impersonating"`
+	Impersonating bool `json:"impersonating"`
 	// User is the EFFECTIVE identity after the call: the target on
 	// start, the admin on stop.
 	User UserBrief `json:"user"`
 	// Impersonator is the session owner on a start call; nil on a
 	// stop call.
 	Impersonator *UserBrief `json:"impersonator,omitempty"`
+	// AdminOrganizationIDs lists the orgs the EFFECTIVE user
+	// (User above) is org-admin of. Mirrors the field on
+	// LoginResponse / MeResponse so the SPA can pick the correct
+	// post-impersonation home (/devices for an org admin,
+	// /me/devices for a regular user, /overview for a platform
+	// admin) without a follow-up /auth/me round-trip.
+	AdminOrganizationIDs []uuid.UUID `json:"admin_organization_ids"`
 }
 
 // --- Users (admin) ----------------------------------------------------------

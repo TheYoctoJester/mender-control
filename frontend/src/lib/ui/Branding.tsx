@@ -5,10 +5,11 @@ import { useBranding } from "../queries/branding";
 import { cn } from "./cn";
 
 // BrandLogo renders the configured logo + product name as a link
-// to the user's role-default home (admin → /devices, end_user →
-// /me/devices). Used by both shell headers; they import this
-// instead of building one themselves so a future logo refresh
-// only needs to change one file.
+// to the caller's role-default home (platform admin → /overview,
+// org admin → /devices, regular user → /me/devices). Used by both
+// shell headers; they import this instead of building one
+// themselves so a future logo refresh only needs to change one
+// file.
 //
 // Three rendering tiers (in priority order):
 // 1. Admin uploaded a custom logo via /system/config → render <img>.
@@ -19,8 +20,8 @@ import { cn } from "./cn";
 //    but no logo, so wordmark would lie).
 export function BrandLogo({ className }: { className?: string }) {
   const { branding } = useBranding();
-  const { user } = useAuth();
-  const home = roleHome(user?.role);
+  const { user, adminOrganizationIDs } = useAuth();
+  const home = roleHome({ role: user?.role, adminOrganizationIDs });
   const isDefaultName = branding.product_name === "Mender Control";
 
   return (

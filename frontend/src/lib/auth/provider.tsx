@@ -77,19 +77,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     setUser(res.user);
     setImpersonator(null);
-    // The login response now carries admin_organization_ids itself
-    // so the org-admin gates resolve correctly on first paint
-    // without the previous flicker. The /auth/me follow-up still
-    // happens via refresh() if the field is missing for any reason.
+    // The login response carries admin_organization_ids itself so
+    // the org-admin gates resolve correctly on first paint without
+    // a follow-up /auth/me round-trip. If the field happens to be
+    // absent (older API), refresh() backfills it asynchronously.
+    let adminOrgIDs: string[] = [];
     if (res.admin_organization_ids !== undefined) {
-      setAdminOrganizationIDs(res.admin_organization_ids ?? []);
+      adminOrgIDs = res.admin_organization_ids ?? [];
+      setAdminOrganizationIDs(adminOrgIDs);
     } else {
       void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
         setAdminOrganizationIDs(me.admin_organization_ids ?? []);
       }).catch(() => setAdminOrganizationIDs([]));
     }
     setStatus("authenticated");
-    return res.user;
+    return { user: res.user, adminOrganizationIDs: adminOrgIDs };
   }, []);
 
   const logout = useCallback(async () => {
@@ -113,12 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
     setImpersonator(res.impersonator ?? null);
     // The impersonated user's admin orgs differ from the
-    // impersonator's; pull the fresh list.
-    void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
-      setAdminOrganizationIDs(me.admin_organization_ids ?? []);
-    }).catch(() => setAdminOrganizationIDs([]));
+    // impersonator's; the response carries them so the SPA can
+    // navigate to the role-correct home synchronously.
+    const adminOrgIDs = res.admin_organization_ids ?? [];
+    setAdminOrganizationIDs(adminOrgIDs);
     setStatus("authenticated");
-    return res.user;
+    return { user: res.user, adminOrganizationIDs: adminOrgIDs };
   }, []);
 
   const stopImpersonating = useCallback(async () => {
@@ -128,9 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setUser(res.user);
     setImpersonator(null);
-    void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
-      setAdminOrganizationIDs(me.admin_organization_ids ?? []);
-    }).catch(() => setAdminOrganizationIDs([]));
+    setAdminOrganizationIDs(res.admin_organization_ids ?? []);
     setStatus("authenticated");
     return res.user;
   }, []);

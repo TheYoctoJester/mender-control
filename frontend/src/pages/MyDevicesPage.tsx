@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useListMyDevices } from "../lib/queries/myDevices";
 import { useCancelMyClaim, useCreateClaim, useMyClaims } from "../lib/queries/claims";
 import { useAuth } from "../lib/auth/hooks";
+import { isAdminLike } from "../lib/auth/routes";
 import { ApiError } from "../lib/api/client";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -25,7 +26,7 @@ const statusTone = {
 } as const;
 
 export function MyDevicesPage() {
-  const { user } = useAuth();
+  const { user, adminOrganizationIDs } = useAuth();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<DeviceStatus | "">("");
   const [deviceType, setDeviceType] = useState("");
@@ -40,7 +41,11 @@ export function MyDevicesPage() {
     page_size: 50,
   });
 
-  const isAdminPreview = user?.role === "platform_admin";
+  // An admin previewing /me/devices — platform_admin or org_admin.
+  // Both roles see the "use Impersonate" hint in the empty state
+  // and have their Claim affordance suppressed (admins assign
+  // ownership directly; the claim flow is end-user-only).
+  const isAdminPreview = isAdminLike({ role: user?.role, adminOrganizationIDs });
 
   // Pending-claim feed for pill rendering. Backed by /me/claims;
   // the claim mutations invalidate this key automatically.

@@ -42,6 +42,10 @@ export type ImpersonationStateResponse = {
   impersonating: boolean;
   user: UserBrief;
   impersonator?: UserBrief;
+  // Mirrors AuthMeResponse — the orgs the EFFECTIVE user is
+  // org-admin of, so the SPA can pick the right post-impersonation
+  // home without an extra /auth/me round-trip.
+  admin_organization_ids?: string[] | null;
 };
 
 export type LoginRequest = {

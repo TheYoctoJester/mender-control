@@ -13,6 +13,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -258,6 +259,69 @@ func TestImpersonate_AuditAttributesActorToImpersonator(t *testing.T) {
 	}
 	if got, want := ev.Metadata["effective_user_email"], alice.Email; got != want {
 		t.Errorf("effective_user_email = %v; want alice %s", got, want)
+	}
+}
+
+// TestImpersonate_ResponseCarriesAdminOrganizationIDs pins the
+// invariant that the impersonate response surfaces the EFFECTIVE
+// user's admin orgs, not the impersonator's. The SPA reads this
+// to navigate to the correct post-impersonation home (an org
+// admin's /devices vs a plain regular user's /me/devices)
+// without a follow-up /auth/me round-trip.
+func TestImpersonate_ResponseCarriesAdminOrganizationIDs(t *testing.T) {
+	httpSrv, repo, _, srv := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+
+	// Make alice an org admin of one freshly-created org; bob stays
+	// a plain regular user.
+	orgFake := orgFakeFromServer(t, srv)
+	acme, _ := orgFake.CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
+	if err := orgFake.AddMember(t.Context(), alice.ID, acme.ID, organization.RoleAdmin); err != nil {
+		t.Fatalf("AddMember alice: %v", err)
+	}
+
+	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
+
+	// Impersonating alice → response includes acme's id.
+	resp := impersonate(t, httpSrv, sess, csrf, alice.ID)
+	defer resp.Body.Close()
+	var got dto.ImpersonationStateResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got.AdminOrganizationIDs) != 1 || got.AdminOrganizationIDs[0] != acme.ID {
+		t.Errorf("alice impersonation admin_organization_ids = %v; want [%v]",
+			got.AdminOrganizationIDs, acme.ID)
+	}
+
+	// Stop impersonation → response includes the impersonator's
+	// (admin's) admin orgs. Platform admins have no membership rows
+	// (they're admins of every org implicitly), so the field is
+	// empty rather than enumerating every org.
+	stopResp := stopImpersonation(t, httpSrv, sess, csrf)
+	defer stopResp.Body.Close()
+	var stopGot dto.ImpersonationStateResponse
+	if err := json.NewDecoder(stopResp.Body).Decode(&stopGot); err != nil {
+		t.Fatalf("decode stop: %v", err)
+	}
+	if len(stopGot.AdminOrganizationIDs) != 0 {
+		t.Errorf("stop admin_organization_ids = %v; want empty for platform admin",
+			stopGot.AdminOrganizationIDs)
+	}
+
+	// And impersonating bob (a plain regular user) returns an empty
+	// list — no admin memberships.
+	bobResp := impersonate(t, httpSrv, sess, csrf, bob.ID)
+	defer bobResp.Body.Close()
+	var bobGot dto.ImpersonationStateResponse
+	if err := json.NewDecoder(bobResp.Body).Decode(&bobGot); err != nil {
+		t.Fatalf("decode bob: %v", err)
+	}
+	if len(bobGot.AdminOrganizationIDs) != 0 {
+		t.Errorf("bob impersonation admin_organization_ids = %v; want empty",
+			bobGot.AdminOrganizationIDs)
 	}
 }
 

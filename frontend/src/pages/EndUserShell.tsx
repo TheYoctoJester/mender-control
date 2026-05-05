@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
+import { isAdminLike, roleHome } from "../lib/auth/routes";
 import { BrandLogo } from "../lib/ui/Branding";
 import { ImpersonationBanner } from "../lib/ui/ImpersonationBanner";
 import {
@@ -36,9 +37,16 @@ const sections = [
 ];
 
 export function EndUserShell() {
-  const { user, logout } = useAuth();
+  const { user, adminOrganizationIDs, logout } = useAuth();
   const navigate = useNavigate();
-  const isAdminPreview = user?.role === "platform_admin";
+  // An admin viewing /me is "previewing" the end-user portal —
+  // both platform admins (whose data here is empty by design) and
+  // org admins (who can also enter via "View as end user"). Pin
+  // the back-to-admin link to each role's home so the affordance
+  // doesn't drop org admins onto a redirect.
+  const access = { role: user?.role, adminOrganizationIDs };
+  const isAdminPreview = isAdminLike(access);
+  const adminHome = roleHome(access);
 
   async function onLogout() {
     await logout();
@@ -74,7 +82,7 @@ export function EndUserShell() {
             <UserMenu
               email={user?.email}
               isAdminPreview={isAdminPreview}
-              onBackToAdmin={() => navigate("/devices")}
+              onBackToAdmin={() => navigate(adminHome)}
               onLogout={() => void onLogout()}
             />
           </div>
@@ -89,7 +97,7 @@ export function EndUserShell() {
             <UserMenu
               email={user?.email}
               isAdminPreview={isAdminPreview}
-              onBackToAdmin={() => navigate("/devices")}
+              onBackToAdmin={() => navigate(adminHome)}
               onLogout={() => void onLogout()}
             />
           </header>

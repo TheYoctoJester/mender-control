@@ -9,6 +9,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -81,9 +82,10 @@ func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 
 	s.recordImpersonation(r, "impersonation.start", actor, target)
 	writeJSON(w, http.StatusOK, dto.ImpersonationStateResponse{
-		Impersonating: true,
-		User:          dto.UserBriefFromDomain(target),
-		Impersonator:  briefIntoPtr(&actor),
+		Impersonating:        true,
+		User:                 dto.UserBriefFromDomain(target),
+		Impersonator:         briefIntoPtr(&actor),
+		AdminOrganizationIDs: s.adminOrgIDsFor(r, target.ID),
 	})
 }
 
@@ -113,8 +115,9 @@ func (s *Server) handleStopImpersonation(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		writeJSON(w, http.StatusOK, dto.ImpersonationStateResponse{
-			Impersonating: false,
-			User:          dto.UserBriefFromDomain(me),
+			Impersonating:        false,
+			User:                 dto.UserBriefFromDomain(me),
+			AdminOrganizationIDs: s.adminOrgIDsFor(r, me.ID),
 		})
 		return
 	}
@@ -132,9 +135,32 @@ func (s *Server) handleStopImpersonation(w http.ResponseWriter, r *http.Request)
 
 	s.recordImpersonation(r, "impersonation.stop", imp, target)
 	writeJSON(w, http.StatusOK, dto.ImpersonationStateResponse{
-		Impersonating: false,
-		User:          dto.UserBriefFromDomain(imp),
+		Impersonating:        false,
+		User:                 dto.UserBriefFromDomain(imp),
+		AdminOrganizationIDs: s.adminOrgIDsFor(r, imp.ID),
 	})
+}
+
+// adminOrgIDsFor mirrors the inline membership lookup in
+// handleLogin / handleMe: returns the organization ids the user
+// holds the admin role in. Best-effort — a repo failure returns
+// an empty slice rather than failing the impersonation call,
+// which matches login's existing behaviour.
+func (s *Server) adminOrgIDsFor(r *http.Request, userID uuid.UUID) []uuid.UUID {
+	if s.organizations == nil {
+		return nil
+	}
+	memberships, err := s.organizations.ListMembershipsForUser(r.Context(), userID)
+	if err != nil {
+		return nil
+	}
+	var ids []uuid.UUID
+	for _, m := range memberships {
+		if m.Role == organization.RoleAdmin {
+			ids = append(ids, m.OrganizationID)
+		}
+	}
+	return ids
 }
 
 func (s *Server) recordImpersonation(r *http.Request, action string, admin user.User, target user.User) {

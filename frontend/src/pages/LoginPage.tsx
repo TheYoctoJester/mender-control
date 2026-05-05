@@ -27,6 +27,8 @@ export function LoginPage() {
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const { adminOrganizationIDs } = useAuth();
+
   const {
     register,
     handleSubmit,
@@ -38,21 +40,34 @@ export function LoginPage() {
 
   useEffect(() => {
     if (status === "authenticated" && user) {
+      const access = { role: user.role, adminOrganizationIDs };
       const from = (location.state as { from?: string } | null)?.from;
-      const dest = isAccessible(from, user.role) ? from! : roleHome(user.role);
+      const dest = isAccessible(from, access) ? from! : roleHome(access);
       navigate(dest, { replace: true });
     }
-  }, [status, user, location.state, navigate]);
+  }, [status, user, adminOrganizationIDs, location.state, navigate]);
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
     try {
-      const u = await login({
+      const result = await login({
         email: values.email,
         password: values.password,
         remember_me: values.remember_me,
       });
-      navigate(roleHome(u.role), { replace: true });
+      // The login response carries admin_organization_ids itself,
+      // so an org-admin lands on /devices and a platform admin on
+      // /overview without waiting for the /auth/me round-trip.
+      // The useEffect above also redirects on the next render; we
+      // navigate here too so a returning user gets the redirect on
+      // the same tick they submitted, with no flicker.
+      navigate(
+        roleHome({
+          role: result.user.role,
+          adminOrganizationIDs: result.adminOrganizationIDs,
+        }),
+        { replace: true },
+      );
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 401) {

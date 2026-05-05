@@ -19,11 +19,25 @@ export type AuthContextValue = {
   // user.role === "platform_admin" (those are admins of every org).
   adminOrganizationIDs: string[];
   status: AuthStatus;
-  login: (req: LoginRequest) => Promise<UserBrief>;
+  // The login result mirrors the wire response so callers can
+  // redirect to the role-correct home synchronously, without
+  // waiting for the /auth/me round-trip that backfills admin
+  // organization membership.
+  login: (req: LoginRequest) => Promise<LoginResult>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
-  impersonate: (userID: string) => Promise<UserBrief>;
+  impersonate: (userID: string) => Promise<ImpersonateResult>;
   stopImpersonating: () => Promise<UserBrief>;
+};
+
+export type LoginResult = {
+  user: UserBrief;
+  adminOrganizationIDs: string[];
+};
+
+export type ImpersonateResult = {
+  user: UserBrief;
+  adminOrganizationIDs: string[];
 };
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

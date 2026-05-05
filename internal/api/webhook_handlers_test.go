@@ -28,6 +28,7 @@ type fakeInserter struct {
 	chunks       []worker.MenderChunkCreateArgs
 	aborts       []worker.DeploymentAbortArgs
 	releaseSyncs int
+	deviceSyncs  int
 	err          error
 }
 
@@ -68,6 +69,16 @@ func (f *fakeInserter) EnqueueReleaseSync(_ context.Context, _ worker.ReleaseSyn
 		return f.err
 	}
 	f.releaseSyncs++
+	return nil
+}
+
+func (f *fakeInserter) EnqueueDeviceSync(_ context.Context, _ worker.DeviceSyncArgs) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.deviceSyncs++
 	return nil
 }
 

@@ -130,7 +130,9 @@ export function MenderBootstrapPage() {
             ) : null}
             {persistOK ? (
               <div className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-                PAT saved. The worker will pick it up on its next sync (or after a restart).
+                PAT saved. A device sync was enqueued automatically — open the{" "}
+                <strong>Devices</strong> page in a moment to see the cache populate. Use{" "}
+                <em>Sync now</em> there if you need another fetch.
               </div>
             ) : null}
           </form>

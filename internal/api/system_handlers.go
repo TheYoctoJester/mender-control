@@ -15,6 +15,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
+	"github.com/TheYoctoJester/mender-control/internal/worker"
 )
 
 // requireSecureMenderURL refuses plaintext URLs in production. Dev
@@ -280,11 +281,51 @@ func (s *Server) handlePutMenderPAT(w http.ResponseWriter, r *http.Request) {
 	// 5. Audit.
 	s.recordPATConfigure(r, claims)
 
+	// 6. Kick off an immediate device sync so the cache populates
+	// without waiting up to one full device_sync_interval. Best-
+	// effort: a logged failure here doesn't fail the bootstrap
+	// (the recurring schedule will catch up on its own cadence).
+	if s.workerInserter != nil {
+		if err := s.workerInserter.EnqueueDeviceSync(r.Context(), worker.DeviceSyncArgs{}); err != nil {
+			s.logger.WarnContext(r.Context(), "PAT persisted but enqueueing immediate device sync failed",
+				"error", err)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, dto.PutMenderPATResponse{
 		PATState:          string(sysconfig.PATStateValid),
 		PATExpiresAt:      exp,
 		PATLastVerifiedAt: now,
 	})
+}
+
+// POST /api/v1/system/mender/sync-devices (admin)
+//
+// Manually enqueues a one-off device_sync job. Used by the
+// "Sync now" button on the Devices page so an admin doesn't have
+// to wait for the recurring schedule when they expect a fresh
+// pull from Mender.
+func (s *Server) handleSyncDevicesNow(w http.ResponseWriter, r *http.Request) {
+	if s.workerInserter == nil {
+		WriteSimpleError(w, r, http.StatusServiceUnavailable, CodeInternalError,
+			"worker queue is not configured")
+		return
+	}
+	cfg, err := s.sysconfigRepo.Get(r.Context())
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if cfg.MenderPATState != sysconfig.PATStateValid {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"Mender bootstrap not configured; persist a PAT on the System config page first")
+		return
+	}
+	if err := s.workerInserter.EnqueueDeviceSync(r.Context(), worker.DeviceSyncArgs{}); err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"enqueued": true})
 }
 
 func (s *Server) recordPATConfigure(r *http.Request, claims mender.PATClaims) {

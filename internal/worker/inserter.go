@@ -45,6 +45,7 @@ func NewInserter(pool *pgxpool.Pool) (*Inserter, error) {
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[MenderChunkCreateArgs]{}) },
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeploymentAbortArgs]{}) },
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[ReleaseSyncArgs]{}) },
+		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeviceSyncArgs]{}) },
 	} {
 		if err := register(workers); err != nil {
 			return nil, fmt.Errorf("registering insert-only worker stub: %w", err)
@@ -93,6 +94,18 @@ func (i *Inserter) EnqueueDeploymentAbort(ctx context.Context, args DeploymentAb
 func (i *Inserter) EnqueueReleaseSync(ctx context.Context, args ReleaseSyncArgs) error {
 	if _, err := i.client.Insert(ctx, args, nil); err != nil {
 		return fmt.Errorf("enqueue release_sync: %w", err)
+	}
+	return nil
+}
+
+// EnqueueDeviceSync inserts a one-off device_sync job. The Mender
+// bootstrap path fires this after a successful PUT /system/mender/pat
+// so the device cache populates without waiting up to one full
+// sync interval; the System config card and the Devices page also
+// expose a manual "Sync now" button on top of this.
+func (i *Inserter) EnqueueDeviceSync(ctx context.Context, args DeviceSyncArgs) error {
+	if _, err := i.client.Insert(ctx, args, nil); err != nil {
+		return fmt.Errorf("enqueue device_sync: %w", err)
 	}
 	return nil
 }

@@ -42,6 +42,7 @@ type WorkerInserter interface {
 	EnqueueChunkCreate(ctx context.Context, args worker.MenderChunkCreateArgs) error
 	EnqueueDeploymentAbort(ctx context.Context, args worker.DeploymentAbortArgs) error
 	EnqueueReleaseSync(ctx context.Context, args worker.ReleaseSyncArgs) error
+	EnqueueDeviceSync(ctx context.Context, args worker.DeviceSyncArgs) error
 }
 
 // Server bundles the dependencies needed by the HTTP handlers.
@@ -265,6 +266,7 @@ func (s *Server) Routes() http.Handler {
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 			a.Put("/api/v1/system/mender/webhook-secret", s.handleRotateWebhookSecret)
+			a.Post("/api/v1/system/mender/sync-devices", s.handleSyncDevicesNow)
 			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
 			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
 			a.Get("/api/v1/listings", s.handleListListings)

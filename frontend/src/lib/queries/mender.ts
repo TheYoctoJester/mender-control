@@ -44,3 +44,16 @@ export function useRotateWebhookSecret() {
     },
   });
 }
+
+// useTriggerDeviceSync enqueues a one-off device_sync worker job.
+// Used by the Devices page's "Sync now" button so an admin doesn't
+// have to wait up to one full device_sync_interval after persisting
+// a PAT or after a fleet change on the Mender side.
+export function useTriggerDeviceSync() {
+  return useMutation({
+    mutationFn: () =>
+      apiRequest<void>("/api/v1/system/mender/sync-devices", {
+        method: "POST",
+      }),
+  });
+}

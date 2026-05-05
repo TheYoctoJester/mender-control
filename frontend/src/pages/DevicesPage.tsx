@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useListDevices } from "../lib/queries/devices";
+import { useTriggerDeviceSync } from "../lib/queries/mender";
 import { useListOrganizations } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
 import { useAssignOwnership, useUnassignOwnership } from "../lib/queries/ownerships";
@@ -84,11 +85,16 @@ export function DevicesPage() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>Devices</CardTitle>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Cached from Mender Server by the device-sync worker. Refresh cadence is set in
-            System config.
-          </p>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <CardTitle>Devices</CardTitle>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Cached from Mender Server by the device-sync worker. Refresh cadence is set in
+                System config.
+              </p>
+            </div>
+            <SyncDevicesNowButton onSynced={() => devicesQ.refetch()} />
+          </div>
         </CardHeader>
         <CardBody>
           <div className="flex flex-wrap items-end gap-3">
@@ -421,5 +427,55 @@ function OwnerOptgroup({
         </option>
       ))}
     </optgroup>
+  );
+}
+
+// SyncDevicesNowButton enqueues a one-off device_sync worker job
+// (POST /api/v1/system/mender/sync-devices) and refetches the
+// device list a beat later so the freshly-synced rows appear
+// without a manual refresh. Disabled while pending; surfaces a
+// transient "Synced" confirmation pill on success.
+function SyncDevicesNowButton({ onSynced }: { onSynced: () => void }) {
+  const trigger = useTriggerDeviceSync();
+  const [justSynced, setJustSynced] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onClick() {
+    setError(null);
+    setJustSynced(false);
+    try {
+      await trigger.mutateAsync();
+      // The worker normally completes within a couple seconds on
+      // a small fleet; refetch a beat later so the freshly-synced
+      // rows show up.
+      window.setTimeout(() => {
+        onSynced();
+        setJustSynced(true);
+        window.setTimeout(() => setJustSynced(false), 3500);
+      }, 1500);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not enqueue sync.");
+      } else {
+        setError("Could not enqueue sync. Network error?");
+      }
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      {error ? <span className="text-xs text-red-600">{error}</span> : null}
+      {justSynced ? (
+        <span className="text-xs text-emerald-700 dark:text-emerald-400">Sync requested</span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void onClick()}
+        disabled={trigger.isPending}
+      >
+        {trigger.isPending ? "Enqueueing…" : "Sync now"}
+      </Button>
+    </div>
   );
 }

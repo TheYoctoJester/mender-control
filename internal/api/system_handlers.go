@@ -7,15 +7,34 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/sysconfig"
 	"github.com/TheYoctoJester/mender-control/internal/mender"
 )
+
+// requireSecureMenderURL refuses plaintext URLs in production. Dev
+// and test deployments still allow http:// for local Mender stacks
+// and recorded fixtures. Returns true when the request should
+// proceed; the caller has already written the 422 response when
+// false is returned.
+func (s *Server) requireSecureMenderURL(w http.ResponseWriter, r *http.Request, serverURL string) bool {
+	if s.cfg == nil || s.cfg.Env != config.EnvProduction {
+		return true
+	}
+	if !strings.HasPrefix(strings.ToLower(serverURL), "https://") {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"server_url: must use https:// in production (the PAT is a bearer credential and would travel cleartext otherwise)")
+		return false
+	}
+	return true
+}
 
 // MenderProber is the narrow contract handleTestMender needs from the
 // integration layer. The production implementation constructs a
@@ -139,6 +158,9 @@ func (s *Server) handleTestMender(w http.ResponseWriter, r *http.Request) {
 			"server_url and pat are required until the persisted-PAT path lands in slice 3.4b")
 		return
 	}
+	if !s.requireSecureMenderURL(w, r, serverURL) {
+		return
+	}
 
 	resp := dto.TestMenderResponse{Errors: []string{}}
 
@@ -197,6 +219,9 @@ func (s *Server) handlePutMenderPAT(w http.ResponseWriter, r *http.Request) {
 	if serverURL == "" {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"server_url is required (no previous value to inherit)")
+		return
+	}
+	if !s.requireSecureMenderURL(w, r, serverURL) {
 		return
 	}
 

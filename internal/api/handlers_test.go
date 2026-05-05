@@ -982,6 +982,49 @@ func TestPutMenderPAT_RejectsPATWithoutJTI(t *testing.T) {
 	}
 }
 
+func TestPutMenderPAT_RejectsHTTPInProduction(t *testing.T) {
+	prober := &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}}
+	srv, repo, _, _, patFake, _, server := testServerWithDevices(t, prober)
+	// Flip env to production after the test server is up; the
+	// guard reads server.cfg.Env at request time, not at boot.
+	server.cfg.Env = config.EnvProduction
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPut, srv.URL+"/api/v1/system/mender/pat", session, csrf,
+		dto.PutMenderPATRequest{PAT: samplePATEnterprise, ServerURL: "http://hosted.mender.io"}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnprocessableEntity)
+	if _, ok := patFake.Snapshot(); ok {
+		t.Error("PAT was persisted despite plaintext URL rejection")
+	}
+}
+
+func TestTestMender_RejectsHTTPInProduction(t *testing.T) {
+	prober := &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}}
+	srv, repo, _, _, _, _, server := testServerWithDevices(t, prober)
+	server.cfg.Env = config.EnvProduction
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, srv.URL+"/api/v1/system/mender/test", session, csrf,
+		dto.TestMenderRequest{ServerURL: "http://hosted.mender.io", PAT: samplePATEnterprise}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnprocessableEntity)
+}
+
 func TestPutMenderPAT_PlatformAdminOnly(t *testing.T) {
 	srv, repo, _, _, _, _ := testServerFull(t, &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}})
 	seedUser(t, repo, "enduser@example.com", "hunter2!", user.RoleRegular)

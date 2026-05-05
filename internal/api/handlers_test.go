@@ -982,6 +982,103 @@ func TestPutMenderPAT_RejectsPATWithoutJTI(t *testing.T) {
 	}
 }
 
+func TestPutMenderPAT_EnqueuesImmediateDeviceSync(t *testing.T) {
+	prober := &fakeProber{
+		user: mender.UserMe{ID: "ae23", Email: "josef@example.com", TenantID: "tenant-1"},
+	}
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, prober)
+	ins := installFakeInserter(srv)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, httpSrv, "admin@example.com", "hunter2!")
+
+	patWithJTI := makeTestPAT(t, map[string]any{
+		"jti": "becee-test-jti",
+		"sub": "ae23",
+		"exp": 9999999999,
+	})
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodPut, httpSrv.URL+"/api/v1/system/mender/pat",
+		session, csrf,
+		dto.PutMenderPATRequest{PAT: patWithJTI, ServerURL: "https://hosted.mender.io"}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	// PAT persist now fires an immediate device_sync so the cache
+	// populates without waiting up to one full sync interval.
+	if got := ins.deviceSyncs; got != 1 {
+		t.Errorf("device_sync enqueues = %d, want 1", got)
+	}
+}
+
+func TestSyncDevicesNow_HappyPath(t *testing.T) {
+	httpSrv, repo, _, scFake, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	ins := installFakeInserter(srv)
+	// PAT must be valid for the manual sync to be allowed.
+	cfg := scFake.Snapshot()
+	cfg.MenderPATState = sysconfig.PATStateValid
+	cfg.MenderServerURL = "https://hosted.mender.io"
+	if err := scFake.Update(t.Context(), cfg); err != nil {
+		t.Fatalf("seed sysconfig: %v", err)
+	}
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, httpSrv, "admin@example.com", "hunter2!")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodPost,
+		httpSrv.URL+"/api/v1/system/mender/sync-devices", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202", resp.StatusCode)
+	}
+	if got := ins.deviceSyncs; got != 1 {
+		t.Errorf("device_sync enqueues = %d, want 1", got)
+	}
+}
+
+func TestSyncDevicesNow_RefusesUnconfiguredPAT(t *testing.T) {
+	// Default sysconfig has pat_state=unconfigured.
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	ins := installFakeInserter(srv)
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, httpSrv, "admin@example.com", "hunter2!")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodPost,
+		httpSrv.URL+"/api/v1/system/mender/sync-devices", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
+	}
+	if ins.deviceSyncs != 0 {
+		t.Errorf("expected no enqueue when PAT is unconfigured, got %d", ins.deviceSyncs)
+	}
+}
+
+func TestSyncDevicesNow_PlatformAdminOnly(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	installFakeInserter(srv)
+	seedUser(t, repo, "user@example.com", "hunter2!", user.RoleRegular)
+	session, csrf, _ := login(t, httpSrv, "user@example.com", "hunter2!")
+
+	resp, err := httpSrv.Client().Do(authedRequest(t, http.MethodPost,
+		httpSrv.URL+"/api/v1/system/mender/sync-devices", session, csrf, nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", resp.StatusCode)
+	}
+}
+
 func TestPutMenderPAT_RejectsHTTPInProduction(t *testing.T) {
 	prober := &fakeProber{user: mender.UserMe{ID: "x", Email: "x@y.co"}}
 	srv, repo, _, _, patFake, _, server := testServerWithDevices(t, prober)

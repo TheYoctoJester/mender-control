@@ -178,8 +178,12 @@ func (s *Server) Routes() http.Handler {
 
 	// Authenticated routes.
 	resolver := middleware.ResolveWithStore(s.sessions)
+	cookieOpts := middleware.CookieOptions{
+		Domain: s.cfg.Auth.CookieDomain,
+		Secure: s.cfg.Auth.CookieSecure,
+	}
 	r.Group(func(g chi.Router) {
-		g.Use(middleware.AuthRequired(resolver, s.write401))
+		g.Use(middleware.AuthRequired(resolver, s.write401, cookieOpts))
 		g.Use(middleware.CSRF(s.writeCSRFInvalid))
 
 		g.Post("/api/v1/auth/logout", s.handleLogout)

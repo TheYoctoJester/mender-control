@@ -29,11 +29,23 @@ func ResolveWithStore(store *auth.SessionStore) ResolveFunc {
 	}
 }
 
+// CookieOptions carries the attributes the middleware needs to
+// emit a cookie that matches the one set by the login handler. The
+// Domain attribute in particular has to match for the browser to
+// actually evict the session cookie on the auth-failure clear path
+// — clearing with no Domain when the original was set with one
+// leaves the cookie in place and produces "phantom session" bug
+// reports.
+type CookieOptions struct {
+	Domain string
+	Secure bool
+}
+
 // AuthRequired enforces a valid session cookie on every request that reaches
 // the wrapped handler. On success the session and user are stored on the
 // context (retrievable via Session[user.Session] and User[user.User]). On
 // failure the response is a 401 unauthenticated envelope.
-func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.Request)) func(http.Handler) http.Handler {
+func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.Request), cookieOpts CookieOptions) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c, err := r.Cookie(auth.CookieName)
@@ -47,7 +59,7 @@ func AuthRequired(resolve ResolveFunc, write401 func(http.ResponseWriter, *http.
 					errors.Is(err, user.ErrSessionExpired) ||
 					errors.Is(err, user.ErrDisabled) ||
 					errors.Is(err, user.ErrNotFound) {
-					clearSessionCookie(w)
+					clearSessionCookie(w, cookieOpts)
 					write401(w, r)
 					return
 				}
@@ -204,13 +216,15 @@ func isSafeMethod(m string) bool {
 	}
 }
 
-func clearSessionCookie(w http.ResponseWriter) {
+func clearSessionCookie(w http.ResponseWriter, opts CookieOptions) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     auth.CookieName,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   opts.Secure,
 		SameSite: http.SameSiteStrictMode,
+		Domain:   opts.Domain,
 	})
 }

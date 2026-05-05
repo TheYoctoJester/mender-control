@@ -19,6 +19,8 @@ import { Field, Input, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
+import { DownloadDialog } from "../lib/ui/DownloadDialog";
+import type { Listing } from "../lib/api/types";
 
 // ChannelDetailPage shows one channel's listings and subscribers,
 // with controls to add or remove either. It's the daily-driver page
@@ -141,6 +143,7 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<Listing | null>(null);
 
   const candidates = useMemo(() => {
     const have = new Set(listingIDs);
@@ -265,14 +268,25 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
                     ) : null}
                   </div>
                 </div>
-                <Button size="sm" variant="ghost" onClick={() => void onRemove(m.id)}>
-                  Remove
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setDownloadTarget(m)}>
+                    Download
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void onRemove(m.id)}>
+                    Remove
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
         )}
       </CardBody>
+      <DownloadDialog
+        open={downloadTarget != null}
+        release={downloadTarget}
+        scope="admin"
+        onClose={() => setDownloadTarget(null)}
+      />
     </Card>
   );
 }

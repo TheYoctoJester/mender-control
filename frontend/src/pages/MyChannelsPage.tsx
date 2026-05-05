@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useListMyChannels } from "../lib/queries/myChannels";
+import { useListMyDevices } from "../lib/queries/myDevices";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
+import { DownloadDialog } from "../lib/ui/DownloadDialog";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { formatTimestamp } from "../lib/format";
 import type { Listing } from "../lib/api/types";
@@ -14,7 +16,16 @@ import type { Listing } from "../lib/api/types";
 // slice-8.1 grumpy-review finding #7.
 export function MyChannelsPage() {
   const { data, isLoading, isError, error } = useListMyChannels();
+  const myDevices = useListMyDevices({ page_size: 200 });
+  const ownedDeviceTypes = useMemo(
+    () =>
+      Array.from(
+        new Set((myDevices.data?.items ?? []).map((d) => d.device_type).filter(Boolean)),
+      ),
+    [myDevices.data?.items],
+  );
   const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<Listing | null>(null);
 
   if (isLoading) {
     return <StatePanel kind="loading" />;
@@ -61,9 +72,14 @@ export function MyChannelsPage() {
                           updated {formatTimestamp(l.updated_at)}
                         </span>
                       </div>
-                      <Button size="sm" onClick={() => setDeployTarget(l)}>
-                        Deploy
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => setDownloadTarget(l)}>
+                          Download
+                        </Button>
+                        <Button size="sm" onClick={() => setDeployTarget(l)}>
+                          Deploy
+                        </Button>
+                      </div>
                     </div>
                     <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       Mender release{" "}
@@ -100,6 +116,13 @@ export function MyChannelsPage() {
         open={deployTarget != null}
         release={deployTarget}
         onClose={() => setDeployTarget(null)}
+      />
+      <DownloadDialog
+        open={downloadTarget != null}
+        release={downloadTarget}
+        scope="me"
+        ownedDeviceTypes={ownedDeviceTypes}
+        onClose={() => setDownloadTarget(null)}
       />
     </div>
   );

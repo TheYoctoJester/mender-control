@@ -1,15 +1,26 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useListMyChannel } from "../lib/queries/myListings";
+import { useListMyDevices } from "../lib/queries/myDevices";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
+import { DownloadDialog } from "../lib/ui/DownloadDialog";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { formatTimestamp } from "../lib/format";
 import type { Listing } from "../lib/api/types";
 
 export function MyListingsPage() {
   const { data, isLoading, isError, error } = useListMyChannel({ page_size: 50 });
+  const myDevices = useListMyDevices({ page_size: 200 });
+  const ownedDeviceTypes = useMemo(
+    () =>
+      Array.from(
+        new Set((myDevices.data?.items ?? []).map((d) => d.device_type).filter(Boolean)),
+      ),
+    [myDevices.data?.items],
+  );
   const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<Listing | null>(null);
 
   return (
     <div className="flex flex-col gap-4">
@@ -44,9 +55,14 @@ export function MyListingsPage() {
                         updated {formatTimestamp(e.updated_at)}
                       </span>
                     </div>
-                    <Button size="sm" onClick={() => setDeployTarget(e)}>
-                      Deploy
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => setDownloadTarget(e)}>
+                        Download
+                      </Button>
+                      <Button size="sm" onClick={() => setDeployTarget(e)}>
+                        Deploy
+                      </Button>
+                    </div>
                   </div>
                   <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                     Mender release{" "}
@@ -82,6 +98,13 @@ export function MyListingsPage() {
         open={deployTarget != null}
         release={deployTarget}
         onClose={() => setDeployTarget(null)}
+      />
+      <DownloadDialog
+        open={downloadTarget != null}
+        release={downloadTarget}
+        scope="me"
+        ownedDeviceTypes={ownedDeviceTypes}
+        onClose={() => setDownloadTarget(null)}
       />
     </div>
   );

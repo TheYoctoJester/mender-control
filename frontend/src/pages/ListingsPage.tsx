@@ -14,6 +14,7 @@ import { useListDeviceTypes } from "../lib/queries/devices";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { DeployDialog } from "../lib/ui/DeployDialog";
+import { DownloadDialog } from "../lib/ui/DownloadDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -124,6 +125,7 @@ export function ListingsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Listing | null>(null);
   const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<Listing | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   // Deep-link from /system/mender/releases: ?create=<release_name>
   // opens the dialog pre-filled with that Mender release. We strip
@@ -198,6 +200,7 @@ export function ListingsPage() {
                       release={r}
                       onEdit={() => setEditTarget(r)}
                       onDeploy={() => setDeployTarget(r)}
+                      onDownload={() => setDownloadTarget(r)}
                     />
                   ))}
                 </tbody>
@@ -225,6 +228,12 @@ export function ListingsPage() {
         release={deployTarget}
         onClose={() => setDeployTarget(null)}
       />
+      <DownloadDialog
+        open={downloadTarget != null}
+        release={downloadTarget}
+        scope="admin"
+        onClose={() => setDownloadTarget(null)}
+      />
     </div>
   );
 }
@@ -233,10 +242,12 @@ function ReleaseRow({
   release,
   onEdit,
   onDeploy,
+  onDownload,
 }: {
   release: Listing;
   onEdit: () => void;
   onDeploy: () => void;
+  onDownload: () => void;
 }) {
   const del = useDeleteListing();
   const [busy, setBusy] = useState(false);
@@ -278,6 +289,9 @@ function ReleaseRow({
         <div className="flex items-center justify-end gap-2">
           <Button size="sm" variant="primary" onClick={onDeploy} disabled={busy}>
             Deploy
+          </Button>
+          <Button size="sm" variant="secondary" onClick={onDownload} disabled={busy}>
+            Download
           </Button>
           <Button size="sm" variant="secondary" onClick={onEdit} disabled={busy}>
             Edit

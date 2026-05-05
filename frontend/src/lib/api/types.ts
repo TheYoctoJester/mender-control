@@ -502,6 +502,19 @@ export type ListMyChannelsResponse = {
   items: MyChannelItem[];
 };
 
+// ArtifactDownload is the response body of the /artifact endpoint
+// (admin and /me/ sibling). The URL is a short-lived signed link
+// to Mender Server's artifact storage; the SPA opens it in a new
+// tab and surfaces expires_at so the user knows when it goes
+// stale.
+export type ArtifactDownload = {
+  url: string;
+  expires_at: string;
+  filename: string;
+  device_type: string;
+  artifact_id: string;
+};
+
 // --- Deployments (slice 7) ----------------------------------------------
 
 export type DeploymentStatus =

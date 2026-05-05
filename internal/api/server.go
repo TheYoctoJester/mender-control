@@ -190,7 +190,7 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/auth/me", s.handleMe)
 		g.Get("/api/v1/auth/csrf", s.handleCSRF)
 		// stop-impersonation must be reachable while the effective
-		// role is the impersonated end_user, so it sits OUTSIDE
+		// role is the impersonated regular user, so it sits OUTSIDE
 		// the PlatformAdminOnly subgroup below.
 		g.Post("/api/v1/auth/stop-impersonation", s.handleStopImpersonation)
 		g.Patch("/api/v1/me", s.handleSelfUpdate)

@@ -32,7 +32,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("role"); v != "" {
 		role := user.Role(v)
 		if !role.Valid() {
-			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "role: must be 'end_user' or 'customer_admin'")
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "role: must be 'regular' or 'platform_admin'")
 			return
 		}
 		filter.Role = &role

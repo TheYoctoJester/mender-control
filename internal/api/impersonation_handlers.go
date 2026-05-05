@@ -21,12 +21,12 @@ import (
 // if the target had logged in directly. PlatformAdminOnly middleware
 // applies, so an admin who is already impersonating cannot start
 // a new impersonation without stopping first (the effective role
-// would be end_user → 403).
+// would be the impersonated regular user → 403).
 //
 // Refuses to impersonate:
 //   - oneself (no-op gibberish)
-//   - another customer_admin (impersonation is only for support
-//     scenarios involving end_users; admin↔admin is dangerous)
+//   - another platform admin (impersonation is for support
+//     scenarios involving regular users; admin↔admin is dangerous)
 //   - a disabled user
 func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 	idStr := chi.URLParam(r, "user_id")
@@ -58,7 +58,7 @@ func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 	}
 	if target.Role == user.RolePlatformAdmin {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-			"impersonation of customer_admin users is not allowed")
+			"impersonation of platform_admin users is not allowed")
 		return
 	}
 	if target.Status != user.StatusActive {
@@ -93,7 +93,7 @@ func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 // returning the request's effective identity to the session owner
 // (the admin). Mounted in the AuthRequired group, NOT PlatformAdminOnly,
 // because while impersonation is active the effective role is the
-// impersonated user's; an end_user-effective request still needs
+// impersonated user's; a regular-effective request still needs
 // to be able to "step out" of impersonation. The handler is a
 // no-op (200 with Impersonating=false) when the session was not
 // impersonating.

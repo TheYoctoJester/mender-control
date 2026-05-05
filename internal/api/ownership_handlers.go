@@ -42,7 +42,7 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	// Both customer_admin and end_user roles are valid owners — see
+	// Both platform_admin and regular roles are valid owners — see
 	// the 04-domain-model.md §4.2 inline revision dated 2026-05-01.
 	// We still bounce disabled accounts; the FK on the ownerships
 	// table doesn't care about role, so the only operational check

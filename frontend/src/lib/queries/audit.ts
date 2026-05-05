@@ -21,7 +21,11 @@ export function useListAudit(params: ListAuditParams) {
 // that signature verification is succeeding after pasting the
 // rotated secret into Mender's webhook config. 30s polling matches
 // the inbox badge cadence; the audit query is sub-millisecond.
-export function useLatestWebhookDelivery() {
+//
+// Pass `enabled` to gate the query — typically wired to
+// system_config.mender.webhook_configured so the page doesn't
+// poll the audit log every 30s when no webhook exists yet.
+export function useLatestWebhookDelivery(enabled = true) {
   return useQuery({
     queryKey: ["audit", "latest-webhook"] as const,
     queryFn: ({ signal }) =>
@@ -30,5 +34,6 @@ export function useLatestWebhookDelivery() {
         query: { action: "device.event_received", page_size: 1 },
       }),
     refetchInterval: 30_000,
+    enabled,
   });
 }

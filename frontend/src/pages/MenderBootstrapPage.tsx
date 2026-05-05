@@ -200,7 +200,10 @@ export function MenderBootstrapPage() {
 function WebhookSecretSection() {
   const cfg = useSystemConfig();
   const rotate = useRotateWebhookSecret();
-  const latestWebhook = useLatestWebhookDelivery();
+  // Only poll once a webhook secret has been generated — there's
+  // nothing to confirm before then, and the refetchInterval would
+  // otherwise hit the audit log every 30s for no signal.
+  const latestWebhook = useLatestWebhookDelivery(cfg.data?.mender.webhook_configured ?? false);
   const [revealed, setRevealed] = useState<{ secret: string; rotatedAt: string } | null>(null);
   const [copyOK, setCopyOK] = useState(false);
   const [error, setError] = useState<string | null>(null);

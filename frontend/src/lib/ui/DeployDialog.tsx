@@ -2,12 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useListDevices } from "../queries/devices";
 import { useListMyDevices } from "../queries/myDevices";
 import { useCreateDeployment } from "../queries/deployments";
-import { useAuth } from "../auth/hooks";
-import { roleHome } from "../auth/routes";
 import { ApiError } from "../api/client";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -27,14 +25,23 @@ type Props = {
 };
 
 // DeployDialog runs the "create a deployment" flow for both admins
-// and end users. The device picker is filtered by the channel
-// entry's device_types — the API rejects mismatched targets too,
-// but pre-filtering keeps the UI honest. Admins see every cached
-// device; end users see only their own.
+// and end users. The device picker is filtered by the listing's
+// device_types — the API rejects mismatched targets too, but
+// pre-filtering keeps the UI honest. The picker source and the
+// post-deploy redirect both follow the *current shell* (URL
+// prefix), so an admin previewing /me/* deploys against the
+// end-user device list, and an org admin in /listings deploys
+// against the admin device list scoped server-side to their orgs.
 export function DeployDialog({ open, onClose, release }: Props) {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const isAdmin = user?.role === "platform_admin";
+  const location = useLocation();
+  // The picker source uses the *current shell* rather than the
+  // caller's global role: an admin in /me/* gets the end-user
+  // device list (matches what they're previewing), an org admin
+  // in /listings (admin shell) gets the admin /devices list which
+  // the API scopes to their orgs server-side.
+  const inEndUserShell = location.pathname.startsWith("/me");
+  const isAdmin = !inEndUserShell;
   const create = useCreateDeployment();
 
   // Bumped from 200 to 2000 — the previous cap silently truncated
@@ -105,11 +112,14 @@ export function DeployDialog({ open, onClose, release }: Props) {
         device_ids: Array.from(selected),
       });
       onClose();
-      const home = roleHome(user?.role);
-      const detailPath =
-        home === "/me/devices"
-          ? `/me/deployments/${detail.deployment.id}`
-          : `/deployments/${detail.deployment.id}`;
+      // Land in whichever shell the caller deployed from. Using
+      // the URL prefix (instead of the caller's role) keeps the
+      // post-deploy detail page consistent with the page the
+      // dialog was opened from — works for org admins in /listings,
+      // for admins in /me/listings, and for plain end users.
+      const detailPath = inEndUserShell
+        ? `/me/deployments/${detail.deployment.id}`
+        : `/deployments/${detail.deployment.id}`;
       navigate(detailPath);
     } catch (err) {
       if (err instanceof ApiError) {

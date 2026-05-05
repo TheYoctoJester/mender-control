@@ -25,7 +25,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 
 	filter := audit.ListFilter{
 		Action:      q.Get("action"),
-		SubjectType: audit.SubjectType(q.Get("subject_type")),
+		SubjectType: normalizeAuditSubjectType(q.Get("subject_type")),
 		SubjectID:   q.Get("subject_id"),
 		PageRequest: pagination.PageRequest{
 			Cursor:  q.Get("cursor"),
@@ -229,4 +229,21 @@ func actorKey(e audit.Event) string {
 		return ""
 	}
 	return e.ActorID.String()
+}
+
+// normalizeAuditSubjectType maps SPA-friendly aliases to the
+// persisted subject_type values. The slice-8.1 rename kept
+// audit_events.subject_type='catalog_entry' for backward
+// compatibility (so old rows aren't rewritten); the SPA filter
+// dropdown shows "listing" as the human label and now sends
+// "listing" as the value, which we translate here. Unknown values
+// pass through unchanged so a future legitimate type doesn't get
+// silently dropped.
+func normalizeAuditSubjectType(v string) audit.SubjectType {
+	switch v {
+	case "listing":
+		return audit.SubjectListing // persists as "catalog_entry"
+	default:
+		return audit.SubjectType(v)
+	}
 }

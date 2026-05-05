@@ -18,21 +18,19 @@ const severityTone = {
   error: "danger",
 } as const;
 
-// Subject types the audit pipeline can stamp. Sourced from
-// internal/domain/audit/model.go's SubjectType enum. The
-// "catalog_entry" string is preserved verbatim for backward
-// compatibility (slice 8.1 renamed the constant to SubjectListing
-// but kept the persisted string); the dropdown shows "listing" for
-// readability. "channel" is a separate subject as of 2026-05-02 —
-// channel.* events emitted before that date appear under
-// "catalog_entry" because of an earlier mis-stamping; that history
-// is not rewritten.
+// Subject types the audit pipeline can stamp. The dropdown sends
+// human-friendly aliases the API normalizes server-side (e.g.
+// "listing" maps to audit.SubjectListing which still persists as
+// "catalog_entry" for backward compatibility with pre-rename rows);
+// the SPA never exposes the legacy string in the URL or option
+// value.
 const SUBJECT_TYPES: { value: string; label: string }[] = [
   { value: "user", label: "user" },
   { value: "device", label: "device" },
   { value: "deployment", label: "deployment" },
-  { value: "catalog_entry", label: "listing" },
+  { value: "listing", label: "listing" },
   { value: "channel", label: "channel" },
+  { value: "organization", label: "organization" },
   { value: "pat", label: "pat" },
   { value: "system", label: "system" },
 ];

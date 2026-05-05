@@ -20,6 +20,7 @@ import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Td, Th } from "../lib/ui/Table";
+import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
 import type { Listing } from "../lib/api/types";
@@ -123,6 +124,7 @@ function DeviceTypeChips({
 // pool of listings they can pull from.
 export function ListingsPage() {
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Listing | null>(null);
   const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
@@ -135,7 +137,7 @@ export function ListingsPage() {
   const prefillRelease = searchParams.get("create") ?? undefined;
 
   const list = useListListings({
-    q: search || undefined,
+    q: debouncedSearch || undefined,
     page_size: 50,
   });
 

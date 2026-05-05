@@ -15,6 +15,7 @@ import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
+import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
 import type { DeviceListItem, DeviceStatus } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
@@ -40,11 +41,13 @@ export function DevicesPage() {
   const [status, setStatus] = useState<DeviceStatus | "">("");
   const [deviceType, setDeviceType] = useState("");
   const [assignTarget, setAssignTarget] = useState<DeviceListItem | null>(null);
+  const debouncedSearch = useDebouncedValue(search);
+  const debouncedDeviceType = useDebouncedValue(deviceType);
 
   const devicesQ = useListDevices({
-    q: search || undefined,
+    q: debouncedSearch || undefined,
     status: status || undefined,
-    device_type: deviceType || undefined,
+    device_type: debouncedDeviceType || undefined,
     page_size: 50,
   });
 

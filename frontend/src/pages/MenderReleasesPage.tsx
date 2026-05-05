@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
 import { StatePanel } from "../lib/ui/StatePanel";
+import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
@@ -21,12 +22,13 @@ import { formatTimestamp } from "../lib/format";
 // for ~30s after submission so the freshly-synced rows show up.
 export function MenderReleasesPage() {
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search);
   const [polling, setPolling] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const list = useListMenderReleases({
-    q: search || undefined,
+    q: debouncedSearch || undefined,
     page_size: 200,
   });
   const sync = useTriggerMenderReleaseSync();

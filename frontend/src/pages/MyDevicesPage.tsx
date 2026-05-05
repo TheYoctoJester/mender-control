@@ -12,6 +12,7 @@ import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
+import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import type { DeviceListItem, DeviceStatus } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
 
@@ -28,11 +29,14 @@ export function MyDevicesPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<DeviceStatus | "">("");
   const [deviceType, setDeviceType] = useState("");
+  // Debounce so each keystroke doesn't fire a fetch.
+  const debouncedSearch = useDebouncedValue(search);
+  const debouncedDeviceType = useDebouncedValue(deviceType);
 
   const { data, isLoading, isError, error } = useListMyDevices({
-    q: search || undefined,
+    q: debouncedSearch || undefined,
     status: status || undefined,
-    device_type: deviceType || undefined,
+    device_type: debouncedDeviceType || undefined,
     page_size: 50,
   });
 

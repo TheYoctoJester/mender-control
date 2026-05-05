@@ -11,6 +11,7 @@ import { PasswordInput } from "../lib/ui/PasswordInput";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
+import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
 import type { UserRole } from "../lib/api/types";
 import { formatTimestamp, humanizeUserRole, humanizeUserStatus } from "../lib/format";
@@ -27,9 +28,10 @@ type CreateValues = z.infer<typeof createSchema>;
 export function UsersPage() {
   const [search, setSearch] = useState("");
   const [role, setRole] = useState<UserRole | "">("");
+  const debouncedSearch = useDebouncedValue(search);
 
   const list = useListUsers({
-    q: search || undefined,
+    q: debouncedSearch || undefined,
     role: role || undefined,
     page_size: 50,
   });

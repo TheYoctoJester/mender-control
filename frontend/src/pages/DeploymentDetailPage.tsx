@@ -65,7 +65,7 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
         <>
           Abort <code className="font-mono">{data.deployment.name}</code>?
           Devices already past install will continue, but no further
-          chunks will start.
+          {mode === "admin" ? " chunks " : " devices "}will start.
         </>
       ),
       confirmLabel: "Abort",
@@ -106,9 +106,20 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
             <div>
               <CardTitle>{data.deployment.name}</CardTitle>
               <p className="text-xs text-slate-500 dark:text-slate-400">
+                {/* End users don't have a model of "chunks" — that's
+                    an internal sharding artefact of the upstream
+                    deployment limit. Show only device count + start
+                    time for them; admins still see chunk math
+                    because they care about polling progress. */}
                 {data.deployment.device_count} device
-                {data.deployment.device_count === 1 ? "" : "s"} · {data.chunks.length} chunk
-                {data.chunks.length === 1 ? "" : "s"} · started{" "}
+                {data.deployment.device_count === 1 ? "" : "s"}
+                {mode === "admin" ? (
+                  <>
+                    {" "}· {data.chunks.length} chunk
+                    {data.chunks.length === 1 ? "" : "s"}
+                  </>
+                ) : null}{" "}
+                · started{" "}
                 {formatTimestamp(data.deployment.started_at ?? data.deployment.created_at)}
               </p>
             </div>
@@ -132,40 +143,49 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
         </CardBody>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Chunks</CardTitle>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Each chunk is one deployment on Mender Server. Mender's per-deployment device limit
-            keeps a single rollout from holding more than 5000 devices.
-          </p>
-        </CardHeader>
-        <CardBody className="p-0">
-          {!data.chunks.length ? (
-            <StatePanel kind="empty" message="No chunks yet." />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
-                <thead className="bg-slate-50 dark:bg-slate-950">
-                  <tr>
-                    <Th>Chunk</Th>
-                    <Th>Status</Th>
-                    <Th>Mender id</Th>
-                    <Th>Devices</Th>
-                    <Th>Last polled</Th>
-                    <Th>Next poll</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.chunks.map((c) => (
-                    <ChunkRow key={c.id} chunk={c} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardBody>
-      </Card>
+      {/* The Chunks card is admin-only. Chunks are this product's
+          shard of one logical deployment over Mender Server's
+          per-deployment device limit; an end user's mental model
+          is "my deployment" singular and the chunk decomposition
+          plus per-chunk Mender ids and poll timestamps are noise
+          to them. The header card already carries the per-status
+          aggregate that matters: "X of Y devices done". */}
+      {mode === "admin" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Chunks</CardTitle>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Each chunk is one deployment on Mender Server. Mender's per-deployment device
+              limit keeps a single rollout from holding more than 5000 devices.
+            </p>
+          </CardHeader>
+          <CardBody className="p-0">
+            {!data.chunks.length ? (
+              <StatePanel kind="empty" message="No chunks yet." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+                  <thead className="bg-slate-50 dark:bg-slate-950">
+                    <tr>
+                      <Th>Chunk</Th>
+                      <Th>Status</Th>
+                      <Th>Mender id</Th>
+                      <Th>Devices</Th>
+                      <Th>Last polled</Th>
+                      <Th>Next poll</Th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {data.chunks.map((c) => (
+                      <ChunkRow key={c.id} chunk={c} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }

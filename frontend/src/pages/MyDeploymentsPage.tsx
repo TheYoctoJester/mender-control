@@ -24,7 +24,7 @@ export function MyDeploymentsPage() {
         <CardHeader>
           <CardTitle>My deployments</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Rollouts you've started. Status updates as the worker polls Mender.
+            Rollouts you've started. Status refreshes automatically as devices report in.
           </p>
         </CardHeader>
         <CardBody className="p-0">

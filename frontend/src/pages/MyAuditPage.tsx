@@ -2,7 +2,11 @@ import { useListMyAudit } from "../lib/queries/myAudit";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
-import { formatTimestamp } from "../lib/format";
+import {
+  formatTimestamp,
+  humanizeAuditAction,
+  humanizeAuditSubject,
+} from "../lib/format";
 import type { AuditEvent } from "../lib/api/types";
 
 const severityTone: Record<AuditEvent["severity"], "neutral" | "warning" | "danger"> = {
@@ -44,7 +48,9 @@ export function MyAuditPage() {
                 <li key={e.id} className="px-4 py-3 text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div className="flex items-baseline gap-2">
-                      <code className="text-xs">{e.action}</code>
+                      <span className="font-medium text-slate-800 dark:text-slate-100">
+                        {humanizeAuditAction(e.action)}
+                      </span>
                       <Pill tone={severityTone[e.severity]}>{e.severity}</Pill>
                     </div>
                     <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
@@ -59,7 +65,7 @@ export function MyAuditPage() {
                     ) : (
                       <>by <em>system</em></>
                     )}{" "}
-                    on <code>{e.subject.type}</code>{" "}
+                    on {humanizeAuditSubject(e.subject.type)}{" "}
                     <code className="font-mono">{e.subject.id.slice(0, 8)}…</code>
                   </div>
                 </li>

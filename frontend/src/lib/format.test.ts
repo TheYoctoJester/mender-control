@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   formatDate,
   formatTimestamp,
+  humanizeAuditAction,
+  humanizeAuditSubject,
   humanizeAutoRejectReason,
   humanizePATState,
 } from "./format";
@@ -64,6 +66,62 @@ describe("humanizeAutoRejectReason", () => {
     // the SPA hasn't been updated for renders as the raw value
     // rather than a vague placeholder, so debugging stays cheap.
     expect(humanizeAutoRejectReason("future_reason_x")).toBe("future_reason_x");
+  });
+});
+
+describe("humanizeAuditSubject", () => {
+  it.each([
+    ["user", "user"],
+    ["device", "device"],
+    ["deployment", "deployment"],
+    ["channel", "channel"],
+    ["organization", "organization"],
+    ["pat", "Mender connection"],
+    ["system", "system config"],
+  ])("maps known subject %s to %s", (input, want) => {
+    expect(humanizeAuditSubject(input)).toBe(want);
+  });
+
+  it("collapses both catalog_entry and listing to listing", () => {
+    // The slice-8.1 vocabulary rename kept audit rows as
+    // "catalog_entry"; new rows write "listing". The SPA must
+    // surface the same label for both so users don't see the
+    // implementation history.
+    expect(humanizeAuditSubject("catalog_entry")).toBe("listing");
+    expect(humanizeAuditSubject("listing")).toBe("listing");
+  });
+
+  it("falls through verbatim for unknown subject types", () => {
+    expect(humanizeAuditSubject("future_subject")).toBe("future_subject");
+  });
+});
+
+describe("humanizeAuditAction", () => {
+  it.each([
+    ["user.login", "Signed in"],
+    ["user.login_failed", "Failed sign-in attempt"],
+    ["user.logout", "Signed out"],
+    ["claim.auto_reject", "Device claim auto-rejected"],
+    ["ownership.assign", "Device assigned"],
+    ["deployment.create", "Deployment started"],
+    ["listing.artifact_download", "Artifact downloaded"],
+    ["impersonation.start", "Impersonation started"],
+  ])("maps known action %s to %s", (input, want) => {
+    expect(humanizeAuditAction(input)).toBe(want);
+  });
+
+  it("falls back to a friendly form for unknown actions", () => {
+    // "channel.future_action" → "Future action" — drops the
+    // dotted prefix, replaces underscores with spaces, capitalises.
+    expect(humanizeAuditAction("channel.future_action")).toBe("Future action");
+  });
+
+  it("handles actions without a dot", () => {
+    expect(humanizeAuditAction("standalone_action")).toBe("Standalone action");
+  });
+
+  it("returns the raw value for an empty string fallback path", () => {
+    expect(humanizeAuditAction("")).toBe("");
   });
 });
 

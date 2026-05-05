@@ -8,7 +8,7 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import type { AuditEvent, ListAuditParams } from "../lib/api/types";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizeAuditSubject } from "../lib/format";
 
 const severityTone = {
   info: "neutral",
@@ -291,7 +291,7 @@ export function AuditPage() {
                           <Td>
                             {e.subject.type ? (
                               <span className="text-xs text-slate-600 dark:text-slate-400">
-                                {e.subject.type === "catalog_entry" ? "listing" : e.subject.type}
+                                {humanizeAuditSubject(e.subject.type)}
                                 {e.subject.id ? ` ${e.subject.id.slice(0, 8)}…` : ""}
                               </span>
                             ) : (

@@ -103,6 +103,140 @@ export function humanizeOrgMemberRole(role: string): string {
   }
 }
 
+// humanizeAuditSubject maps an audit row's subject_type into a
+// label fit for end-user surfaces. The wire form persists slice-6
+// "catalog_entry" alongside the slice-8.1 "listing" rename
+// (audit rows are append-only — see internal/domain/audit/model.go);
+// the SPA collapses both to "listing" so users don't see the
+// implementation history. Unknown values pass through verbatim.
+export function humanizeAuditSubject(type: string): string {
+  switch (type) {
+    case "user":
+      return "user";
+    case "device":
+      return "device";
+    case "deployment":
+      return "deployment";
+    case "catalog_entry":
+    case "listing":
+      return "listing";
+    case "channel":
+      return "channel";
+    case "organization":
+      return "organization";
+    case "pat":
+      return "Mender connection";
+    case "system":
+      return "system config";
+    default:
+      return type;
+  }
+}
+
+// humanizeAuditAction maps an audit action code (e.g. "user.login_failed")
+// into a human-readable label. The vocabulary lives in
+// internal/domain/audit/model.go; keep the most common ones
+// explicit so end-user copy stays readable, and fall back to a
+// title-cased form for the long tail and any future codes the
+// SPA hasn't been updated for.
+export function humanizeAuditAction(action: string): string {
+  switch (action) {
+    case "user.login":
+      return "Signed in";
+    case "user.login_failed":
+      return "Failed sign-in attempt";
+    case "user.logout":
+      return "Signed out";
+    case "user.create":
+      return "User created";
+    case "user.update":
+      return "User updated";
+    case "user.disable":
+      return "User disabled";
+    case "user.enable":
+      return "User enabled";
+    case "user.password_reset":
+      return "Password reset";
+    case "claim.create":
+      return "Device claim submitted";
+    case "claim.cancel":
+      return "Device claim cancelled";
+    case "claim.accept":
+      return "Device claim accepted";
+    case "claim.reject":
+      return "Device claim rejected";
+    case "claim.auto_reject":
+      return "Device claim auto-rejected";
+    case "ownership.assign":
+      return "Device assigned";
+    case "ownership.unassign":
+      return "Device unassigned";
+    case "ownership.reassign":
+      return "Device reassigned";
+    case "deployment.create":
+      return "Deployment started";
+    case "deployment.abort":
+      return "Deployment aborted";
+    case "device.event_received":
+      return "Device event received";
+    case "listing.artifact_download":
+      return "Artifact downloaded";
+    case "listing.create":
+      return "Listing created";
+    case "listing.update":
+      return "Listing updated";
+    case "listing.delete":
+      return "Listing deleted";
+    case "channel.create":
+      return "Channel created";
+    case "channel.update":
+      return "Channel updated";
+    case "channel.delete":
+      return "Channel deleted";
+    case "channel.listing.attach":
+      return "Listing attached to channel";
+    case "channel.listing.detach":
+      return "Listing detached from channel";
+    case "channel.subscriber.add":
+      return "Subscribed to channel";
+    case "channel.subscriber.remove":
+      return "Unsubscribed from channel";
+    case "channel.org_subscriber.add":
+      return "Organization subscribed to channel";
+    case "channel.org_subscriber.remove":
+      return "Organization unsubscribed from channel";
+    case "organization.create":
+      return "Organization created";
+    case "organization.update":
+      return "Organization updated";
+    case "organization.delete":
+      return "Organization deleted";
+    case "organization.member.add":
+      return "Added to organization";
+    case "organization.member.remove":
+      return "Removed from organization";
+    case "organization.member.role_change":
+      return "Organization role changed";
+    case "system.config_change":
+      return "System config changed";
+    case "pat.configure":
+      return "Mender connection configured";
+    case "impersonation.start":
+      return "Impersonation started";
+    case "impersonation.stop":
+      return "Impersonation stopped";
+    default: {
+      // Generic fallback: drop the dotted prefix and replace
+      // underscores with spaces, capitalising the first letter.
+      // Keeps a future "foo.bar_baz_qux" readable as "Bar baz qux"
+      // until someone adds it explicitly above.
+      const tail = action.includes(".") ? action.slice(action.indexOf(".") + 1) : action;
+      const prose = tail.replace(/_/g, " ");
+      return prose ? prose.charAt(0).toUpperCase() + prose.slice(1) : action;
+    }
+  }
+}
+
 // humanizePATState renders the wire enum used by
 // /api/v1/system/config's mender.pat_state field. The
 // "expiring_imminent" value reads ungrammatically as "expiring

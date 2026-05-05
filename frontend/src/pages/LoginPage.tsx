@@ -15,6 +15,7 @@ import { ApiError } from "../lib/api/client";
 const schema = z.object({
   email: z.string().email("Enter a valid email"),
   password: z.string().min(1, "Password is required"),
+  remember_me: z.boolean().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -32,7 +33,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: "", password: "", remember_me: false },
   });
 
   useEffect(() => {
@@ -46,7 +47,11 @@ export function LoginPage() {
   async function onSubmit(values: FormValues) {
     setServerError(null);
     try {
-      const u = await login(values);
+      const u = await login({
+        email: values.email,
+        password: values.password,
+        remember_me: values.remember_me,
+      });
       navigate(roleHome(u.role), { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -118,6 +123,14 @@ export function LoginPage() {
                 {...register("password")}
               />
             </Field>
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand dark:border-slate-700 dark:bg-slate-900"
+                {...register("remember_me")}
+              />
+              Keep me signed in for 30 days
+            </label>
             {serverError ? (
               <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
                 {serverError}

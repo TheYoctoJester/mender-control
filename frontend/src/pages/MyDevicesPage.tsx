@@ -168,7 +168,12 @@ export function MyDevicesPage() {
                           ) : !d.active_owner_id ? (
                             <Pill tone="neutral">unassigned</Pill>
                           ) : (
-                            <span className="text-xs text-slate-400">other</span>
+                            <span
+                              className="text-xs text-slate-500 dark:text-slate-400"
+                              title="Another member of your organization owns this device. Ask your admin if you need access."
+                            >
+                              another user
+                            </span>
                           )}
                         </Td>
                         <Td>

@@ -117,6 +117,35 @@ export function MyDevicesPage() {
         </CardBody>
       </Card>
 
+      {/* Orientation panel: surfaces only on first sign-in (no
+          devices yet, not an admin previewing the end-user view).
+          Without it, a new end user lands on a bare empty state
+          and has no signal that the portal is doing anything for
+          them — a recurring "looks empty, is it broken?" question
+          on demos. */}
+      {!isLoading && !isError && !data?.items.length && !isAdminPreview ? (
+        <Card>
+          <CardBody>
+            <div className="flex flex-col gap-2 text-sm text-slate-700 dark:text-slate-200">
+              <p className="font-medium">Welcome.</p>
+              <p>
+                This is your fleet portal. Once your admin assigns one of the organization's
+                devices to you, it shows up here — you can then view its status, browse
+                releases your admin has made available to you, and start a deployment.
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Don't see a device you expect? Ask your admin to assign it to you, or visit{" "}
+                <Link to="/me/channels" className="underline">
+                  Releases
+                </Link>{" "}
+                to see what's available — claiming an unassigned device is also possible
+                from the list below.
+              </p>
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
+
       <Card>
         <CardBody className="p-0">
           {isLoading ? (

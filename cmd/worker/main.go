@@ -28,8 +28,16 @@ var version = "dev"
 
 func main() {
 	var configFile string
+	var showVersion bool
 	flag.StringVar(&configFile, "config-file", os.Getenv("MENDER_CONTROL_CONFIG_FILE"), "optional YAML overlay")
+	flag.BoolVar(&showVersion, "version", false, "print version and exit")
+	flag.BoolVar(&showVersion, "v", false, "print version and exit (shorthand)")
 	flag.Parse()
+
+	if showVersion {
+		fmt.Printf("mender-control worker %s\n", version)
+		return
+	}
 
 	if err := run(configFile); err != nil {
 		fmt.Fprintf(os.Stderr, "mender-control worker %s: %v\n", version, err)

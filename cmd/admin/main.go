@@ -35,7 +35,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return errors.New("no subcommand")
 	}
 	switch args[0] {
-	case "version":
+	case "version", "-v", "--version":
 		fmt.Fprintln(stdout, version)
 		return nil
 	case "user":

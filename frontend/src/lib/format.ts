@@ -102,3 +102,26 @@ export function humanizeOrgMemberRole(role: string): string {
       return role;
   }
 }
+
+// humanizePATState renders the wire enum used by
+// /api/v1/system/config's mender.pat_state field. The
+// "expiring_imminent" value reads ungrammatically as "expiring
+// imminent" if naively underscore-stripped; this hand-maps the
+// known values and falls back to a stripped form for anything
+// new the SPA hasn't been updated for.
+export function humanizePATState(state: string): string {
+  switch (state) {
+    case "valid":
+      return "valid";
+    case "expiring_soon":
+      return "expiring soon";
+    case "expiring_imminent":
+      return "expires very soon";
+    case "invalid":
+      return "invalid";
+    case "unconfigured":
+      return "not configured";
+    default:
+      return state.replace(/_/g, " ");
+  }
+}

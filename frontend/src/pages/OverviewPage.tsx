@@ -3,7 +3,7 @@ import { useAdminOverview } from "../lib/queries/overview";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizePATState } from "../lib/format";
 
 // OverviewPage is the admin landing page. Aggregates fleet,
 // deployment, channel, and Mender PAT state into four small
@@ -215,27 +215,6 @@ function MenderCard({
       </CardBody>
     </Card>
   );
-}
-
-// humanizePATState converts the wire enum value into something
-// readable. "expiring_imminent" reads ungrammatically as "expiring
-// imminent" if we just replace underscores; this maps the values
-// we care about and falls back to the underscore-stripped form.
-function humanizePATState(s: string): string {
-  switch (s) {
-    case "valid":
-      return "valid";
-    case "expiring_soon":
-      return "expiring soon";
-    case "expiring_imminent":
-      return "expires very soon";
-    case "invalid":
-      return "invalid";
-    case "unconfigured":
-      return "not configured";
-    default:
-      return s.replace(/_/g, " ");
-  }
 }
 
 // freshnessFor derives a tone+label for the PAT-verified staleness

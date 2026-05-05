@@ -8,7 +8,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
-import { formatTimestamp } from "../lib/format";
+import { formatTimestamp, humanizePATState } from "../lib/format";
 
 const hexColor = z
   .string()
@@ -200,7 +200,7 @@ export function SystemConfigPage() {
             label="PAT state"
             value={
               <Pill tone={patStateTone[data.mender.pat_state] ?? "neutral"}>
-                {data.mender.pat_state}
+                {humanizePATState(data.mender.pat_state)}
               </Pill>
             }
           />

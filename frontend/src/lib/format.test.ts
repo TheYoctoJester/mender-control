@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatTimestamp, humanizeAutoRejectReason } from "./format";
+import {
+  formatDate,
+  formatTimestamp,
+  humanizeAutoRejectReason,
+  humanizePATState,
+} from "./format";
 
 // We pin the timezone via TZ at the test runner level if needed, but
 // for these assertions we feed timestamps that survive timezone drift
@@ -59,5 +64,23 @@ describe("humanizeAutoRejectReason", () => {
     // the SPA hasn't been updated for renders as the raw value
     // rather than a vague placeholder, so debugging stays cheap.
     expect(humanizeAutoRejectReason("future_reason_x")).toBe("future_reason_x");
+  });
+});
+
+describe("humanizePATState", () => {
+  it.each([
+    ["valid", "valid"],
+    ["expiring_soon", "expiring soon"],
+    ["expiring_imminent", "expires very soon"],
+    ["invalid", "invalid"],
+    ["unconfigured", "not configured"],
+  ])("translates %s to %s", (input, want) => {
+    expect(humanizePATState(input)).toBe(want);
+  });
+
+  it("strips underscores for unknown values rather than emitting raw enums", () => {
+    // A future PAT state the SPA hasn't been updated for must not
+    // surface as e.g. "rotation_failed" with the underscore.
+    expect(humanizePATState("rotation_failed")).toBe("rotation failed");
   });
 });

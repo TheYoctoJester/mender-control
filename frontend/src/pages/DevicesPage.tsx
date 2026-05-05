@@ -16,6 +16,7 @@ import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
+import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
 import type { DeviceListItem, DeviceStatus } from "../lib/api/types";
@@ -431,28 +432,30 @@ function OwnerOptgroup({
 }
 
 // SyncDevicesNowButton enqueues a one-off device_sync worker job
-// (POST /api/v1/system/mender/sync-devices) and refetches the
-// device list a beat later so the freshly-synced rows appear
-// without a manual refresh. Disabled while pending; surfaces a
-// transient "Synced" confirmation pill on success.
+// (POST /api/v1/system/mender/sync-devices). On success, the
+// confirmation pill appears immediately ("Sync queued") and the
+// device list is refetched a beat later once the worker has had
+// time to complete on a small fleet.
+//
+// Both the confirmation pill and the error string auto-dismiss via
+// useAutoDismiss, which owns the timer cleanup; the previous nested-
+// setTimeout chain leaked timers on unmount and double-clicks.
 function SyncDevicesNowButton({ onSynced }: { onSynced: () => void }) {
   const trigger = useTriggerDeviceSync();
-  const [justSynced, setJustSynced] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useAutoDismiss(4000);
+  const [error, setError] = useAutoDismiss(6000);
 
   async function onClick() {
     setError(null);
-    setJustSynced(false);
+    setConfirmation(null);
     try {
       await trigger.mutateAsync();
+      setConfirmation("Sync queued");
       // The worker normally completes within a couple seconds on
-      // a small fleet; refetch a beat later so the freshly-synced
-      // rows show up.
-      window.setTimeout(() => {
-        onSynced();
-        setJustSynced(true);
-        window.setTimeout(() => setJustSynced(false), 3500);
-      }, 1500);
+      // a small fleet; refetch shortly after so the freshly-synced
+      // rows show up. Stale-by-default React-Query keys mean a
+      // race-loser refetch is harmless.
+      window.setTimeout(onSynced, 1500);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message || "Could not enqueue sync.");
@@ -465,8 +468,8 @@ function SyncDevicesNowButton({ onSynced }: { onSynced: () => void }) {
   return (
     <div className="flex items-center gap-2">
       {error ? <span className="text-xs text-red-600">{error}</span> : null}
-      {justSynced ? (
-        <span className="text-xs text-emerald-700 dark:text-emerald-400">Sync requested</span>
+      {confirmation ? (
+        <span className="text-xs text-emerald-700 dark:text-emerald-400">{confirmation}</span>
       ) : null}
       <Button
         size="sm"
@@ -474,7 +477,7 @@ function SyncDevicesNowButton({ onSynced }: { onSynced: () => void }) {
         onClick={() => void onClick()}
         disabled={trigger.isPending}
       >
-        {trigger.isPending ? "Enqueueing…" : "Sync now"}
+        {trigger.isPending ? "Queueing…" : "Sync now"}
       </Button>
     </div>
   );

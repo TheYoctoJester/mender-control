@@ -157,11 +157,15 @@ function MenderCard({
           ? "danger"
           : "neutral";
 
-  // Worker freshness: anything older than ~2× the configured sync
-  // interval is suspicious. The worker updates pat_last_verified_at
-  // on every successful device_sync so a long gap means the worker
-  // is down, the PAT was silently rejected, or the queue is stuck.
-  const sync = workerFreshness(
+  // pat_last_verified_at is bumped both by the API on PUT
+  // /system/mender/pat (the initial probe) and by the worker on
+  // every successful device_sync. The freshness pill labels the
+  // row "PAT verified" — the underlying semantic of the field —
+  // rather than "device sync", which would lie immediately after
+  // a probe-only configure. A long gap still means trouble (worker
+  // down, queue stuck, or PAT silently revoked) so the staleness
+  // tone calculation is unchanged.
+  const verified = freshnessFor(
     health.pat_last_verified_at,
     health.device_sync_interval_seconds,
     health.pat_state,
@@ -195,12 +199,12 @@ function MenderCard({
             <dd className="truncate font-mono">{health.server_url || "—"}</dd>
           </div>
           <div>
-            <dt className="text-slate-400">device sync</dt>
+            <dt className="text-slate-400">PAT verified</dt>
             <dd className="flex items-center gap-2">
               <span className="font-mono">
                 {formatTimestamp(health.pat_last_verified_at)}
               </span>
-              <Pill tone={sync.tone}>{sync.label}</Pill>
+              <Pill tone={verified.tone}>{verified.label}</Pill>
             </dd>
           </div>
           <div>
@@ -234,11 +238,11 @@ function humanizePATState(s: string): string {
   }
 }
 
-// workerFreshness derives a tone+label for the device-sync staleness
-// pill. Returns "n/a" for unconfigured PATs and the never-synced
-// case (no point alarming on a fresh deployment); "fresh" inside
-// one sync interval; "ageing" up to 2x; "stale" past that.
-function workerFreshness(
+// freshnessFor derives a tone+label for the PAT-verified staleness
+// pill. Returns "not yet" for unconfigured PATs and the never-
+// verified case (no point alarming on a fresh deployment); "fresh"
+// inside one sync interval; "ageing" up to 2x; "stale" past that.
+function freshnessFor(
   lastVerifiedAt: string | null,
   intervalSeconds: number,
   patState: string,

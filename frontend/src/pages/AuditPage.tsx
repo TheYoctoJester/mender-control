@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import type { Fragment as FragmentType } from "react";
+import { Fragment } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useListAudit } from "../lib/queries/audit";
 import { useListUsers } from "../lib/queries/users";
@@ -7,7 +9,7 @@ import { Field, Input, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
-import type { ListAuditParams } from "../lib/api/types";
+import type { AuditEvent, ListAuditParams } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
 
 const severityTone = {
@@ -90,6 +92,19 @@ export function AuditPage() {
     }
     return items;
   }, [data?.items, subjectIDPartial]);
+
+  // Tracks which audit row IDs are currently expanded to show
+  // metadata. We hold a Set to permit multiple-open rows; a sharp
+  // admin comparing two events benefits from seeing both at once.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  function toggleExpanded(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   function clearFilters() {
     setActionExact("");
@@ -223,6 +238,7 @@ export function AuditPage() {
               <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
                 <thead className="bg-slate-50 dark:bg-slate-950">
                   <tr>
+                    <Th>{" "}</Th>
                     <Th>Timestamp</Th>
                     <Th>Severity</Th>
                     <Th>Actor</Th>
@@ -231,38 +247,70 @@ export function AuditPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredItems.map((e) => (
-                    <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
-                      <Td>
-                        <span className="font-mono text-xs">
-                          {formatTimestamp(e.occurred_at)}
-                        </span>
-                      </Td>
-                      <Td>
-                        <Pill tone={severityTone[e.severity] ?? "neutral"}>{e.severity}</Pill>
-                      </Td>
-                      <Td>
-                        {e.actor ? (
-                          e.actor.email
-                        ) : (
-                          <span className="text-slate-400">system</span>
-                        )}
-                      </Td>
-                      <Td>
-                        <code className="text-xs">{e.action}</code>
-                      </Td>
-                      <Td>
-                        {e.subject.type ? (
-                          <span className="text-xs text-slate-600 dark:text-slate-400">
-                            {e.subject.type === "catalog_entry" ? "listing" : e.subject.type}
-                            {e.subject.id ? ` ${e.subject.id.slice(0, 8)}…` : ""}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </Td>
-                    </tr>
-                  ))}
+                  {filteredItems.map((e) => {
+                    const md = e.metadata ?? {};
+                    const hasMetadata = Object.keys(md).length > 0;
+                    const isOpen = expanded.has(e.id);
+                    return (
+                      <Fragment key={e.id}>
+                        <tr
+                          className={
+                            "hover:bg-slate-50 dark:hover:bg-slate-900 " +
+                            (hasMetadata ? "cursor-pointer" : "")
+                          }
+                          onClick={hasMetadata ? () => toggleExpanded(e.id) : undefined}
+                        >
+                          <Td>
+                            {hasMetadata ? (
+                              <span
+                                aria-hidden
+                                className="inline-block w-3 select-none text-slate-500 dark:text-slate-400"
+                              >
+                                {isOpen ? "▾" : "▸"}
+                              </span>
+                            ) : (
+                              <span aria-hidden className="inline-block w-3" />
+                            )}
+                          </Td>
+                          <Td>
+                            <span className="font-mono text-xs">
+                              {formatTimestamp(e.occurred_at)}
+                            </span>
+                          </Td>
+                          <Td>
+                            <Pill tone={severityTone[e.severity] ?? "neutral"}>{e.severity}</Pill>
+                          </Td>
+                          <Td>
+                            {e.actor ? (
+                              e.actor.email
+                            ) : (
+                              <span className="text-slate-400">system</span>
+                            )}
+                          </Td>
+                          <Td>
+                            <code className="text-xs">{e.action}</code>
+                          </Td>
+                          <Td>
+                            {e.subject.type ? (
+                              <span className="text-xs text-slate-600 dark:text-slate-400">
+                                {e.subject.type === "catalog_entry" ? "listing" : e.subject.type}
+                                {e.subject.id ? ` ${e.subject.id.slice(0, 8)}…` : ""}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </Td>
+                        </tr>
+                        {isOpen && hasMetadata ? (
+                          <tr className="bg-slate-50 dark:bg-slate-950">
+                            <Td colSpan={6}>
+                              <AuditMetadataPanel event={e} />
+                            </Td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -272,3 +320,53 @@ export function AuditPage() {
     </div>
   );
 }
+
+// AuditMetadataPanel renders the per-event metadata blob in two
+// shapes: a compact key/value list for shallow string/number
+// values, and a pretty-printed JSON block for nested objects /
+// arrays (e.g. `changes` on user.update). The full subject id is
+// also surfaced here since the table truncates it for layout.
+function AuditMetadataPanel({ event }: { event: AuditEvent }) {
+  const md = event.metadata ?? {};
+  const entries = Object.entries(md);
+  const simple = entries.filter(([, v]) => isSimpleValue(v));
+  const complex = entries.filter(([, v]) => !isSimpleValue(v));
+  return (
+    <div className="flex flex-col gap-3 px-2 py-3">
+      <div className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+        <div className="flex items-baseline gap-2">
+          <span className="font-medium text-slate-500 dark:text-slate-400">event id</span>
+          <code className="font-mono text-slate-700 dark:text-slate-300">{event.id}</code>
+        </div>
+        {event.subject.id ? (
+          <div className="flex items-baseline gap-2">
+            <span className="font-medium text-slate-500 dark:text-slate-400">subject id</span>
+            <code className="font-mono text-slate-700 dark:text-slate-300">{event.subject.id}</code>
+          </div>
+        ) : null}
+        {simple.map(([k, v]) => (
+          <div key={k} className="flex items-baseline gap-2">
+            <span className="font-medium text-slate-500 dark:text-slate-400">{k}</span>
+            <span className="font-mono text-slate-700 dark:text-slate-300">{String(v)}</span>
+          </div>
+        ))}
+      </div>
+      {complex.length > 0 ? (
+        <pre className="max-h-96 overflow-auto rounded-md bg-white p-2 font-mono text-[0.7rem] text-slate-800 dark:bg-slate-900 dark:text-slate-200">
+          {JSON.stringify(Object.fromEntries(complex), null, 2)}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
+function isSimpleValue(v: unknown): boolean {
+  if (v === null || v === undefined) return false;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return true;
+  return false;
+}
+
+// Defensive: keep Fragment alive in the bundle for the Vite tree-
+// shaker even though it's used inline above.
+const _frag: typeof FragmentType = Fragment;
+void _frag;

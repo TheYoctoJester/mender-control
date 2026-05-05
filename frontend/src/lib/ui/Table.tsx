@@ -36,13 +36,16 @@ export function Td({
   children,
   className,
   align = "left",
+  colSpan,
 }: {
   children: ReactNode;
   className?: string;
   align?: "left" | "right";
+  colSpan?: number;
 }) {
   return (
     <td
+      colSpan={colSpan}
       className={cn(
         "px-4 py-2 text-sm",
         align === "right" ? "text-right" : "",

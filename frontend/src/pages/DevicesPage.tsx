@@ -299,9 +299,9 @@ function AssignDialog({
   onClose,
 }: {
   device: DeviceListItem | null;
-  // Every assignable user (admins + end_users). The dialog
-  // optgroups them so admin targets are visually distinct from
-  // end_user targets without hiding either.
+  // Every assignable user. The dialog optgroups them by global
+  // role so platform-admin targets are visually distinct from
+  // regular-user targets without hiding either.
   candidates: { id: string; email: string; display_name: string; role: string }[];
   onClose: () => void;
 }) {

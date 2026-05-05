@@ -5,11 +5,12 @@ manufacturer-oriented model into a customer-end-user-oriented model, on top of
 the existing Mender APIs. See [`docs/planning/01-overview.md`](docs/planning/01-overview.md)
 for the full product framing.
 
-This repository is in **slice 4.2** of the v1 implementation: auth + users +
-sessions + audit log + Mender bootstrap probe + PAT persistence + system
-config + device cache + a `SyncDevices` function that pulls from Mender.
-**The worker subsystem (slice 4.3) is the next step**; until it lands, the
-device cache is populated only by manual code invocation.
+The product is past its core build-out: authentication, users + sessions,
+audit log, Mender bootstrap, device cache + worker, ownerships, a curated
+release catalog (channels + listings), end-user releases / deployments,
+artifact download, organizations as a logical-multi-tenancy scope,
+the device-claim workflow, and an admin Inbox. The remaining major
+roadmap item is a Helm chart (slice 10).
 
 Current operational state, end-to-end test recipe, and resume notes for the
 next session live in **[`docs/PROGRESS.md`](docs/PROGRESS.md)**. Read that
@@ -32,8 +33,9 @@ The repository follows the layout in [`docs/planning/09-conventions.md`](docs/pl
 
 ## Toolchain
 
-- Go 1.23+
+- Go 1.25+
 - PostgreSQL 16+
+- Node 22+ and pnpm (for the React SPA)
 - Docker (for `make dev-up` and Testcontainers integration tests)
 
 Optional but recommended: `golangci-lint`, `gofumpt`, `goimports`, `sqlc`,

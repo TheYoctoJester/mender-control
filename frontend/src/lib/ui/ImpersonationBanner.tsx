@@ -34,13 +34,11 @@ export function ImpersonationBanner() {
     <div className="border-b border-amber-300 bg-amber-100 px-4 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-900 dark:text-amber-100">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
         <div>
-          You're impersonating <strong>{user.email}</strong>
-          {user.role === "platform_admin" ? (
-            " as a platform admin"
-          ) : (
-            " as a regular user"
-          )}
-          ; signed in as <strong>{impersonator.email}</strong>.
+          {/* The handler refuses to impersonate platform admins, so
+              user.role here is always "regular". The previous
+              two-armed conditional carried a dead branch. */}
+          You're impersonating <strong>{user.email}</strong>; signed in as{" "}
+          <strong>{impersonator.email}</strong>.
         </div>
         <div className="flex items-center gap-2">
           {error ? <span className="text-red-700 dark:text-red-300">{error}</span> : null}

@@ -136,6 +136,18 @@ func (c *Config) Validate() error {
 		if c.Auth.MasterKeyB64 == "" {
 			errs = append(errs, errors.New("auth.master_key: required in production"))
 		}
+		// Refuse plaintext cookies in production. Without this guard
+		// an operator can set MENDER_CONTROL_ENV=production AND
+		// MENDER_CONTROL_COOKIE_SECURE=false (e.g. when bringing up
+		// a dev preview behind a real DNS name) and the binary will
+		// happily ship session cookies over HTTP. The env-default is
+		// already "true"; this Validate() catches the explicit
+		// override.
+		if !c.Auth.CookieSecure {
+			errs = append(errs, errors.New(
+				"auth.cookie_secure: must be true in production "+
+					"(set MENDER_CONTROL_COOKIE_SECURE=true or run behind HTTPS termination)"))
+		}
 	}
 
 	if _, err := parseLogLevel(c.LogLevel); err != nil {

@@ -20,6 +20,7 @@ func validProductionConfig() *Config {
 			RememberMeDuration:   24 * time.Hour,
 			SessionSigningKeyB64: "key",
 			MasterKeyB64:         "key",
+			CookieSecure:         true,
 		},
 	}
 }
@@ -59,6 +60,27 @@ func TestConfig_Validate_AllowsMissingKeysInDevelopment(t *testing.T) {
 	c.Auth.MasterKeyB64 = ""
 	if err := c.Validate(); err != nil {
 		t.Errorf("development config should not require keys: %v", err)
+	}
+}
+
+func TestConfig_Validate_DemandsCookieSecureInProduction(t *testing.T) {
+	c := validProductionConfig()
+	c.Auth.CookieSecure = false
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("expected error for production env with cookie_secure=false")
+	}
+	if !strings.Contains(err.Error(), "cookie_secure") {
+		t.Errorf("expected cookie_secure error, got %v", err)
+	}
+}
+
+func TestConfig_Validate_AllowsCookieSecureFalseInDevelopment(t *testing.T) {
+	c := validProductionConfig()
+	c.Env = EnvDevelopment
+	c.Auth.CookieSecure = false
+	if err := c.Validate(); err != nil {
+		t.Errorf("development should allow cookie_secure=false: %v", err)
 	}
 }
 

@@ -68,21 +68,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (req: LoginRequest) => {
-    const res = await apiRequest<{ user: UserBrief }>("/api/v1/auth/login", {
+    const res = await apiRequest<{
+      user: UserBrief;
+      admin_organization_ids?: string[] | null;
+    }>("/api/v1/auth/login", {
       method: "POST",
       body: req,
     });
     setUser(res.user);
     setImpersonator(null);
-    // login response is thinner than /auth/me — we don't get the
-    // admin_organization_ids list here. Trigger an /auth/me round-trip
-    // so the org-admin gates resolve correctly on first paint.
-    void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
-      setAdminOrganizationIDs(me.admin_organization_ids ?? []);
-    }).catch(() => {
-      // best-effort: leave the list empty until refresh.
-      setAdminOrganizationIDs([]);
-    });
+    // The login response now carries admin_organization_ids itself
+    // so the org-admin gates resolve correctly on first paint
+    // without the previous flicker. The /auth/me follow-up still
+    // happens via refresh() if the field is missing for any reason.
+    if (res.admin_organization_ids !== undefined) {
+      setAdminOrganizationIDs(res.admin_organization_ids ?? []);
+    } else {
+      void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
+        setAdminOrganizationIDs(me.admin_organization_ids ?? []);
+      }).catch(() => setAdminOrganizationIDs([]));
+    }
     setStatus("authenticated");
     return res.user;
   }, []);

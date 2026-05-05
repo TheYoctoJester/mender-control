@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
@@ -53,7 +55,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	s.recordLoginSucceeded(r, u, ip)
 	s.setSessionCookies(w, sess, csrfTok)
-	writeJSON(w, http.StatusOK, dto.LoginResponse{User: dto.UserBriefFromDomain(u)})
+
+	// Best-effort: include the caller's admin orgs in the login
+	// response so the SPA doesn't need a second /auth/me round-trip
+	// to decide which shell to render. A failure here doesn't fail
+	// login — the SPA's normal /auth/me bootstrap will still
+	// populate the list.
+	var adminOrgIDs []uuid.UUID
+	if s.organizations != nil {
+		if memberships, mErr := s.organizations.ListMembershipsForUser(r.Context(), u.ID); mErr == nil {
+			for _, m := range memberships {
+				if m.Role == organization.RoleAdmin {
+					adminOrgIDs = append(adminOrgIDs, m.OrganizationID)
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, dto.LoginResponse{
+		User:                 dto.UserBriefFromDomain(u),
+		AdminOrganizationIDs: adminOrgIDs,
+	})
 }
 
 // POST /api/v1/auth/logout (user)

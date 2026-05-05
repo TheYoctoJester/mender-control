@@ -52,6 +52,9 @@ export type LoginRequest = {
 
 export type LoginResponse = {
   user: UserBrief;
+  // Mirrors AuthMeResponse — supplied so the SPA can avoid a
+  // post-login /auth/me round-trip just to learn admin orgs.
+  admin_organization_ids?: string[] | null;
 };
 
 export type Page<T> = {

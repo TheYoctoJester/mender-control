@@ -23,6 +23,11 @@ type LoginRequest struct {
 
 type LoginResponse struct {
 	User UserBrief `json:"user"`
+	// AdminOrganizationIDs ships in the login response so the SPA's
+	// auth provider can render the admin shell on first paint
+	// without a follow-up /auth/me round-trip. Mirrors the
+	// MeResponse field.
+	AdminOrganizationIDs []uuid.UUID `json:"admin_organization_ids"`
 }
 
 type UserBrief struct {

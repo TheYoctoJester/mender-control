@@ -432,8 +432,12 @@ func TestAcceptClaim_RejectsCrossOrgAdmin(t *testing.T) {
 		t.Fatalf("POST: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403 (cross-org admin)", resp.StatusCode)
+	// Cross-org admins must NOT be able to distinguish "claim
+	// exists in another org" from "no such claim id". 404, not 403,
+	// keeps claim ids opaque to callers without authority over the
+	// claim's organization.
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404 (cross-org admin)", resp.StatusCode)
 	}
 }
 

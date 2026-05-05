@@ -131,6 +131,9 @@ func TestCreateDeployment_EndUserCannotTargetUnownedDevice(t *testing.T) {
 	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	other := seedFakeDevice(t, df, device.StatusAccepted)
 	cat := seedPublishedListing(t, srv, "WidgetOS", "widgetos-1.0", []string{"tester"})
+	// Subscribe alice so the visibility gate doesn't preempt the
+	// ownership check this test is exercising.
+	subscribeToListingFor(t, srv, cat.ID, alice.ID)
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
@@ -183,8 +186,10 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 
 // TestCreateDeployment_EndUserBlockedWithoutSubscription pins the
 // slice-8 visibility check: an end user with no channel subscription
-// to a release gets 403 even if they own the targeted device. The
-// slice-6 "internal channel" gate is gone — channels replace it.
+// to a release gets 422 (release_id: not found) even if they own
+// the targeted device. The 422 instead of 403 closes the existence-
+// disclosure: a regular user can't tell a real-but-not-visible
+// release id from a non-existent one.
 func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 	httpSrv, repo, _, _, _, df, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	installFakeInserter(srv)
@@ -208,8 +213,8 @@ func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 		t.Fatalf("POST /deployments: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422", resp.StatusCode)
 	}
 }
 

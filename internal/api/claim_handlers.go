@@ -276,7 +276,7 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pre-fetch for the route-gate equivalent + self-accept check.
+	// Pre-fetch for the auth gate + state checks.
 	c, err := s.claims.Get(r.Context(), claimID)
 	if err != nil {
 		if errors.Is(err, claim.ErrNotFound) {
@@ -285,6 +285,17 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 		}
 		WriteError(w, r, err)
 		return
+	}
+	// Authorize FIRST: platform admin OR admin of the claim's org.
+	// Non-admins get 404 (not 403) so they can't tell a real claim
+	// id from a random one — the route is reachable from the
+	// AuthRequired group, no per-route org-admin gate.
+	if actor.Role != user.RolePlatformAdmin {
+		m, mErr := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
+		if mErr != nil || m.Role != organization.RoleAdmin {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "claim not found")
+			return
+		}
 	}
 	if c.Status != claim.StatusPending {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
@@ -295,14 +306,6 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"you cannot accept your own claim; assign yourself directly via POST /ownerships")
 		return
-	}
-	// Authorize: platform admin OR admin of the claim's org.
-	if actor.Role != user.RolePlatformAdmin {
-		m, err := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
-		if err != nil || m.Role != organization.RoleAdmin {
-			s.write403(w, r)
-			return
-		}
 	}
 
 	// Re-validate at accept time: device must still be unassigned
@@ -414,6 +417,16 @@ func (s *Server) handleRejectClaim(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
+	// Authorize FIRST so a non-admin caller cannot enumerate
+	// claim existence via the 422/403 split. Same pattern as
+	// handleAcceptClaim above.
+	if actor.Role != user.RolePlatformAdmin {
+		m, mErr := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
+		if mErr != nil || m.Role != organization.RoleAdmin {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "claim not found")
+			return
+		}
+	}
 	if c.Status != claim.StatusPending {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"claim is no longer pending")
@@ -423,13 +436,6 @@ func (s *Server) handleRejectClaim(w http.ResponseWriter, r *http.Request) {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"you cannot reject your own claim; cancel it instead via DELETE /devices/{id}/claim")
 		return
-	}
-	if actor.Role != user.RolePlatformAdmin {
-		m, err := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
-		if err != nil || m.Role != organization.RoleAdmin {
-			s.write403(w, r)
-			return
-		}
 	}
 	rejected, err := s.claims.Resolve(r.Context(), claimID, claim.StatusRejected, &actor.ID, req.Note)
 	if err != nil {

@@ -46,13 +46,20 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	// the channel subscription graph (slice 8): the user must be
 	// subscribed to at least one visible channel that contains the
 	// listing. Admins can deploy any listing.
-	if _, err := s.channels.GetListing(r.Context(), req.ReleaseID); err != nil {
-		if errors.Is(err, channel.ErrNotFound) {
-			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-				"release_id: not found")
-			return
-		}
-		WriteError(w, r, err)
+	//
+	// For regular users, "doesn't exist" and "exists but not visible"
+	// collapse to the same 422 invalid-release_id response so a
+	// caller can't enumerate listing existence by status code. UUIDs
+	// make this near-academic but the principle is consistent with
+	// the device-cross-org existence rule (404 either way).
+	_, listingErr := s.channels.GetListing(r.Context(), req.ReleaseID)
+	switch {
+	case errors.Is(listingErr, channel.ErrNotFound):
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"release_id: not found")
+		return
+	case listingErr != nil:
+		WriteError(w, r, listingErr)
 		return
 	}
 	if actor.Role == user.RoleRegular {
@@ -62,8 +69,11 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if !visible {
-			WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
-				"release is not available through any channel you're subscribed to")
+			// Same envelope as channel.ErrNotFound above:
+			// existence is not disclosed to a user who cannot
+			// reach the listing through their subscription graph.
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"release_id: not found")
 			return
 		}
 	}

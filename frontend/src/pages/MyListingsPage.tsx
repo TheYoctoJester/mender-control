@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useListMyChannel } from "../lib/queries/myListings";
+import { useListMyListings } from "../lib/queries/myListings";
 import { useListMyDevices } from "../lib/queries/myDevices";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -10,7 +10,7 @@ import { formatTimestamp } from "../lib/format";
 import type { Listing } from "../lib/api/types";
 
 export function MyListingsPage() {
-  const { data, isLoading, isError, error } = useListMyChannel({ page_size: 50 });
+  const { data, isLoading, isError, error } = useListMyListings({ page_size: 50 });
   const myDevices = useListMyDevices({ page_size: 200 });
   const ownedDeviceTypes = useMemo(
     () =>

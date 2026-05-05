@@ -12,15 +12,19 @@ import {
 } from "../lib/ui/Menu";
 import { cn } from "../lib/ui/cn";
 
-// End-user nav. Three items, left as one section so the chrome
-// matches the admin sidebar's section/list/dropdown structure.
+// End-user nav. The flat /me/listings view stays routable for
+// deep-linking (e.g. from email or chat) but is dropped from the
+// sidebar — most users couldn't tell the difference between
+// "Releases" (channel-grouped) and "All releases" (flat) and it
+// was a recurring "what's the difference?" question on demos.
+// MyChannelsPage's empty-channel hint surfaces the alternative
+// when relevant.
 const sections = [
   {
     label: "Yours",
     items: [
       { to: "/me/devices", label: "Devices" },
       { to: "/me/channels", label: "Releases" },
-      { to: "/me/listings", label: "All releases" },
       { to: "/me/audit", label: "Activity" },
       { to: "/me/deployments", label: "Deployments" },
     ],

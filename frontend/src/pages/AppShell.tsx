@@ -82,7 +82,12 @@ const orgAdminSections: NavSection[] = [
 function pickSections(role: string | undefined, isOrgAdmin: boolean): NavSection[] {
   if (role === "platform_admin") return platformAdminSections;
   if (isOrgAdmin) return orgAdminSections;
-  return platformAdminSections; // defensive fallback; the route gate keeps this unreachable
+  // Defensive fallback: render no sidebar entries rather than
+  // the platform-admin set. The route gate already keeps this
+  // path unreachable, but failing closed avoids a "regression
+  // ships full admin sidebar to every user" outcome if the gate
+  // is ever loosened by accident.
+  return [];
 }
 
 export function AppShell() {

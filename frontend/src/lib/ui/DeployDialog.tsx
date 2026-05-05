@@ -37,13 +37,20 @@ export function DeployDialog({ open, onClose, release }: Props) {
   const isAdmin = user?.role === "platform_admin";
   const create = useCreateDeployment();
 
-  const adminDevices = useListDevices({ page_size: 200 });
-  const myDevices = useListMyDevices({ page_size: 200 });
+  // Bumped from 200 to 2000 — the previous cap silently truncated
+  // the picker on any fleet larger than that, which is well within
+  // v1's deployment.DefaultMaxDevices ceiling. The picker still
+  // shows a caption when the response is paginated so an admin
+  // doesn't get a partial list without realising it.
+  const devicePageSize = 2000;
+  const adminDevices = useListDevices({ page_size: devicePageSize });
+  const myDevices = useListMyDevices({ page_size: devicePageSize });
   const devicesQuery = isAdmin ? adminDevices : myDevices;
   const allDevices = useMemo(
     () => devicesQuery.data?.items ?? [],
     [devicesQuery.data?.items],
   );
+  const moreAvailable = !!devicesQuery.data?.next_cursor;
 
   const compatibleDevices = useMemo(
     () => filterByDeviceTypes(allDevices, release?.device_types ?? []),
@@ -139,6 +146,14 @@ export function DeployDialog({ open, onClose, release }: Props) {
               {compatibleDevices.length} compatible device
               {compatibleDevices.length === 1 ? "" : "s"} ·{" "}
               <strong>{selected.size}</strong> selected
+              {moreAvailable ? (
+                <>
+                  {" "}
+                  <span className="text-amber-700 dark:text-amber-300">
+                    (showing the first {devicePageSize}; narrow your search to see the rest)
+                  </span>
+                </>
+              ) : null}
             </div>
             <div className="flex items-center gap-2">
               <button

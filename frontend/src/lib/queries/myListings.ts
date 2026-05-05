@@ -5,12 +5,12 @@ import type { Listing, ListListingsParams, Page } from "../api/types";
 // Same prefix the admin-side mutations invalidate, so the
 // end-user view refetches automatically after a channel change.
 export const myListingsKeys = {
-  all: ["me", "channel"] as const,
+  all: ["me", "listings"] as const,
   list: (params: ListListingsParams) =>
-    ["me", "channel", "list", params] as const,
+    ["me", "listings", "list", params] as const,
 };
 
-export function useListMyChannel(params: ListListingsParams) {
+export function useListMyListings(params: ListListingsParams) {
   return useQuery({
     queryKey: myListingsKeys.list(params),
     queryFn: ({ signal }) =>

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -203,6 +204,60 @@ func TestImpersonate_RejectsBareAuthRequiredCallers(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("end-user calling impersonate: status = %d, want 403", resp.StatusCode)
+	}
+}
+
+// TestImpersonate_AuditAttributesActorToImpersonator pins the
+// invariant that an action taken DURING impersonation is recorded
+// in the audit log against the impersonator (the real human),
+// not the effective (impersonated) user. Without this, an admin
+// can impersonate a user, do something destructive, and the audit
+// trail will frame the user.
+func TestImpersonate_AuditAttributesActorToImpersonator(t *testing.T) {
+	srv, repo, auditFake, _ := testServerWithProber(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
+	alice := seedUser(t, repo, "alice@example.com", "pw-pwwwwwwww", user.RoleRegular)
+
+	sess, csrf, _ := login(t, srv, admin.Email, "pw-pwwwwwwww")
+	if r := impersonate(t, srv, sess, csrf, alice.ID); r.StatusCode != http.StatusOK {
+		t.Fatalf("impersonate setup: %d", r.StatusCode)
+	}
+
+	// Take a self-update action while impersonating. The handler
+	// is gated by the AuthRequired group only, so an effective-end-
+	// user (impersonated alice) can reach it.
+	body, _ := json.Marshal(map[string]any{"display_name": "Alice via Admin"})
+	r, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL+"/api/v1/me", bytes.NewReader(body))
+	r.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	r.Header.Set("X-CSRF-Token", csrf)
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := srv.Client().Do(r)
+	if err != nil {
+		t.Fatalf("PATCH /me: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH /me status = %d", resp.StatusCode)
+	}
+
+	// Find the user.update audit event written for alice.
+	ev, ok := auditFake.Find(func(e audit.Event) bool {
+		return e.Action == "user.update" && e.Subject.ID == alice.ID.String()
+	})
+	if !ok {
+		t.Fatal("no user.update audit event recorded")
+	}
+	if ev.ActorID == nil || *ev.ActorID != admin.ID {
+		t.Errorf("actor_id = %v; want admin %v", ev.ActorID, admin.ID)
+	}
+	if ev.ActorEmail != admin.Email {
+		t.Errorf("actor_email = %q; want admin %q", ev.ActorEmail, admin.Email)
+	}
+	if got, want := ev.Metadata["effective_user_id"], alice.ID.String(); got != want {
+		t.Errorf("effective_user_id = %v; want alice %s", got, want)
+	}
+	if got, want := ev.Metadata["effective_user_email"], alice.Email; got != want {
+		t.Errorf("effective_user_email = %v; want alice %s", got, want)
 	}
 }
 

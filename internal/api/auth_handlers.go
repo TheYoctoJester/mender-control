@@ -226,13 +226,24 @@ func (s *Server) recordLogout(r *http.Request, u user.User) {
 	if s.auditSvc == nil {
 		return
 	}
-	id := u.ID
+	// auditActor() so an admin who logs out while impersonating
+	// gets the logout attributed to themselves with effective_user
+	// pinned in metadata, not to the impersonated user.
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	if actorID == nil {
+		// Fall back to the supplied user when no context actor
+		// is set (defensive; the caller already pulled it).
+		id := u.ID
+		actorID = &id
+		actorEmail = u.Email
+	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: u.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     audit.ActionUserLogout,
 		Subject:    audit.Subject{Type: audit.SubjectUser, ID: u.ID.String()},
 		Severity:   audit.SeverityInfo,
+		Metadata:   mergeImpersonationMD(nil, impMD),
 	})
 }
 

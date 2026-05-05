@@ -360,8 +360,7 @@ func (s *Server) recordOrganizationEvent(r *http.Request, action string, orgID u
 	if s.auditSvc == nil {
 		return
 	}
-	actor, _ := userFromContext(r.Context())
-	id := actor.ID
+	actorID, actorEmail, impMD := auditActor(r.Context())
 	md := map[string]any{}
 	if label != "" {
 		md["label"] = label
@@ -370,11 +369,11 @@ func (s *Server) recordOrganizationEvent(r *http.Request, action string, orgID u
 		md[k] = v
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: actor.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     string(action),
 		Subject:    audit.Subject{Type: audit.SubjectOrganization, ID: orgID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata:   md,
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }

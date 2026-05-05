@@ -463,8 +463,7 @@ func (s *Server) recordClaim(r *http.Request, action string, c claim.Claim, extr
 	if s.auditSvc == nil {
 		return
 	}
-	actor, _ := userFromContext(r.Context())
-	id := actor.ID
+	actorID, actorEmail, impMD := auditActor(r.Context())
 	md := map[string]any{
 		"claim_id":        c.ID.String(),
 		"claimant_id":     c.ClaimantID.String(),
@@ -474,12 +473,12 @@ func (s *Server) recordClaim(r *http.Request, action string, c claim.Claim, extr
 		md[k] = v
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: actor.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     action,
 		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: c.DeviceID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata:   md,
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }
 

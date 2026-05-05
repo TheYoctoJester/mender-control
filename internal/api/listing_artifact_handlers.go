@@ -218,20 +218,20 @@ func (s *Server) recordArtifactDownload(r *http.Request, l channel.Listing, art 
 	if s.auditSvc == nil {
 		return
 	}
-	actor, _ := userFromContext(r.Context())
-	id := actor.ID
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"artifact_id":         art.ID,
+		"artifact_name":       art.Name,
+		"device_type":         deviceType,
+		"mender_release_name": l.MenderReleaseName,
+		"expires_at":          dl.ExpiresAt,
+	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: actor.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     audit.ActionListingArtifactDownload,
 		Subject:    audit.Subject{Type: audit.SubjectListing, ID: l.ID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata: map[string]any{
-			"artifact_id":         art.ID,
-			"artifact_name":       art.Name,
-			"device_type":         deviceType,
-			"mender_release_name": l.MenderReleaseName,
-			"expires_at":          dl.ExpiresAt,
-		},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }

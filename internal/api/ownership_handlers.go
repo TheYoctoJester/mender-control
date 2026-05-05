@@ -297,18 +297,18 @@ func (s *Server) recordOwnership(r *http.Request, action string, o ownership.Own
 	if s.auditSvc == nil {
 		return
 	}
-	actor, _ := userFromContext(r.Context())
-	id := actor.ID
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"ownership_id": o.ID,
+		"owner_id":     o.OwnerID,
+		"reassigned":   reassigned,
+	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: actor.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     action,
 		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: o.DeviceID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata: map[string]any{
-			"ownership_id": o.ID,
-			"owner_id":     o.OwnerID,
-			"reassigned":   reassigned,
-		},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }

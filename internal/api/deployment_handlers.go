@@ -451,18 +451,18 @@ func (s *Server) recordDeployment(r *http.Request, action string, d deployment.D
 	if s.auditSvc == nil {
 		return
 	}
-	actor, _ := userFromContext(r.Context())
-	id := actor.ID
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"deployment_name": d.Name,
+		"release_id":      d.ReleaseID,
+		"device_count":    len(d.TargetDeviceIDs),
+	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: actor.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     action,
 		Subject:    audit.Subject{Type: audit.SubjectDeployment, ID: d.ID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata: map[string]any{
-			"deployment_name":  d.Name,
-			"release_id": d.ReleaseID,
-			"device_count":     len(d.TargetDeviceIDs),
-		},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }

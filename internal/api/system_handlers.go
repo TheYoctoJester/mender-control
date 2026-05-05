@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
@@ -293,12 +291,12 @@ func (s *Server) recordPATConfigure(r *http.Request, claims mender.PATClaims) {
 	if s.auditSvc == nil {
 		return
 	}
-	var actorID *uuid.UUID
-	var actorEmail string
-	if actor, ok := userFromContext(r.Context()); ok {
-		id := actor.ID
-		actorID = &id
-		actorEmail = actor.Email
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"plan":       claims.Plan,
+		"tenant":     claims.Tenant,
+		"expires_at": claims.ExpiresAtTime().Format(time.RFC3339),
+		"addons":     claims.Addons,
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
 		ActorID:    actorID,
@@ -306,12 +304,7 @@ func (s *Server) recordPATConfigure(r *http.Request, claims mender.PATClaims) {
 		Action:     "pat.configure",
 		Subject:    audit.Subject{Type: audit.SubjectPAT, ID: claims.JTI},
 		Severity:   audit.SeverityInfo,
-		Metadata: map[string]any{
-			"plan":       claims.Plan,
-			"tenant":     claims.Tenant,
-			"expires_at": claims.ExpiresAtTime().Format(time.RFC3339),
-			"addons":     claims.Addons,
-		},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }
 
@@ -455,20 +448,15 @@ func (s *Server) recordSystemConfigChange(r *http.Request, changed map[string]an
 	if s.auditSvc == nil {
 		return
 	}
-	var actorID *uuid.UUID
-	var actorEmail string
-	if actor, ok := userFromContext(r.Context()); ok {
-		id := actor.ID
-		actorID = &id
-		actorEmail = actor.Email
-	}
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{"changed": changed}
 	s.auditSvc.Record(r.Context(), audit.Input{
 		ActorID:    actorID,
 		ActorEmail: actorEmail,
 		Action:     "system.config_change",
 		Subject:    audit.Subject{Type: audit.SubjectSystem, ID: "config"},
 		Severity:   audit.SeverityInfo,
-		Metadata:   map[string]any{"changed": changed},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }
 
@@ -542,19 +530,14 @@ func (s *Server) recordWebhookSecretRotated(r *http.Request) {
 	if s.auditSvc == nil {
 		return
 	}
-	var actorID *uuid.UUID
-	var actorEmail string
-	if actor, ok := userFromContext(r.Context()); ok {
-		id := actor.ID
-		actorID = &id
-		actorEmail = actor.Email
-	}
+	actorID, actorEmail, impMD := auditActor(r.Context())
 	s.auditSvc.Record(r.Context(), audit.Input{
 		ActorID:    actorID,
 		ActorEmail: actorEmail,
 		Action:     "webhook.secret_rotated",
 		Subject:    audit.Subject{Type: audit.SubjectSystem, ID: "webhook"},
 		Severity:   audit.SeverityInfo,
+		Metadata:   mergeImpersonationMD(nil, impMD),
 	})
 }
 

@@ -140,12 +140,11 @@ func (s *Server) recordUserCreated(r *http.Request, created user.User) {
 	if s.auditSvc == nil {
 		return
 	}
-	var actorID *uuid.UUID
-	var actorEmail string
-	if actor, ok := userFromContext(r.Context()); ok {
-		id := actor.ID
-		actorID = &id
-		actorEmail = actor.Email
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"role":         string(created.Role),
+		"email":        created.Email,
+		"display_name": created.DisplayName,
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
 		ActorID:    actorID,
@@ -153,11 +152,7 @@ func (s *Server) recordUserCreated(r *http.Request, created user.User) {
 		Action:     audit.ActionUserCreate,
 		Subject:    audit.Subject{Type: audit.SubjectUser, ID: created.ID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata: map[string]any{
-			"role":         string(created.Role),
-			"email":        created.Email,
-			"display_name": created.DisplayName,
-		},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }
 
@@ -514,13 +509,7 @@ func (s *Server) recordUserAudit(r *http.Request, action string, target user.Use
 	if s.auditSvc == nil {
 		return
 	}
-	var actorID *uuid.UUID
-	var actorEmail string
-	if actor, ok := userFromContext(r.Context()); ok {
-		id := actor.ID
-		actorID = &id
-		actorEmail = actor.Email
-	}
+	actorID, actorEmail, impMD := auditActor(r.Context())
 	md := map[string]any{
 		"target_email":        target.Email,
 		"target_display_name": target.DisplayName,
@@ -534,7 +523,7 @@ func (s *Server) recordUserAudit(r *http.Request, action string, target user.Use
 		Action:     action,
 		Subject:    audit.Subject{Type: audit.SubjectUser, ID: target.ID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata:   md,
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }
 

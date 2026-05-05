@@ -649,8 +649,7 @@ func (s *Server) recordChannelEvent(r *http.Request, action string, subjectID uu
 	if s.auditSvc == nil {
 		return
 	}
-	actor, _ := userFromContext(r.Context())
-	id := actor.ID
+	actorID, actorEmail, impMD := auditActor(r.Context())
 	// Action namespace decides subject type. listing.* operates on
 	// a Listing; channel.* (including channel.listing.*,
 	// channel.subscriber.*, and channel.org_subscriber.*) operates
@@ -660,14 +659,13 @@ func (s *Server) recordChannelEvent(r *http.Request, action string, subjectID uu
 	if strings.HasPrefix(action, "listing.") {
 		subjectType = audit.SubjectListing
 	}
+	md := map[string]any{"label": label}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    &id,
-		ActorEmail: actor.Email,
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
 		Action:     action,
 		Subject:    audit.Subject{Type: subjectType, ID: subjectID.String()},
 		Severity:   audit.SeverityInfo,
-		Metadata: map[string]any{
-			"label": label,
-		},
+		Metadata:   mergeImpersonationMD(md, impMD),
 	})
 }

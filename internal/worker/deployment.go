@@ -134,7 +134,7 @@ func (w *MenderChunkCreateWorker) Work(ctx context.Context, job *river.Job[Mende
 		return fmt.Errorf("creating chunk on Mender: %w", err)
 	}
 
-	nextPoll := time.Now().UTC().Add(deployment.DefaultPollBaseInterval)
+	nextPoll := time.Now().UTC().Add(pollBaseFromConfig(cfg))
 	if err := w.Deployments.MarkChunkCreated(ctx, chunk.ID, menderID, &nextPoll); err != nil {
 		return fmt.Errorf("marking chunk created: %w", err)
 	}
@@ -243,7 +243,7 @@ func (w *DeploymentPollWorker) Work(ctx context.Context, job *river.Job[Deployme
 		statusChanged := dep.Status != chunk.Status
 
 		now := time.Now().UTC()
-		next := pickNextPoll(chunk, statsChanged || statusChanged)
+		next := pickNextPoll(chunk, statsChanged || statusChanged, pollBaseFromConfig(cfg))
 
 		chunk.Status = dep.Status
 		chunk.Statistics = newStats
@@ -359,12 +359,29 @@ func mapStats(s mender.MenderDeploymentStatsResponse, total int) deployment.Aggr
 	}
 }
 
+// pollBaseFromConfig converts sysconfig.PollBaseIntervalSeconds
+// into a duration, falling back to deployment.DefaultPollBaseInterval
+// when the value is non-positive (a manual sysconfig edit could in
+// principle land such a value despite the API validator).
+func pollBaseFromConfig(cfg sysconfig.SystemConfig) time.Duration {
+	if cfg.PollBaseIntervalSeconds <= 0 {
+		return deployment.DefaultPollBaseInterval
+	}
+	return time.Duration(cfg.PollBaseIntervalSeconds) * time.Second
+}
+
 // pickNextPoll implements the adaptive interval per
 // 03-mender-server-integration.md §6.2: when nothing changed for
 // UnchangedPollsBeforeBack consecutive polls, double the interval
 // up to MaxPollInterval.
-func pickNextPoll(c deployment.MenderDeployment, changed bool) time.Time {
-	base := deployment.DefaultPollBaseInterval
+//
+// The base interval is now caller-supplied (read from sysconfig at
+// job-invocation time) so an admin's edit on /system takes effect on
+// the next poll tick without a worker restart.
+func pickNextPoll(c deployment.MenderDeployment, changed bool, base time.Duration) time.Time {
+	if base <= 0 {
+		base = deployment.DefaultPollBaseInterval
+	}
 	if changed || c.ConsecutiveUnchangedPolls < deployment.UnchangedPollsBeforeBack {
 		return time.Now().UTC().Add(base)
 	}

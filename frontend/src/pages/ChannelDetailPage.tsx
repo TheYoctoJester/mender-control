@@ -16,7 +16,7 @@ import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
-import { Field, Input, Select } from "../lib/ui/Input";
+import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { ApiError } from "../lib/api/client";
@@ -104,8 +104,9 @@ export function ChannelDetailPage() {
             </Field>
           </div>
           <Field label="Description" htmlFor="cd-desc">
-            <Input
+            <Textarea
               id="cd-desc"
+              rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />

@@ -648,6 +648,7 @@ export type OverviewMenderHealth = {
   pat_expires_at: string | null;
   pat_last_verified_at: string | null;
   days_to_expiry: number | null;
+  device_sync_interval_seconds: number;
 };
 
 export type AdminOverviewResponse = {

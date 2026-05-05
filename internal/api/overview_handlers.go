@@ -52,11 +52,12 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 			SubscribedUsers: snap.Channels.SubscribedUsers,
 		},
 		Mender: dto.OverviewMenderHealth{
-			ServerURL:         cfg.MenderServerURL,
-			PATState:          string(cfg.MenderPATState),
-			PATExpiresAt:      cfg.MenderPATExpiresAt,
-			PATLastVerifiedAt: cfg.MenderPATLastVerifiedAt,
-			DaysToExpiry:      daysUntil(cfg.MenderPATExpiresAt),
+			ServerURL:                 cfg.MenderServerURL,
+			PATState:                  string(cfg.MenderPATState),
+			PATExpiresAt:              cfg.MenderPATExpiresAt,
+			PATLastVerifiedAt:         cfg.MenderPATLastVerifiedAt,
+			DaysToExpiry:              daysUntil(cfg.MenderPATExpiresAt),
+			DeviceSyncIntervalSeconds: cfg.DeviceSyncIntervalSeconds,
 		},
 		GeneratedAt: snap.GeneratedAt,
 	}

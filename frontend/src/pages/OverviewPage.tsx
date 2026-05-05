@@ -145,6 +145,7 @@ function MenderCard({
     pat_expires_at: string | null;
     pat_last_verified_at: string | null;
     days_to_expiry: number | null;
+    device_sync_interval_seconds: number;
   };
 }) {
   const tone =
@@ -155,6 +156,16 @@ function MenderCard({
         : health.pat_state === "invalid"
           ? "danger"
           : "neutral";
+
+  // Worker freshness: anything older than ~2× the configured sync
+  // interval is suspicious. The worker updates pat_last_verified_at
+  // on every successful device_sync so a long gap means the worker
+  // is down, the PAT was silently rejected, or the queue is stuck.
+  const sync = workerFreshness(
+    health.pat_last_verified_at,
+    health.device_sync_interval_seconds,
+    health.pat_state,
+  );
 
   return (
     <Card>
@@ -171,7 +182,7 @@ function MenderCard({
       </CardHeader>
       <CardBody>
         <div className="flex items-baseline justify-between gap-2">
-          <Pill tone={tone}>{health.pat_state.replace(/_/g, " ")}</Pill>
+          <Pill tone={tone}>{humanizePATState(health.pat_state)}</Pill>
           {health.days_to_expiry != null ? (
             <span className="text-xs text-slate-500 dark:text-slate-400">
               {health.days_to_expiry}d to expiry
@@ -184,8 +195,13 @@ function MenderCard({
             <dd className="truncate font-mono">{health.server_url || "—"}</dd>
           </div>
           <div>
-            <dt className="text-slate-400">last verified</dt>
-            <dd className="font-mono">{formatTimestamp(health.pat_last_verified_at)}</dd>
+            <dt className="text-slate-400">device sync</dt>
+            <dd className="flex items-center gap-2">
+              <span className="font-mono">
+                {formatTimestamp(health.pat_last_verified_at)}
+              </span>
+              <Pill tone={sync.tone}>{sync.label}</Pill>
+            </dd>
           </div>
           <div>
             <dt className="text-slate-400">expires</dt>
@@ -195,6 +211,53 @@ function MenderCard({
       </CardBody>
     </Card>
   );
+}
+
+// humanizePATState converts the wire enum value into something
+// readable. "expiring_imminent" reads ungrammatically as "expiring
+// imminent" if we just replace underscores; this maps the values
+// we care about and falls back to the underscore-stripped form.
+function humanizePATState(s: string): string {
+  switch (s) {
+    case "valid":
+      return "valid";
+    case "expiring_soon":
+      return "expiring soon";
+    case "expiring_imminent":
+      return "expires very soon";
+    case "invalid":
+      return "invalid";
+    case "unconfigured":
+      return "not configured";
+    default:
+      return s.replace(/_/g, " ");
+  }
+}
+
+// workerFreshness derives a tone+label for the device-sync staleness
+// pill. Returns "n/a" for unconfigured PATs and the never-synced
+// case (no point alarming on a fresh deployment); "fresh" inside
+// one sync interval; "ageing" up to 2x; "stale" past that.
+function workerFreshness(
+  lastVerifiedAt: string | null,
+  intervalSeconds: number,
+  patState: string,
+): { tone: "neutral" | "success" | "warning" | "danger"; label: string } {
+  if (patState === "unconfigured" || !lastVerifiedAt) {
+    return { tone: "neutral", label: "not yet" };
+  }
+  const interval = (intervalSeconds || 900) * 1000;
+  const ageMs = Date.now() - new Date(lastVerifiedAt).getTime();
+  if (ageMs <= interval) return { tone: "success", label: "fresh" };
+  if (ageMs <= 2 * interval) return { tone: "warning", label: "ageing" };
+  // For any longer gap, surface the rough age so the admin can see
+  // at a glance whether the worker is days behind or seconds.
+  const minutes = Math.floor(ageMs / 60_000);
+  if (minutes < 60) return { tone: "danger", label: `stale (${minutes}m)` };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return { tone: "danger", label: `stale (${hours}h)` };
+  const days = Math.floor(hours / 24);
+  return { tone: "danger", label: `stale (${days}d)` };
 }
 
 function BigNumber({ value, label }: { value: number; label: string }) {

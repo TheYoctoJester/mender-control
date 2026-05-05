@@ -658,6 +658,11 @@ type OverviewMenderHealth struct {
 	PATExpiresAt      *time.Time `json:"pat_expires_at"`
 	PATLastVerifiedAt *time.Time `json:"pat_last_verified_at"`
 	DaysToExpiry      *int       `json:"days_to_expiry"`
+	// DeviceSyncIntervalSeconds lets the SPA reason about how stale
+	// PATLastVerifiedAt is: anything older than ~2× the configured
+	// interval is suspicious (worker stuck, PAT silently rejected,
+	// etc.).
+	DeviceSyncIntervalSeconds int `json:"device_sync_interval_seconds"`
 }
 
 // --- Organizations (slice 11) ---------------------------------------------

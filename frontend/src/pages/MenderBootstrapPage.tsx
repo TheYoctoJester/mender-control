@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useLatestWebhookDelivery } from "../lib/queries/audit";
 import { usePersistMenderPAT, useProbeMender, useRotateWebhookSecret } from "../lib/queries/mender";
 import { useSystemConfig } from "../lib/queries/sysconfig";
 import { formatTimestamp } from "../lib/format";
@@ -199,6 +200,7 @@ export function MenderBootstrapPage() {
 function WebhookSecretSection() {
   const cfg = useSystemConfig();
   const rotate = useRotateWebhookSecret();
+  const latestWebhook = useLatestWebhookDelivery();
   const [revealed, setRevealed] = useState<{ secret: string; rotatedAt: string } | null>(null);
   const [copyOK, setCopyOK] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -224,6 +226,7 @@ function WebhookSecretSection() {
     }
   }
 
+  const latest = latestWebhook.data?.items[0];
   return (
     <div className="flex flex-col gap-3 text-sm">
       <div className="flex items-center justify-between gap-3">
@@ -239,6 +242,32 @@ function WebhookSecretSection() {
               ? "Rotate secret"
               : "Generate secret"}
         </Button>
+      </div>
+
+      {/* Closed-loop confirmation: did Mender actually start
+          delivering signed events? Polls the audit log for the
+          most recent device.event_received row. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950">
+        <div>
+          <div className="font-medium text-slate-700 dark:text-slate-200">Last delivery</div>
+          <div className="mt-1 text-slate-500 dark:text-slate-400">
+            {latest ? (
+              <>
+                <span className="font-mono">{formatTimestamp(latest.occurred_at)}</span>
+                {typeof latest.metadata?.event_type === "string" ? (
+                  <>
+                    {" "}· <code className="font-mono">{String(latest.metadata.event_type)}</code>
+                  </>
+                ) : null}
+              </>
+            ) : cfg.data?.mender.webhook_configured ? (
+              "No deliveries yet. Paste the rotated secret into Mender → Settings → Webhooks; the next device event lands here."
+            ) : (
+              "Generate a secret first, then paste it into Mender's webhook config."
+            )}
+          </div>
+        </div>
+        {latest ? <Pill tone="success">verified</Pill> : null}
       </div>
 
       {error ? (

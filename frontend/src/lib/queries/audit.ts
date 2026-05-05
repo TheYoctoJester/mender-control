@@ -14,3 +14,21 @@ export function useListAudit(params: ListAuditParams) {
       apiRequest<Page<AuditEvent>>("/api/v1/audit", { signal, query: params }),
   });
 }
+
+// useLatestWebhookDelivery polls the audit log for the most recent
+// device.event_received row. Backs the webhook-secret panel's
+// "last delivery" indicator so the admin can confirm at a glance
+// that signature verification is succeeding after pasting the
+// rotated secret into Mender's webhook config. 30s polling matches
+// the inbox badge cadence; the audit query is sub-millisecond.
+export function useLatestWebhookDelivery() {
+  return useQuery({
+    queryKey: ["audit", "latest-webhook"] as const,
+    queryFn: ({ signal }) =>
+      apiRequest<Page<AuditEvent>>("/api/v1/audit", {
+        signal,
+        query: { action: "device.event_received", page_size: 1 },
+      }),
+    refetchInterval: 30_000,
+  });
+}

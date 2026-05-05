@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useInbox } from "../lib/queries/inbox";
-import { useAcceptClaim, useRejectClaim } from "../lib/queries/claims";
+import { useAcceptClaim, useListClaimsForDevice, useRejectClaim } from "../lib/queries/claims";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -55,15 +56,47 @@ export function InboxPage() {
 }
 
 // ClaimRow renders one pending device-claim item with Accept and
-// Reject buttons. Reject opens a small dialog for an optional
-// note; Accept is a one-click confirm.
+// Reject buttons. Both gate on a styled confirmation dialog —
+// Accept writes an ownership row and auto-rejects sibling pending
+// claims, which is irreversible from this page; Reject takes an
+// optional note that is shown back to the claimant.
 function ClaimRow({ claim }: { claim: DeviceClaim }) {
   const accept = useAcceptClaim();
   const reject = useRejectClaim();
+  // Sibling-claim count is shown in the confirm body so the admin
+  // can see how many other pending claims will be auto-rejected
+  // when they accept this one.
+  const deviceClaims = useListClaimsForDevice(claim.device_id);
+  const confirm = useConfirm();
   const [rejectOpen, setRejectOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const siblingCount = (deviceClaims.data?.items ?? []).filter(
+    (c) => c.status === "pending" && c.id !== claim.id,
+  ).length;
+
   async function onAccept() {
+    const ok = await confirm({
+      title: "Accept claim?",
+      body: (
+        <>
+          Assign{" "}
+          <span className="font-mono">
+            {claim.device_name || claim.device_id.slice(0, 8) + "…"}
+          </span>{" "}
+          to <span className="font-mono">{claim.claimant_email || claim.claimant_id}</span>.
+          {siblingCount > 0 ? (
+            <>
+              {" "}This auto-rejects {siblingCount} other pending claim
+              {siblingCount === 1 ? "" : "s"} on the same device.
+            </>
+          ) : null}{" "}
+          Ownership transfers can only be undone by an admin via Unassign.
+        </>
+      ),
+      confirmLabel: "Accept",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await accept.mutateAsync({ claimID: claim.id, body: {} });

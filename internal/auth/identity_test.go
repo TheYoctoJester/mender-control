@@ -56,8 +56,12 @@ func TestBcryptIdentitySource_Authenticate(t *testing.T) {
 	if err := repo.SetStatus(ctx, u.ID, user.StatusDisabled); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
-	if _, err := src.Authenticate(ctx, user.Credentials{Email: u.Email, Password: "hunter2"}); !errors.Is(err, user.ErrDisabled) {
-		t.Errorf("disabled user: expected ErrDisabled, got %v", err)
+	// Disabled-account login MUST collapse to ErrInvalidCredentials
+	// on the wire so the response is indistinguishable from a wrong-
+	// password attempt; otherwise the status code is an account-
+	// enumeration oracle.
+	if _, err := src.Authenticate(ctx, user.Credentials{Email: u.Email, Password: "hunter2"}); !errors.Is(err, user.ErrInvalidCredentials) {
+		t.Errorf("disabled user: expected ErrInvalidCredentials, got %v", err)
 	}
 }
 

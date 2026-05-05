@@ -54,10 +54,9 @@ export function LoginPage() {
           setServerError("Invalid email or password.");
           return;
         }
-        if (err.status === 403) {
-          setServerError("This account is disabled.");
-          return;
-        }
+        // The server collapses disabled accounts to 401 so the
+        // login form can't enumerate them. Any non-401 response
+        // here is genuinely unexpected — surface it verbatim.
         setServerError(err.message || "Sign in failed.");
         return;
       }

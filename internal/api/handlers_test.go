@@ -263,12 +263,17 @@ func TestLogin_DisabledUser(t *testing.T) {
 	if err := repo.SetStatus(t.Context(), u.ID, user.StatusDisabled); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
+	// Disabled-account login MUST return 401 invalid_credentials
+	// (NOT 403) so the response is indistinguishable from a wrong-
+	// password attempt against an active account. Distinguishing
+	// disabled accounts on the wire turns login into an account-
+	// enumeration oracle.
 	resp := postJSON(t, srv, "/api/v1/auth/login", dto.LoginRequest{Email: "carol@example.com", Password: "hunter2!"})
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want 401", resp.StatusCode)
 	}
-	expectErrorCode(t, resp, CodeForbidden)
+	expectErrorCode(t, resp, CodeUnauthenticated)
 }
 
 // --- Logout, Me, CSRF -------------------------------------------------------

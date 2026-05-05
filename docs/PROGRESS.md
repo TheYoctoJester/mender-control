@@ -1,6 +1,8 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-01 (slice 6 complete).
+**Last updated:** 2026-05-05 (slices 1–8.1 + 11 + 12 + 14 shipped;
+demo-readiness polish on top — see "Demo-readiness polish (2026-05-05)"
+near the end of this doc).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -78,6 +80,39 @@ the bottom of this doc when needed — the design notes are still
 valid, just not on the critical path.
 
 Active items now: smaller polish + the Helm chart (slice 10).
+
+### Demo-readiness polish (2026-05-05)
+
+Two grumpy-review passes against the demo path landed a stack of
+fixes ahead of stakeholder review. Highlights — see `git log
+--oneline` between `58a47ba` (slice-14 doc) and the current HEAD
+for the full set:
+
+- **Security**: login no longer enumerates accounts via 401 vs 403
+  + bcrypt timing; production refuses cookie_secure=false; production
+  refuses plaintext Mender Server URLs; impersonation audit
+  attribution stamps the impersonator (real human) as actor and
+  surfaces effective_user_id in metadata; cookie-clear path mirrors
+  the configured Domain attribute; existence-disclosure tightened
+  on listings + claims for non-admins; GET /branding falls back to
+  defaults on sysconfig error.
+- **Decorative system_config fields wired**: session_duration_seconds
+  consulted on every login via a TTL override callback;
+  poll_base_interval_seconds drives the deployment poll cadence on
+  every tick; daily audit_prune worker job honours
+  audit_retention_days.
+- **Demo-flow blockers**: README + .env.example refreshed (env names
+  + slice status); PAT persist enqueues an immediate device_sync;
+  POST /system/mender/sync-devices manual trigger; "Sync now" button
+  on Devices page; expandable audit rows reveal metadata; webhook
+  bootstrap shows last-delivery confirmation; Overview surfaces a
+  PAT-verified freshness pill.
+- **SPA polish**: ConfirmDialog replaces 13 native window.confirm()
+  sites; Inbox Accept gains the missing confirmation; remember-me
+  checkbox; debounced search; per-route page titles; humanised PAT
+  state copy; admin_organization_ids in login response (no flicker);
+  end-user "All releases" demoted to a deep-link only; impersonation
+  banner reads "...as a regular user".
 
 ### Polish log (post-slice-8.1)
 

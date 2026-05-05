@@ -22,7 +22,8 @@ describe("isAccessible", () => {
     expect(isAccessible("/users", "platform_admin")).toBe(true);
     expect(isAccessible("/system/mender", "platform_admin")).toBe(true);
     expect(isAccessible("/audit", "platform_admin")).toBe(true);
-    expect(isAccessible("/channel", "platform_admin")).toBe(true);
+    expect(isAccessible("/channels", "platform_admin")).toBe(true);
+    expect(isAccessible("/channels/abc", "platform_admin")).toBe(true);
     expect(isAccessible("/deployments", "platform_admin")).toBe(true);
     expect(isAccessible("/deployments/abc", "platform_admin")).toBe(true);
     expect(isAccessible("/system/mender/releases", "platform_admin")).toBe(true);

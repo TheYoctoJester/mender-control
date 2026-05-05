@@ -41,6 +41,77 @@ func (LiveProber) Probe(ctx context.Context, serverURL, pat string) (mender.User
 	return c.Probe(ctx)
 }
 
+// MenderArtifactClient is the narrow surface the artifact-download
+// handlers need from the integration layer. It mirrors the
+// MenderProber pattern (api → Mender, on-demand client) but uses the
+// persisted PAT rather than an admin-supplied one. This is the second
+// deliberate exception to the "only the worker talks to Mender Server"
+// boundary; see docs/planning/02-architecture.md §2.2.
+type MenderArtifactClient interface {
+	// ListReleaseArtifacts returns the artifact summaries attached to
+	// the named Mender release, in the order Mender returns them.
+	ListReleaseArtifacts(ctx context.Context, releaseName string) ([]mender.ReleaseArtifactSummary, error)
+	// GetArtifactDownload mints a short-lived signed URL pointing at
+	// the artifact bytes. The caller hands it to the browser.
+	GetArtifactDownload(ctx context.Context, artifactID string) (mender.ArtifactDownload, error)
+}
+
+// LiveArtifactClient is the production MenderArtifactClient. Each
+// call constructs a fresh mender.Client backed by the currently
+// persisted PAT — no long-lived state sits on the api side, so a
+// PAT rotation in the worker is picked up on the next call.
+type LiveArtifactClient struct {
+	SysConfig sysconfig.Repository
+	PATStore  mender.PATSecretStore
+}
+
+// errMenderNotConfigured is the api-side counterpart of
+// mender.ErrPATSecretNotFound: returned by LiveArtifactClient when
+// the PAT state is anything other than valid. Handlers translate it
+// to a 422 with a "Mender bootstrap not configured" message.
+var errMenderNotConfigured = errors.New("mender: PAT not configured")
+
+func (c LiveArtifactClient) client(ctx context.Context) (*mender.Client, error) {
+	cfg, err := c.SysConfig.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("system config: %w", err)
+	}
+	if cfg.MenderPATState != sysconfig.PATStateValid {
+		return nil, errMenderNotConfigured
+	}
+	if cfg.MenderServerURL == "" {
+		return nil, errMenderNotConfigured
+	}
+	pat, err := c.PATStore.Get(ctx)
+	if err != nil {
+		if errors.Is(err, mender.ErrPATSecretNotFound) {
+			return nil, errMenderNotConfigured
+		}
+		return nil, fmt.Errorf("loading PAT: %w", err)
+	}
+	return mender.NewClient(mender.Config{
+		ServerURL:  cfg.MenderServerURL,
+		PAT:        pat.Token,
+		MaxRetries: 1,
+	})
+}
+
+func (c LiveArtifactClient) ListReleaseArtifacts(ctx context.Context, releaseName string) ([]mender.ReleaseArtifactSummary, error) {
+	mc, err := c.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mc.ListReleaseArtifacts(ctx, releaseName)
+}
+
+func (c LiveArtifactClient) GetArtifactDownload(ctx context.Context, artifactID string) (mender.ArtifactDownload, error) {
+	mc, err := c.client(ctx)
+	if err != nil {
+		return mender.ArtifactDownload{}, err
+	}
+	return mc.GetArtifactDownload(ctx, artifactID)
+}
+
 // POST /api/v1/system/mender/test (admin)
 //
 // Probe Mender Server reachability and PAT validity without persisting

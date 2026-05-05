@@ -92,6 +92,12 @@ const (
 	ActionClaimAccept     = "claim.accept"
 	ActionClaimReject     = "claim.reject"
 	ActionClaimAutoReject = "claim.auto_reject"
+
+	// Artifact download (admin and end-user). Subject is the
+	// listing; metadata carries the artifact_id, device_type, and
+	// the URL's expires_at so historical lookups are still
+	// meaningful even though the URL itself is dead.
+	ActionListingArtifactDownload = "listing.artifact_download"
 )
 
 // Event is the audit record persisted in the audit_events table. ActorID is

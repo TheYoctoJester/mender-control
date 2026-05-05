@@ -73,6 +73,7 @@ func TestResponseShapesMatchTypeScript(t *testing.T) {
 		{"ChannelSubscriber", dto.ChannelSubscriberItem{}},
 		{"ChannelOrgSubscriber", dto.ChannelOrgSubscriberItem{}},
 		{"MyChannelItem", dto.MyChannelItem{}},
+		{"ArtifactDownload", dto.ArtifactDownloadResponse{}},
 		{"MenderReleaseItem", dto.MenderReleaseItem{}},
 		{"OwnershipResponse", dto.OwnershipResponse{}},
 		{"AdminOverviewResponse", dto.AdminOverviewResponse{}},

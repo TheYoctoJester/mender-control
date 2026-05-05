@@ -54,6 +54,7 @@ type Server struct {
 	userSvc        *user.Service
 	auditSvc       *audit.Service
 	menderProber   MenderProber
+	menderArtifacts MenderArtifactClient
 	sysconfigRepo  sysconfig.Repository
 	menderPATs     mender.PATSecretStore
 	devices        device.Repository
@@ -81,6 +82,7 @@ type ServerDeps struct {
 	UserSvc        *user.Service
 	AuditSvc       *audit.Service
 	MenderProber   MenderProber
+	MenderArtifacts MenderArtifactClient
 	SysConfig      sysconfig.Repository
 	MenderPATStore mender.PATSecretStore
 	Devices        device.Repository
@@ -100,6 +102,15 @@ func NewServer(d ServerDeps) *Server {
 	if d.MenderProber == nil {
 		d.MenderProber = LiveProber{}
 	}
+	// Default the artifact client to a Live one wired against the
+	// already-supplied PAT store + sysconfig repo. Tests inject a
+	// fake; production gets the real path for free.
+	if d.MenderArtifacts == nil && d.SysConfig != nil && d.MenderPATStore != nil {
+		d.MenderArtifacts = LiveArtifactClient{
+			SysConfig: d.SysConfig,
+			PATStore:  d.MenderPATStore,
+		}
+	}
 	// Default the accept-tx runner to the no-tx fake-friendly
 	// runner when wired with in-memory repos. Production deps
 	// (cmd/api) supply the Postgres-backed one.
@@ -115,6 +126,7 @@ func NewServer(d ServerDeps) *Server {
 		userSvc:        d.UserSvc,
 		auditSvc:       d.AuditSvc,
 		menderProber:   d.MenderProber,
+		menderArtifacts: d.MenderArtifacts,
 		sysconfigRepo:  d.SysConfig,
 		menderPATs:     d.MenderPATStore,
 		devices:        d.Devices,
@@ -183,6 +195,7 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/me/devices", s.handleListMyDevices)
 		g.Get("/api/v1/me/devices/{id}/deployments", s.handleListMyDeviceDeployments)
 		g.Get("/api/v1/me/listings", s.handleListMyListings)
+		g.Get("/api/v1/me/listings/{id}/artifact", s.handleMyListingArtifact)
 		g.Get("/api/v1/me/channels", s.handleListMyChannels)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
 		g.Get("/api/v1/me/organizations", s.handleListMyOrganizations)
@@ -255,6 +268,7 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/listings/{id}", s.handleGetListing)
 			a.Patch("/api/v1/listings/{id}", s.handleUpdateListing)
 			a.Delete("/api/v1/listings/{id}", s.handleDeleteListing)
+			a.Get("/api/v1/listings/{id}/artifact", s.handleAdminListingArtifact)
 			a.Get("/api/v1/channels", s.handleListChannels)
 			a.Post("/api/v1/channels", s.handleCreateChannel)
 			a.Get("/api/v1/channels/{id}", s.handleGetChannel)

@@ -503,6 +503,19 @@ type ChannelOrgSubscriberItem struct {
 	SubscribedAt   time.Time `json:"subscribed_at"`
 }
 
+// ArtifactDownloadResponse is the body returned by GET
+// /api/v1/listings/{id}/artifact and its /me/ sibling. The url is
+// a short-lived signed URL pointing at Mender Server's artifact
+// storage; the SPA opens it in a new tab. expires_at is surfaced
+// for UX so the caller can tell the user when the link goes stale.
+type ArtifactDownloadResponse struct {
+	URL        string    `json:"url"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	Filename   string    `json:"filename"`
+	DeviceType string    `json:"device_type"`
+	ArtifactID string    `json:"artifact_id"`
+}
+
 // MyChannelItem is one row in GET /me/channels: a visible channel
 // the caller is subscribed to, with the listings reachable through
 // it (filtered to the caller's actively-owned device types). Empty

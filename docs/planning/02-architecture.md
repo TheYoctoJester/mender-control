@@ -90,6 +90,31 @@ A stateless Go background-job processor. Responsibilities:
 
 The worker is the **only** code path that talks to Mender Server. The API server enqueues a job; the worker performs the call. This is a hard rule, enforced by package boundaries: `internal/mender` is imported only by `internal/worker`, never by `internal/api`.
 
+> **Revised on 2026-05-05:** Two narrow exceptions to the
+> "worker only" rule live in `internal/api`. Both are
+> synchronous, read-only `internal/mender` callers that
+> construct a fresh `mender.Client` on demand (no long-lived
+> state on the api side):
+>
+> 1. **`MenderProber`** (slice 3) — bootstrap probe for
+>    `POST /system/mender/test` and `PUT /system/mender/pat`.
+>    The admin-supplied PAT must be validated synchronously
+>    before the api persists it; an async worker round-trip
+>    would make the customer-admin onboarding UX painful.
+> 2. **`MenderArtifactClient`** (slice 14, 2026-05-05) —
+>    artifact-download path for
+>    `GET /listings/{id}/artifact` and the `/me/` sibling.
+>    Click-to-signed-URL must be synchronous; a worker
+>    round-trip with status polling would dominate the
+>    perceived latency for a humdrum download.
+>
+> Both exceptions stay narrow: read-only Mender calls only,
+> no state mutation on the Mender side. Future Mender writes
+> (deployment create, PAT rotation, etc.) continue to go
+> through the worker. The CI import-boundary check would need
+> updating if it's ever added; today it's documented but not
+> enforced (the codebase relies on convention).
+
 #### 2.2.1 Worker job categories
 
 The worker handles five categories of job:

@@ -378,3 +378,54 @@ actor row plus events whose subject is a device they own (the
 deployments). The SPA exposes it at `/me/audit` ("Activity" in
 the end-user nav). Implemented as part of the slice-12 inbox
 buildout; see `internal/api/audit_handlers.go::handleListMyAudit`.
+
+### 7.6 Download artifact for manual standalone install (shipped 2026-05-05)
+
+> **Revised on 2026-05-05:** New flow. Live for both end-user
+> (`/me/listings`, `/me/channels`) and admin (`/listings`,
+> `/channels/{id}`) surfaces.
+
+#### Goal
+
+Let an operator grab the actual `.mender` artifact for a listing
+and run `mender install <file>` locally — Mender Client
+standalone mode. Useful for bench testing, air-gapped lab setups,
+and fixing a device the managed-deployment flow can't reach.
+
+#### Flow
+
+1. User clicks the **Download** button next to **Deploy** on any
+   listing row (or per-listing inside a channel card). End users
+   only see the button for listings reachable through their
+   subscription chain *and* compatible with at least one of
+   their actively-owned device types.
+2. `DownloadDialog` opens. If the listing targets one device
+   type, that's auto-picked; otherwise the user picks from the
+   device_types intersection of the listing and (for end users)
+   their owned device set.
+3. SPA hits `GET /api/v1/listings/{id}/artifact?device_type=X`
+   (admin) or `/api/v1/me/listings/{id}/artifact?device_type=X`
+   (end user). The api resolves the listing's release, asks
+   Mender Server for the artifact list, picks the unique match,
+   and mints a download URL via
+   `GET /deployments/artifacts/{id}/download`.
+4. SPA opens the signed URL in a new tab; the file downloads
+   directly from Mender's artifact storage (browser ↔ S3-style,
+   bypassing MC). The dialog surfaces `expires_at` so the user
+   knows when to retry.
+
+#### Architectural note
+
+The api makes the Mender Server calls directly via the
+`MenderArtifactClient` interface (constructed on-demand from the
+persisted PAT). This is the second deliberate exception to the
+"only worker talks to Mender" rule — see
+`02-architecture.md` §2.2 for rationale.
+
+#### Audit
+
+A `listing.artifact_download` event is emitted on every
+successful URL mint. Subject = listing; metadata carries
+`artifact_id`, `artifact_name`, `device_type`,
+`mender_release_name`, and the URL's `expires_at`. End users
+see their own downloads on `/me/audit`.

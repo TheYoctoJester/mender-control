@@ -150,12 +150,22 @@ The exhaustive list of Mender Server endpoints Mender Control calls. If an endpo
 
 | Method | Path                                                          | Purpose                              |
 |--------|---------------------------------------------------------------|--------------------------------------|
+| GET    | `/api/management/v1/deployments/deployments/releases`         | List releases. The slice-7.5 worker syncs the local cache from this. The artifacts list embedded on each release is also used (slice 14) to discover artifact IDs for the standalone-install download flow. |
+| GET    | `/api/management/v1/deployments/deployments/releases?name=<n>` | Filtered to a single release by name. Used by the listing-artifact handler at request time. |
 | GET    | `/api/management/v2/deployments/releases`                     | (Enterprise) List releases with filtering. Catalog-curation aid. |
 | GET    | `/api/management/v1/deployments/releases/{name}`              | Single release detail.               |
 | GET    | `/api/management/v2/deployments/artifacts`                    | (Enterprise) List artifacts.         |
 | GET    | `/api/management/v1/deployments/artifacts/{id}`               | Single artifact detail.              |
+| GET    | `/api/management/v1/deployments/artifacts/{id}/download`      | Mints a short-lived signed URL pointing at artifact storage. Slice 14 uses this for the end-user/admin "Download" button on listings. Response shape: `{uri, expire}` (RFC3339). The URL is opaque from MC's side; we surface it to the browser unmodified. |
 
 We do **not** upload artifacts via the API. Mender Control consumes existing artifacts; it does not produce them. (Customer admins continue to upload artifacts via Mender Server's own UI or `mender-cli`.)
+
+> **Revised on 2026-05-05:** The two `releases?name=<n>` and
+> `artifacts/{id}/download` endpoints are called from
+> `internal/api`, not the worker — the second deliberate
+> exception to the "only worker talks to Mender Server" rule
+> documented in `02-architecture.md` §2.2. Synchronous click
+> latency drives the choice; the path is read-only.
 
 ### 4.5 Deployments
 

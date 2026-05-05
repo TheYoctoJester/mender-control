@@ -130,6 +130,18 @@ shipped earlier as part of slice 12 but stayed labelled "deferred"
 in the doc. §7.2-§7.5 are now all marked live in-place with dated
 revision notes.
 
+Slice 14 (artifact download for manual standalone install,
+2026-05-05) added a "Download" button next to "Deploy" on every
+listing surface. Click → signed-URL fetch via the new
+`MenderArtifactClient` interface → browser opens the URL and the
+`.mender` file downloads from Mender's artifact storage. End
+users only see the button for listings reachable through their
+subscription chain and matching their owned device types; admins
+see it for every listing. New audit action
+`listing.artifact_download`. Documented as the second
+deliberate exception to the "only worker talks to Mender" rule
+in `02-architecture.md` §2.2.
+
 ### Slice 11 — organizations as a user/device scope (2026-05-02)
 
 A user-driven extension that revisits the `01-overview.md` §5

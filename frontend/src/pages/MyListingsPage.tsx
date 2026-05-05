@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useListMyListings } from "../lib/queries/myListings";
 import { useListMyDevices } from "../lib/queries/myDevices";
 import { Button } from "../lib/ui/Button";
@@ -48,9 +49,12 @@ export function MyListingsPage() {
                 <li key={e.id} className="p-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
                     <div className="flex flex-wrap items-baseline gap-3">
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <Link
+                        to={`/me/listings/${e.id}`}
+                        className="text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100"
+                      >
                         {e.name}
-                      </h3>
+                      </Link>
                       <span className="text-xs text-slate-500 dark:text-slate-400">
                         updated {formatTimestamp(e.updated_at)}
                       </span>
@@ -78,16 +82,14 @@ export function MyListingsPage() {
                       {e.description}
                     </p>
                   ) : null}
-                  {e.changelog ? (
-                    <details className="mt-2">
-                      <summary className="cursor-pointer text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
-                        Changelog
-                      </summary>
-                      <pre className="mt-2 whitespace-pre-wrap rounded-md bg-slate-100 p-2 text-xs dark:bg-slate-950">
-                        {e.changelog}
-                      </pre>
-                    </details>
-                  ) : null}
+                  <div className="mt-2 text-xs">
+                    <Link
+                      to={`/me/listings/${e.id}`}
+                      className="text-slate-500 hover:underline dark:text-slate-400"
+                    >
+                      View details and changelog →
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ul>

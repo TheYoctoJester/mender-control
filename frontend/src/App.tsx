@@ -23,6 +23,7 @@ import { MyDevicesPage } from "./pages/MyDevicesPage";
 import { MyDeviceDetailPage } from "./pages/MyDeviceDetailPage";
 import { MyChannelsPage } from "./pages/MyChannelsPage";
 import { MyListingsPage } from "./pages/MyListingsPage";
+import { MyListingDetailPage } from "./pages/MyListingDetailPage";
 import { MyDeploymentsPage } from "./pages/MyDeploymentsPage";
 import { MyAuditPage } from "./pages/MyAuditPage";
 import { MyProfilePage } from "./pages/MyProfilePage";
@@ -129,6 +130,7 @@ export function App() {
         <Route path="devices" element={<MyDevicesPage />} />
         <Route path="devices/:id" element={<MyDeviceDetailPage />} />
         <Route path="listings" element={<MyListingsPage />} />
+        <Route path="listings/:id" element={<MyListingDetailPage />} />
         <Route path="channels" element={<MyChannelsPage />} />
         <Route path="deployments" element={<MyDeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="me" />} />

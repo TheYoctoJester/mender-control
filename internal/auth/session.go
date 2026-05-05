@@ -33,12 +33,21 @@ type SessionStore struct {
 	users         user.Repository
 	defaultTTL    time.Duration
 	rememberMeTTL time.Duration
-	now           func() time.Time
+	// ttlOverride lets callers (production wires it to sysconfig) supply a
+	// per-Issue TTL that wins over defaultTTL. Returning 0 means "fall
+	// back to defaultTTL". Read once per Issue so System config edits
+	// take effect on the next session created.
+	ttlOverride func(ctx context.Context) time.Duration
+	now         func() time.Time
 }
 
 type SessionStoreConfig struct {
 	DefaultTTL    time.Duration
 	RememberMeTTL time.Duration
+	// TTLOverride, when non-nil, is consulted before defaultTTL on
+	// every Issue. The intended production wiring is sysconfig.Get →
+	// SessionDurationSeconds; tests can leave it nil.
+	TTLOverride func(ctx context.Context) time.Duration
 }
 
 func NewSessionStore(sessions user.SessionRepository, users user.Repository, cfg SessionStoreConfig) *SessionStore {
@@ -53,6 +62,7 @@ func NewSessionStore(sessions user.SessionRepository, users user.Repository, cfg
 		users:         users,
 		defaultTTL:    cfg.DefaultTTL,
 		rememberMeTTL: cfg.RememberMeTTL,
+		ttlOverride:   cfg.TTLOverride,
 		now:           time.Now,
 	}
 }
@@ -73,7 +83,15 @@ func (s *SessionStore) Issue(ctx context.Context, userID uuid.UUID, opts IssueOp
 	}
 
 	now := s.now().UTC()
+	// RememberMe always wins; otherwise consult the dynamic override
+	// (sysconfig in production) and fall back to the compile-time
+	// default if it's missing or zero.
 	ttl := s.defaultTTL
+	if !opts.RememberMe && s.ttlOverride != nil {
+		if v := s.ttlOverride(ctx); v > 0 {
+			ttl = v
+		}
+	}
 	if opts.RememberMe {
 		ttl = s.rememberMeTTL
 	}

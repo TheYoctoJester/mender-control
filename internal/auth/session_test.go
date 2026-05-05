@@ -125,3 +125,78 @@ func TestSessionStore_ResolveDisabledUser(t *testing.T) {
 		t.Errorf("expected ErrDisabled, got %v", err)
 	}
 }
+
+// TestSessionStore_TTLOverride pins that the SessionStoreConfig
+// override callback wins over DefaultTTL on Issue. Production wires
+// it to sysconfig.Get → SessionDurationSeconds; this test pins the
+// mechanism so a regression doesn't silently fall back to env.
+func TestSessionStore_TTLOverride(t *testing.T) {
+	repo := user.NewFake()
+	now := time.Now().UTC().Truncate(time.Second)
+	u := user.User{
+		ID:           uuid.New(),
+		Email:        "ttl-override@example.com",
+		DisplayName:  "TTL",
+		Role:         user.RoleRegular,
+		Status:       user.StatusActive,
+		PasswordHash: "ignored",
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := repo.Create(context.Background(), u); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	store := NewSessionStore(repo.Sessions(), repo, SessionStoreConfig{
+		DefaultTTL:    time.Hour,
+		RememberMeTTL: 24 * time.Hour,
+		TTLOverride: func(_ context.Context) time.Duration {
+			return 5 * time.Minute
+		},
+	})
+	ctx := context.Background()
+	sess, err := store.Issue(ctx, u.ID, IssueOptions{})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	got := sess.ExpiresAt.Sub(sess.CreatedAt)
+	if got != 5*time.Minute {
+		t.Errorf("ttl override ignored: ttl=%v, want 5m", got)
+	}
+
+	// Remember-me must still bypass the override and use rememberMeTTL.
+	rmSess, err := store.Issue(ctx, u.ID, IssueOptions{RememberMe: true})
+	if err != nil {
+		t.Fatalf("issue remember-me: %v", err)
+	}
+	if got := rmSess.ExpiresAt.Sub(rmSess.CreatedAt); got != 24*time.Hour {
+		t.Errorf("remember-me TTL = %v, want 24h", got)
+	}
+}
+
+// TestSessionStore_TTLOverride_ZeroFallsBack pins that an override
+// returning 0 (e.g. sysconfig fetch failed) keeps the static
+// DefaultTTL rather than dropping to a useless 0-duration session.
+func TestSessionStore_TTLOverride_ZeroFallsBack(t *testing.T) {
+	repo := user.NewFake()
+	u := user.User{
+		ID: uuid.New(), Email: "zero@example.com",
+		Status: user.StatusActive, PasswordHash: "ignored",
+	}
+	if err := repo.Create(context.Background(), u); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	store := NewSessionStore(repo.Sessions(), repo, SessionStoreConfig{
+		DefaultTTL:  time.Hour,
+		TTLOverride: func(_ context.Context) time.Duration { return 0 },
+	})
+	sess, err := store.Issue(context.Background(), u.ID, IssueOptions{})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if got := sess.ExpiresAt.Sub(sess.CreatedAt); got != time.Hour {
+		t.Errorf("zero override should fall back to DefaultTTL; got %v", got)
+	}
+	// Suppress unused-import warning when strings isn't otherwise referenced.
+	_ = strings.HasPrefix
+}

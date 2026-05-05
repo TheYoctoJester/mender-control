@@ -99,9 +99,20 @@ func run(configFile string) error {
 	}
 
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
+	// Resolve the TTL fresh from system_config on every login so an
+	// admin's edit on /system takes effect on the next sign-in
+	// without a binary restart. Defaults are the env-configured
+	// fallback; sysconfig errors silently fall through to those.
 	sessionStore := auth.NewSessionStore(sessions, users, auth.SessionStoreConfig{
 		DefaultTTL:    cfg.Auth.SessionDuration,
 		RememberMeTTL: cfg.Auth.RememberMeDuration,
+		TTLOverride: func(ctx context.Context) time.Duration {
+			sc, err := sysconfigRepo.Get(ctx)
+			if err != nil {
+				return 0
+			}
+			return time.Duration(sc.SessionDurationSeconds) * time.Second
+		},
 	})
 	identity := auth.NewBcryptIdentitySource(users)
 	userSvc := user.NewService(users)

@@ -1,6 +1,4 @@
-import { useMemo, useState } from "react";
-import type { Fragment as FragmentType } from "react";
-import { Fragment } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useListAudit } from "../lib/queries/audit";
 import { useListUsers } from "../lib/queries/users";
@@ -121,7 +119,9 @@ export function AuditPage() {
           <CardTitle>Audit log</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Authentication, ownership, deployment, and configuration events. Server caps the
-            from/to range at 90 days; leave both empty to see the most recent.
+            from/to range at 90 days; leave both empty to see the most recent. Click a row to
+            reveal its metadata (visible to platform admins only — includes IPs, user agents,
+            and full identifiers).
           </p>
         </CardHeader>
         <CardBody className="flex flex-col gap-3">
@@ -345,7 +345,9 @@ function AuditMetadataPanel({ event }: { event: AuditEvent }) {
         {simple.map(([k, v]) => (
           <div key={k} className="flex items-baseline gap-2">
             <span className="font-medium text-slate-500 dark:text-slate-400">{k}</span>
-            <span className="font-mono text-slate-700 dark:text-slate-300">{String(v)}</span>
+            <span className="font-mono text-slate-700 dark:text-slate-300">
+              {v === null || v === undefined ? "—" : String(v)}
+            </span>
           </div>
         ))}
       </div>
@@ -359,12 +361,7 @@ function AuditMetadataPanel({ event }: { event: AuditEvent }) {
 }
 
 function isSimpleValue(v: unknown): boolean {
-  if (v === null || v === undefined) return false;
+  if (v === null || v === undefined) return true;
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return true;
   return false;
 }
-
-// Defensive: keep Fragment alive in the bundle for the Vite tree-
-// shaker even though it's used inline above.
-const _frag: typeof FragmentType = Fragment;
-void _frag;

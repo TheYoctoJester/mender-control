@@ -268,7 +268,12 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
             {listings.map((m) => (
               <li key={m.id} className="flex items-center justify-between py-2">
                 <div>
-                  <div className="text-sm font-medium">{m.name}</div>
+                  <Link
+                    to={`/listings/${m.id}`}
+                    className="text-sm font-medium text-slate-900 hover:underline dark:text-slate-100"
+                  >
+                    {m.name}
+                  </Link>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     <code className="font-mono">{m.mender_release_name}</code>
                     {m.device_types.length ? (

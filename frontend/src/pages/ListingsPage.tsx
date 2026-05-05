@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -284,7 +284,12 @@ function ReleaseRow({
   return (
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
       <Td>
-        <div className="text-sm">{release.name}</div>
+        <Link
+          to={`/listings/${release.id}`}
+          className="block text-sm text-slate-900 hover:underline dark:text-slate-100"
+        >
+          {release.name}
+        </Link>
         {error ? <div className="text-xs text-red-600">{error}</div> : null}
       </Td>
       <Td>

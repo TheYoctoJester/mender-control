@@ -12,6 +12,7 @@ import { SystemConfigPage } from "./pages/SystemConfigPage";
 import { MenderBootstrapPage } from "./pages/MenderBootstrapPage";
 import { MenderReleasesPage } from "./pages/MenderReleasesPage";
 import { ListingsPage } from "./pages/ListingsPage";
+import { ListingDetailPage } from "./pages/ListingDetailPage";
 import { ChannelsPage } from "./pages/ChannelsPage";
 import { ChannelDetailPage } from "./pages/ChannelDetailPage";
 import { OrganizationsPage } from "./pages/OrganizationsPage";
@@ -105,6 +106,7 @@ export function App() {
         <Route path="system/mender" element={<MenderBootstrapPage />} />
         <Route path="system/mender/releases" element={<MenderReleasesPage />} />
         <Route path="listings" element={<ListingsPage />} />
+        <Route path="listings/:id" element={<ListingDetailPage />} />
         <Route path="channels" element={<ChannelsPage />} />
         <Route path="channels/:id" element={<ChannelDetailPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />

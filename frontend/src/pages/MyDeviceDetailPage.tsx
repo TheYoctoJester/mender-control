@@ -9,6 +9,7 @@ import { useAuth } from "../lib/auth/hooks";
 import { ApiError } from "../lib/api/client";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp, humanizeAutoRejectReason } from "../lib/format";
@@ -241,6 +242,7 @@ function ClaimBanner({
 }) {
   const create = useCreateClaim();
   const cancel = useCancelMyClaim();
+  const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
 
   async function onClaim() {
@@ -256,7 +258,14 @@ function ClaimBanner({
     }
   }
   async function onCancel() {
-    if (!confirm("Cancel your claim on this device?")) return;
+    const ok = await confirm({
+      title: "Cancel claim?",
+      body: "Your admin will no longer see this claim. You can claim again later if the device is still unassigned.",
+      confirmLabel: "Cancel claim",
+      cancelLabel: "Keep claim",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await cancel.mutateAsync(deviceID);

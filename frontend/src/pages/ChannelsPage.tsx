@@ -10,6 +10,7 @@ import {
 } from "../lib/queries/channels";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -88,11 +89,24 @@ export function ChannelsPage() {
 function ChannelRow({ cat }: { cat: Channel }) {
   const del = useDeleteChannel();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onDelete() {
-    if (!confirm(`Delete channel "${cat.name}"? Memberships and subscriptions are cascaded.`)) return;
+    const ok = await confirm({
+      title: "Delete channel?",
+      body: (
+        <>
+          Delete the channel <code className="font-mono">{cat.name}</code>?
+          Listing memberships and subscriber rows will be cascaded; the
+          listings themselves remain.
+        </>
+      ),
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

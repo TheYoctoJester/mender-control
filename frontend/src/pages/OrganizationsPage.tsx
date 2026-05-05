@@ -10,6 +10,7 @@ import {
 } from "../lib/queries/organizations";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -84,11 +85,24 @@ export function OrganizationsPage() {
 function OrganizationRow({ org }: { org: Organization }) {
   const del = useDeleteOrganization();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onDelete() {
-    if (!confirm(`Delete organization "${org.name}"? This cascades members. Devices must be moved first.`)) return;
+    const ok = await confirm({
+      title: "Delete organization?",
+      body: (
+        <>
+          Delete the organization <code className="font-mono">{org.name}</code>?
+          Memberships are cascaded; devices in the org must be moved out
+          first or the delete is refused.
+        </>
+      ),
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

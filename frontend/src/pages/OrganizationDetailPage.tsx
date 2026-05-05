@@ -11,6 +11,7 @@ import {
 } from "../lib/queries/organizations";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -105,6 +106,7 @@ function MembersCard({ orgID }: { orgID: string }) {
   const add = useAddOrganizationMember();
   const remove = useRemoveOrganizationMember();
   const updateRole = useUpdateOrganizationMember();
+  const confirm = useConfirm();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState("");
   const [selectedRole, setSelectedRole] = useState<"admin" | "member">("member");
@@ -145,7 +147,19 @@ function MembersCard({ orgID }: { orgID: string }) {
   }
 
   async function onRemove(userID: string, email: string) {
-    if (!confirm(`Remove ${email} from this organization?`)) return;
+    const ok = await confirm({
+      title: "Remove member?",
+      body: (
+        <>
+          Remove <span className="font-mono">{email}</span> from this
+          organization? Their device claims and ownership rows in this
+          org are auto-rejected.
+        </>
+      ),
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await remove.mutateAsync({ orgID, userID });

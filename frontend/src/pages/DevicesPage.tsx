@@ -8,6 +8,7 @@ import { useListOrganizations } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
 import { useAssignOwnership, useUnassignOwnership } from "../lib/queries/ownerships";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -196,15 +197,24 @@ function DeviceRow({
   onAssign: () => void;
 }) {
   const unassign = useUnassignOwnership();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onUnassign() {
-    if (!confirm(
-      `Unassign ${ownerEmail ?? "this device's owner"}? ` +
-      "The Mender device authentication is unaffected — this only " +
-      "clears the local ownership record.",
-    )) return;
+    const ok = await confirm({
+      title: "Unassign owner?",
+      body: (
+        <>
+          Unassign <span className="font-mono">{ownerEmail ?? "this device's owner"}</span>?
+          The Mender device authentication is unaffected — this only
+          clears the local ownership record.
+        </>
+      ),
+      confirmLabel: "Unassign",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

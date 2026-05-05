@@ -7,6 +7,7 @@ import { useUnassignOwnership } from "../lib/queries/ownerships";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field as InputField, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -547,6 +548,7 @@ function OwnershipCard({
 }) {
   const users = useListUsers({ page_size: 200 });
   const unassign = useUnassignOwnership();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const owner = ownership ? users.data?.items.find((u) => u.id === ownership.owner_id) : undefined;
@@ -555,14 +557,19 @@ function OwnershipCard({
     : undefined;
 
   async function onUnassign() {
-    if (
-      !confirm(
-        `Unassign ${owner?.email ?? "this device's owner"}? ` +
-        "The Mender device authentication is unaffected — this only " +
-        "clears the local ownership record.",
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: "Unassign owner?",
+      body: (
+        <>
+          Unassign <span className="font-mono">{owner?.email ?? "this device's owner"}</span>?
+          The Mender device authentication is unaffected — this only
+          clears the local ownership record.
+        </>
+      ),
+      confirmLabel: "Unassign",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

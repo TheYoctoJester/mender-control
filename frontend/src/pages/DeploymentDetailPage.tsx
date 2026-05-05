@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAbortDeployment, useGetDeployment } from "../lib/queries/deployments";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
@@ -47,6 +48,7 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
   const { id } = useParams<{ id: string }>();
   const detail = useGetDeployment(id);
   const abort = useAbortDeployment();
+  const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
 
   const backTo = mode === "me" ? "/me/deployments" : "/deployments";
@@ -57,7 +59,19 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
 
   async function onAbort() {
     if (!data) return;
-    if (!confirm(`Abort "${data.deployment.name}"?`)) return;
+    const ok = await confirm({
+      title: "Abort deployment?",
+      body: (
+        <>
+          Abort <code className="font-mono">{data.deployment.name}</code>?
+          Devices already past install will continue, but no further
+          chunks will start.
+        </>
+      ),
+      confirmLabel: "Abort",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await abort.mutateAsync(data.deployment.id);

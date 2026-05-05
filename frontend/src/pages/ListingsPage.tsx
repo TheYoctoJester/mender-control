@@ -13,6 +13,7 @@ import { useListMenderReleases } from "../lib/queries/menderReleases";
 import { useListDeviceTypes } from "../lib/queries/devices";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { DeployDialog } from "../lib/ui/DeployDialog";
 import { DownloadDialog } from "../lib/ui/DownloadDialog";
 import { Dialog } from "../lib/ui/Dialog";
@@ -250,11 +251,23 @@ function ReleaseRow({
   onDownload: () => void;
 }) {
   const del = useDeleteListing();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onDelete() {
-    if (!confirm(`Delete listing "${release.name}"?`)) return;
+    const ok = await confirm({
+      title: "Delete listing?",
+      body: (
+        <>
+          Delete the listing <code className="font-mono">{release.name}</code>?
+          The wrapped Mender release stays untouched.
+        </>
+      ),
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBusy(true);
     setError(null);
     try {

@@ -15,6 +15,7 @@ import { useListOrganizations } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Field, Input, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -140,6 +141,7 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
   const releases = useListListings({ page_size: 200 });
   const add = useAttachListing();
   const remove = useDetachListing();
+  const confirm = useConfirm();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -167,7 +169,13 @@ function ListingsCard({ channelID, listingIDs }: { channelID: string; listingIDs
   }
 
   async function onRemove(listingID: string) {
-    if (!confirm("Detach this listing from the channel?")) return;
+    const ok = await confirm({
+      title: "Detach listing?",
+      body: "Subscribers lose access to this listing through this channel. The listing itself is unaffected.",
+      confirmLabel: "Detach",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await remove.mutateAsync({ channelID, listingID });
@@ -302,6 +310,7 @@ function SubscribersCard({
   const users = useListUsers({ page_size: 200 });
   const add = useAddChannelSubscriber();
   const remove = useRemoveChannelSubscriber();
+  const confirm = useConfirm();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -328,7 +337,13 @@ function SubscribersCard({
   }
 
   async function onRemove(userID: string) {
-    if (!confirm("Remove this user's subscription?")) return;
+    const ok = await confirm({
+      title: "Remove subscriber?",
+      body: "The user loses access to listings they reach through this channel only. Other channels are unaffected.",
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await remove.mutateAsync({ channelID, userID });
@@ -453,6 +468,7 @@ function OrgSubscribersCard({
   const orgs = useListOrganizations();
   const add = useAddChannelOrgSubscriber();
   const remove = useRemoveChannelOrgSubscriber();
+  const confirm = useConfirm();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -479,7 +495,13 @@ function OrgSubscribersCard({
   }
 
   async function onRemove(orgID: string) {
-    if (!confirm("Remove this organization's subscription?")) return;
+    const ok = await confirm({
+      title: "Remove organization subscription?",
+      body: "Members of this organization lose access to listings they reach through this channel only.",
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError(null);
     try {
       await remove.mutateAsync({ channelID, orgID });

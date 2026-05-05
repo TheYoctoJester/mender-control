@@ -467,10 +467,21 @@ func (s *Server) recordSystemConfigChange(r *http.Request, changed map[string]an
 // renders before a session exists. Only product_name, primary_color,
 // and logo_url leak — never the PAT, webhook secret, or operational
 // tunables.
+//
+// Fail-soft on storage errors: a transient DB outage shouldn't take
+// the login page with it. Log the error and serve the compiled-in
+// defaults so the SPA still renders chrome and the user can sign
+// in once the DB recovers.
 func (s *Server) handleGetBranding(w http.ResponseWriter, r *http.Request) {
 	cfg, err := s.sysconfigRepo.Get(r.Context())
 	if err != nil {
-		WriteError(w, r, err)
+		s.logger.WarnContext(r.Context(), "branding: serving defaults due to sysconfig error",
+			"error", err)
+		writeJSON(w, http.StatusOK, dto.BrandingResponse{
+			ProductName:    sysconfig.DefaultProductName,
+			PrimaryColor:   sysconfig.DefaultPrimaryColor,
+			SecondaryColor: sysconfig.DefaultSecondaryColor,
+		})
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.BrandingResponse{

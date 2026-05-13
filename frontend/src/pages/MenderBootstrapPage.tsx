@@ -10,6 +10,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
 import { Pill } from "../lib/ui/Status";
+import { copyToClipboard } from "../lib/ui/clipboard";
 import type { MenderProbeResponse } from "../lib/api/types";
 import { ApiError } from "../lib/api/client";
 
@@ -222,7 +223,7 @@ function WebhookSecretSection() {
   async function onCopy() {
     if (!revealed) return;
     try {
-      await navigator.clipboard.writeText(revealed.secret);
+      await copyToClipboard(revealed.secret);
       setCopyOK(true);
     } catch {
       setError("Could not copy to clipboard. Select the value and copy manually.");

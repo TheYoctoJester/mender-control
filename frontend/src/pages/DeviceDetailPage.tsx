@@ -17,6 +17,7 @@ import { Dialog } from "../lib/ui/Dialog";
 import { Field as InputField, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { copyToClipboard } from "../lib/ui/clipboard";
 import { ApiError } from "../lib/api/client";
 import { useAuth } from "../lib/auth/hooks";
 import { formatTimestamp } from "../lib/format";
@@ -670,7 +671,7 @@ function ClaimKeyCard({ deviceID, claimKey }: { deviceID: string; claimKey?: str
 
   async function onCopy() {
     try {
-      await navigator.clipboard.writeText(claimKey!);
+      await copyToClipboard(claimKey!);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {

@@ -10,6 +10,7 @@ import { Field, Input, Select } from "../lib/ui/Input";
 import { PasswordInput } from "../lib/ui/PasswordInput";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
+import { copyToClipboard } from "../lib/ui/clipboard";
 import { Td, Th } from "../lib/ui/Table";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
@@ -77,7 +78,7 @@ export function UsersPage() {
   async function onCopyPassword() {
     if (!lastCreated) return;
     try {
-      await navigator.clipboard.writeText(lastCreated.password);
+      await copyToClipboard(lastCreated.password);
       setCopyState("copied");
     } catch {
       setCopyState("failed");

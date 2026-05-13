@@ -406,7 +406,11 @@ function OrganizationCard({
           <div>
             <dt className="text-xs uppercase tracking-wide text-slate-500">Current</dt>
             <dd>
-              {currentOrg ? (
+              {device.organization_id == null ? (
+                <span className="text-sm italic text-slate-500 dark:text-slate-400">
+                  Uncategorized
+                </span>
+              ) : currentOrg ? (
                 <Link
                   to={`/organizations/${currentOrg.id}`}
                   className="text-sm font-medium text-slate-700 hover:underline dark:text-slate-200"
@@ -484,14 +488,15 @@ function MoveDeviceDialog({
 
   async function onSubmit() {
     if (!selected) {
-      setError("Pick an organization.");
+      setError("Pick an organization, or choose Uncategorize to clear the placement.");
       return;
     }
     setError(null);
+    const target = selected === "__uncategorize__" ? null : selected;
     try {
       await move.mutateAsync({
         deviceID: device.id,
-        body: { organization_id: selected },
+        body: { organization_id: target },
       });
       onClose();
     } catch (err) {
@@ -516,6 +521,9 @@ function MoveDeviceDialog({
         <InputField label="Organization" htmlFor="md-org">
           <Select id="md-org" value={selected} onChange={(e) => setSelected(e.target.value)}>
             <option value="">Select an organization…</option>
+            {device.organization_id != null ? (
+              <option value="__uncategorize__">— Uncategorize (clear placement) —</option>
+            ) : null}
             {candidates.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}

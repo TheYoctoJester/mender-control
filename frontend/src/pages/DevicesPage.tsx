@@ -175,7 +175,7 @@ export function DevicesPage() {
                           ? (userByID.get(d.active_owner_id)?.email ?? d.active_owner_id)
                           : null
                       }
-                      orgName={orgByID.get(d.organization_id) ?? null}
+                      orgName={d.organization_id ? (orgByID.get(d.organization_id) ?? null) : null}
                       onAssign={() => setAssignTarget(d)}
                     />
                   ))}
@@ -252,7 +252,11 @@ function DeviceRow({
       </Td>
       <Td>{device.device_type || "—"}</Td>
       <Td>
-        {orgName ? (
+        {device.organization_id == null ? (
+          <span className="text-xs italic text-slate-500 dark:text-slate-400">
+            Uncategorized
+          </span>
+        ) : orgName ? (
           <Link
             to={`/organizations/${device.organization_id}`}
             className="text-xs text-slate-700 hover:underline dark:text-slate-300"

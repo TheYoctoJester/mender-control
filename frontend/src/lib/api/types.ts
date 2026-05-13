@@ -199,7 +199,8 @@ export type MyOrganizationsResponse = {
 };
 
 export type MoveDeviceRequest = {
-  organization_id: string;
+  // null uncategorizes the device (clears its organization_id).
+  organization_id: string | null;
 };
 
 // --- Claims (slice 12) ----------------------------------------------------
@@ -361,7 +362,11 @@ export type DeviceListItem = {
   last_inventory_sync?: string | null;
   inventory_attrs?: Record<string, unknown>;
   tags?: Record<string, string>;
-  organization_id: string;
+  // organization_id is null for uncategorized devices — devices
+  // that arrived from the Mender Server worker but haven't been
+  // placed into any org yet. Admin surfaces show an
+  // "Uncategorized" pill in that case.
+  organization_id: string | null;
   // claim_key is admin-only: the backend omits it from
   // /me/devices responses entirely, so end-user code must treat
   // it as absent. Admin surfaces (DeviceDetailPage,
@@ -375,6 +380,12 @@ export type DeviceListItem = {
 export type CreateClaimByKeyRequest = {
   key: string;
   note?: string;
+  // organization_id is required only when the resolved device
+  // is uncategorized AND the caller is a member of multiple
+  // organizations. The SPA's ClaimByKeyDialog picks the value
+  // (auto when 1 org, dropdown when 2+); single-org and
+  // already-placed-device flows leave this undefined.
+  organization_id?: string;
 };
 
 export type RegenerateClaimKeyResponse = {

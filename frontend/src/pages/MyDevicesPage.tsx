@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useListMyDevices } from "../lib/queries/myDevices";
 import { useCancelMyClaim, useCreateClaimByKey, useMyClaims } from "../lib/queries/claims";
+import { useMyOrganizations } from "../lib/queries/organizations";
 import { useAuth } from "../lib/auth/hooks";
 import { isAdminLike } from "../lib/auth/routes";
 import { ApiError } from "../lib/api/client";
@@ -195,8 +196,12 @@ export function MyDevicesPage() {
 
 function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const create = useCreateClaimByKey();
+  const myOrgs = useMyOrganizations();
+  const orgItems = myOrgs.data?.items ?? [];
+  const showOrgPicker = orgItems.length > 1;
   const [key, setKey] = useState("");
   const [note, setNote] = useState("");
+  const [orgID, setOrgID] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
@@ -207,8 +212,18 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
       setError("Enter the full claim key from your device.");
       return;
     }
+    if (showOrgPicker && !orgID) {
+      setError(
+        "Pick which organization to place this device in if your admin accepts.",
+      );
+      return;
+    }
     try {
-      await create.mutateAsync({ key: trimmed, note: note || undefined });
+      await create.mutateAsync({
+        key: trimmed,
+        note: note || undefined,
+        organization_id: orgID || undefined,
+      });
       setSubmitted(true);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -222,6 +237,7 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
   function reset() {
     setKey("");
     setNote("");
+    setOrgID("");
     setError(null);
     setSubmitted(false);
   }
@@ -274,6 +290,26 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
               onChange={(e) => setKey(e.target.value)}
             />
           </Field>
+          {showOrgPicker ? (
+            <Field label="Organization" htmlFor="ck-org">
+              <Select
+                id="ck-org"
+                value={orgID}
+                onChange={(e) => setOrgID(e.target.value)}
+              >
+                <option value="">Select an organization…</option>
+                {orgItems.map((o) => (
+                  <option key={o.organization_id} value={o.organization_id}>
+                    {o.name}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                If the device hasn't been placed yet, this is the organization it
+                will join when your admin accepts. Otherwise it has no effect.
+              </p>
+            </Field>
+          ) : null}
           <Field label="Note (optional)" htmlFor="ck-note">
             <Textarea
               id="ck-note"

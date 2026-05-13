@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "../api/client";
 import type {
   AcceptClaimResponse,
+  CreateClaimByKeyRequest,
   CreateClaimRequest,
   DeviceClaim,
   ListClaimsResponse,
+  RegenerateClaimKeyResponse,
   ResolveClaimRequest,
 } from "../api/types";
 
@@ -60,6 +62,39 @@ export function useCreateClaim() {
         body,
       }),
     onSuccess: () => invalidateAfterClaimChange(qc),
+  });
+}
+
+// By-key claim: the SPA path that replaces the inline Claim
+// button on org-peer device rows. Backend resolves the key to a
+// device and creates a pending claim; admin still confirms via
+// /inbox.
+export function useCreateClaimByKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateClaimByKeyRequest) =>
+      apiRequest<DeviceClaim>(`/api/v1/me/claims/by-key`, {
+        method: "POST",
+        body,
+      }),
+    onSuccess: () => invalidateAfterClaimChange(qc),
+  });
+}
+
+// Admin-only claim-key rotation. The returned key is the new
+// value; the old one stops working immediately.
+export function useRegenerateClaimKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (deviceID: string) =>
+      apiRequest<RegenerateClaimKeyResponse>(
+        `/api/v1/devices/${deviceID}/claim-key/regenerate`,
+        { method: "POST" },
+      ),
+    onSuccess: (_data, deviceID) => {
+      void qc.invalidateQueries({ queryKey: adminDevicesKey });
+      void qc.invalidateQueries({ queryKey: ["devices", "byId", deviceID] });
+    },
   });
 }
 

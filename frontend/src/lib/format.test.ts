@@ -102,6 +102,7 @@ describe("humanizeAuditAction", () => {
     ["user.login_failed", "Failed sign-in attempt"],
     ["user.logout", "Signed out"],
     ["claim.auto_reject", "Device claim auto-rejected"],
+    ["claim.key_regenerate", "Device claim key regenerated"],
     ["ownership.assign", "Device assigned"],
     ["deployment.create", "Deployment started"],
     ["listing.artifact_download", "Artifact downloaded"],

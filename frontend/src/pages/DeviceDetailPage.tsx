@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
 import { useListOrganizationMembers, useListOrganizations, useMoveDeviceToOrganization } from "../lib/queries/organizations";
-import { useAcceptClaim, useListClaimsForDevice, useRejectClaim } from "../lib/queries/claims";
+import {
+  useAcceptClaim,
+  useListClaimsForDevice,
+  useRegenerateClaimKey,
+  useRejectClaim,
+} from "../lib/queries/claims";
 import { useUnassignOwnership } from "../lib/queries/ownerships";
 import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
@@ -100,6 +105,8 @@ function DeviceDetail({
       </Card>
 
       <OrganizationCard device={device} ownership={ownership} />
+
+      <ClaimKeyCard deviceID={device.id} claimKey={device.claim_key} />
 
       <PendingClaimsCard deviceID={device.id} hasOwner={ownership != null} />
 
@@ -637,6 +644,84 @@ function OwnershipCard({
             {error}
           </div>
         ) : null}
+      </CardBody>
+    </Card>
+  );
+}
+
+// ClaimKeyCard surfaces the device's claim_key on the admin
+// detail page. The key is what an end user submits via the
+// "Claim a device" dialog on /me/devices; admins read it here
+// to re-distribute (or regenerate, if it leaked or got
+// burned by the wrong user).
+function ClaimKeyCard({ deviceID, claimKey }: { deviceID: string; claimKey?: string }) {
+  const regen = useRegenerateClaimKey();
+  const confirm = useConfirm();
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The detail-fetch path serves this from the admin endpoint, so
+  // claim_key is expected to be present. Guard anyway — if a
+  // future surface re-uses the admin Device shape but is fetched
+  // through a path that omits the key, we don't want to crash.
+  if (!claimKey) {
+    return null;
+  }
+
+  async function onCopy() {
+    try {
+      await navigator.clipboard.writeText(claimKey!);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setError("Could not copy to clipboard.");
+    }
+  }
+
+  async function onRegenerate() {
+    setError(null);
+    const ok = await confirm({
+      title: "Regenerate claim key?",
+      body: "The current key stops working immediately. Anyone holding the old key (legitimate or otherwise) will need the new value to claim this device.",
+      confirmLabel: "Regenerate",
+      cancelLabel: "Keep current key",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await regen.mutateAsync(deviceID);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || "Could not regenerate.");
+        return;
+      }
+      setError("Could not regenerate. Network error?");
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Claim key</CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          End users submit this key from <span className="font-mono">My devices → Claim a device</span> to
+          claim ownership. Treat it as a possession credential — anyone with the key plus
+          membership in this device's organization can submit a claim.
+        </p>
+      </CardHeader>
+      <CardBody>
+        <div className="flex flex-wrap items-center gap-3">
+          <code className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm dark:border-slate-800 dark:bg-slate-900">
+            {claimKey}
+          </code>
+          <Button size="sm" variant="ghost" onClick={() => void onCopy()}>
+            {copied ? "Copied" : "Copy"}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => void onRegenerate()} disabled={regen.isPending}>
+            {regen.isPending ? "Regenerating…" : "Regenerate"}
+          </Button>
+        </div>
+        {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
       </CardBody>
     </Card>
   );

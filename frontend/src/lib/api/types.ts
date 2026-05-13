@@ -366,9 +366,23 @@ export type DeviceListItem = {
   inventory_attrs?: Record<string, unknown>;
   tags?: Record<string, string>;
   organization_id: string;
+  // claim_key is admin-only: the backend omits it from
+  // /me/devices responses entirely, so end-user code must treat
+  // it as absent. Admin surfaces (DeviceDetailPage,
+  // DevicesPage) read it for the regenerate affordance.
+  claim_key?: string;
   created_at?: string;
   updated_at?: string;
   active_owner_id?: string | null;
+};
+
+export type CreateClaimByKeyRequest = {
+  key: string;
+  note?: string;
+};
+
+export type RegenerateClaimKeyResponse = {
+  claim_key: string;
 };
 
 export type ListDevicesParams = {

@@ -4,9 +4,8 @@ import {
   useListMyDeviceDeployments,
   useListMyDevices,
 } from "../lib/queries/myDevices";
-import { useCancelMyClaim, useCreateClaim, useMyClaims } from "../lib/queries/claims";
+import { useCancelMyClaim, useMyClaims } from "../lib/queries/claims";
 import { useAuth } from "../lib/auth/hooks";
-import { ApiError } from "../lib/api/client";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
@@ -224,11 +223,12 @@ function formatValue(v: unknown): string {
   return JSON.stringify(v);
 }
 
-// ClaimBanner shows the end-user the state of their claim on this
-// specific device. Pending → "awaiting approval" + Cancel button;
-// rejected/auto_rejected → the resolution note (if any) with a
-// re-claim button; otherwise (no claim, or accepted/cancelled) a
-// plain "Claim" button when the device is unassigned.
+// ClaimBanner reflects the state of *this caller's* claim on the
+// device. Pending → "awaiting approval" + Cancel; rejected/auto-
+// rejected → reason (re-submit via the by-key dialog on the
+// devices list). Unowned devices no longer offer an inline claim
+// button — the only entry point is the "Claim a device" dialog on
+// /me/devices, which requires the caller to know the device's key.
 function ClaimBanner({
   deviceID,
   deviceLabel,
@@ -240,27 +240,14 @@ function ClaimBanner({
   myClaim: DeviceClaim | null;
   canClaim: boolean;
 }) {
-  const create = useCreateClaim();
   const cancel = useCancelMyClaim();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
 
-  async function onClaim() {
-    setError(null);
-    try {
-      await create.mutateAsync({ deviceID, body: {} });
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message || "Could not claim.");
-        return;
-      }
-      setError("Could not claim. Network error?");
-    }
-  }
   async function onCancel() {
     const ok = await confirm({
       title: "Cancel claim?",
-      body: "Your admin will no longer see this claim. You can claim again later if the device is still unassigned.",
+      body: "Your admin will no longer see this claim. You can re-submit the key later if you change your mind.",
       confirmLabel: "Cancel claim",
       cancelLabel: "Keep claim",
       tone: "danger",
@@ -296,10 +283,6 @@ function ClaimBanner({
   }
 
   if (myClaim && (myClaim.status === "rejected" || myClaim.status === "auto_rejected")) {
-    // For auto-rejections, resolution_note carries the
-    // AutoRejectReason enum string — never appropriate to show
-    // verbatim. For an admin-initiated reject, resolution_note is
-    // the admin's free-text reason and we surface it as-is.
     const isAuto = myClaim.status === "auto_rejected";
     const reasonText = isAuto
       ? humanizeAutoRejectReason(myClaim.resolution_note)
@@ -316,13 +299,7 @@ function ClaimBanner({
                 {reasonText}
               </span>
             </div>
-            {canClaim ? (
-              <Button size="sm" variant="primary" onClick={() => void onClaim()} disabled={create.isPending}>
-                {create.isPending ? "Claiming…" : "Claim again"}
-              </Button>
-            ) : null}
           </div>
-          {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
         </CardBody>
       </Card>
     );
@@ -336,14 +313,12 @@ function ClaimBanner({
             <div>
               <Pill tone="neutral">unassigned</Pill>
               <span className="ml-2 text-slate-600 dark:text-slate-400">
-                Device {deviceLabel} has no owner yet. Claim it to ask your admin to assign it to you.
+                Device {deviceLabel} has no owner. To take ownership, find its claim key
+                (printed on the device, or provided by your administrator) and submit it
+                from the "Claim a device" button on My devices.
               </span>
             </div>
-            <Button size="sm" variant="primary" onClick={() => void onClaim()} disabled={create.isPending}>
-              {create.isPending ? "Claiming…" : "Claim"}
-            </Button>
           </div>
-          {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
         </CardBody>
       </Card>
     );

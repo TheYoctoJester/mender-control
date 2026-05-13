@@ -167,6 +167,8 @@ export function humanizeAuditAction(action: string): string {
       return "Device claim rejected";
     case "claim.auto_reject":
       return "Device claim auto-rejected";
+    case "claim.key_regenerate":
+      return "Device claim key regenerated";
     case "ownership.assign":
       return "Device assigned";
     case "ownership.unassign":

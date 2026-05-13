@@ -36,7 +36,7 @@ const countDevicesInOrganization = `-- name: CountDevicesInOrganization :one
 SELECT COUNT(*)::BIGINT AS n FROM devices WHERE organization_id = $1
 `
 
-func (q *Queries) CountDevicesInOrganization(ctx context.Context, organizationID uuid.UUID) (int64, error) {
+func (q *Queries) CountDevicesInOrganization(ctx context.Context, organizationID *uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countDevicesInOrganization, organizationID)
 	var n int64
 	err := row.Scan(&n)

@@ -363,7 +363,10 @@ type DeviceItem struct {
 	LastInventorySync time.Time         `json:"last_inventory_sync"`
 	InventoryAttrs    map[string]any    `json:"inventory_attrs"`
 	Tags              map[string]string `json:"tags"`
-	OrganizationID    uuid.UUID         `json:"organization_id"`
+	// OrganizationID is nullable. A nil value renders as `null`
+	// in JSON and indicates an uncategorized device. The admin
+	// SPA shows it as an "Uncategorized" pill.
+	OrganizationID    *uuid.UUID        `json:"organization_id"`
 	// ClaimKey is omitted from /me/devices responses — physical
 	// possession of the device (and visibility of the key the
 	// manufacturer printed/displayed) is the auth signal for end
@@ -390,8 +393,13 @@ type ListDeviceTypesResponse struct {
 	Items []string `json:"items"`
 }
 
+// MoveDeviceRequest carries the target org_id for the admin
+// PATCH /devices/{id}/organization. A nil value uncategorizes
+// the device (sets organization_id to NULL). The validator no
+// longer marks the field required — JSON `null` and an absent
+// field both yield the same in-Go pointer state.
 type MoveDeviceRequest struct {
-	OrganizationID uuid.UUID `json:"organization_id" validate:"required"`
+	OrganizationID *uuid.UUID `json:"organization_id"`
 }
 
 // RegenerateClaimKeyResponse carries the freshly minted claim key
@@ -769,9 +777,19 @@ type ClaimResponse struct {
 // Claim". The end user types the short key printed on / displayed by
 // the device; the handler resolves it to a device and creates a
 // pending claim. Admin still confirms in /inbox.
+//
+// OrganizationID is optional and only consulted when the resolved
+// device is uncategorized. In that case the claimant must
+// declare which org the device should be placed into on accept;
+// the SPA picks automatically when the user has exactly one
+// membership and surfaces a dropdown when they have multiple.
+// Required validation lives in the handler rather than as a
+// struct tag because the requirement is conditional on device
+// state.
 type CreateClaimByKeyRequest struct {
-	Key  string `json:"key"  validate:"required,min=4,max=32"`
-	Note string `json:"note" validate:"omitempty,max=4096"`
+	Key            string     `json:"key"             validate:"required,min=4,max=32"`
+	Note           string     `json:"note"            validate:"omitempty,max=4096"`
+	OrganizationID *uuid.UUID `json:"organization_id"`
 }
 
 type ResolveClaimRequest struct {

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
@@ -234,14 +235,19 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
 		return
 	}
-	if _, err := s.organizations.GetOrganization(r.Context(), req.OrganizationID); err != nil {
-		if errors.Is(err, organization.ErrNotFound) {
-			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-				"organization_id: not a known organization")
+	// Validate the target org if one was specified. A nil target
+	// means "uncategorize the device" — no org-existence check
+	// needed.
+	if req.OrganizationID != nil {
+		if _, err := s.organizations.GetOrganization(r.Context(), *req.OrganizationID); err != nil {
+			if errors.Is(err, organization.ErrNotFound) {
+				WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+					"organization_id: not a known organization")
+				return
+			}
+			WriteError(w, r, err)
 			return
 		}
-		WriteError(w, r, err)
-		return
 	}
 	d, err := s.devices.Get(r.Context(), id)
 	if err != nil {
@@ -252,33 +258,40 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 		WriteError(w, r, err)
 		return
 	}
-	if d.OrganizationID == req.OrganizationID {
+	if uuidPtrEqual(d.OrganizationID, req.OrganizationID) {
 		writeJSON(w, http.StatusOK, deviceItemForAdmin(d))
 		return
 	}
-	d.OrganizationID = req.OrganizationID
-	if err := s.devices.Upsert(r.Context(), d); err != nil {
+	previousOrgID := d.OrganizationID
+	if err := s.devices.SetOrganization(r.Context(), id, req.OrganizationID); err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	// If an active ownership exists and the owner isn't a member
-	// of the new org, unassign it so the cross-org invariant holds.
-	if own, err := s.ownerships.GetActive(r.Context(), id); err == nil {
-		shared, err := s.usersSharedOrg(r.Context(), own.OwnerID, []uuid.UUID{req.OrganizationID})
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		if !shared {
-			actorID := actor.ID
-			if err := s.ownerships.Unassign(r.Context(), id, actorID); err != nil {
-				WriteError(w, r, err)
+	d.OrganizationID = req.OrganizationID
+	s.recordDeviceOrgSet(r, id, previousOrgID, req.OrganizationID, "admin_patch")
+
+	// If we moved into a concrete org and an active ownership
+	// exists whose owner isn't a member, unassign so the cross-
+	// org invariant holds. PATCHing to uncategorized doesn't
+	// touch ownership — placement and ownership are orthogonal.
+	if req.OrganizationID != nil {
+		if own, ownErr := s.ownerships.GetActive(r.Context(), id); ownErr == nil {
+			shared, shareErr := s.usersSharedOrg(r.Context(), own.OwnerID, []uuid.UUID{*req.OrganizationID})
+			if shareErr != nil {
+				WriteError(w, r, shareErr)
 				return
 			}
+			if !shared {
+				actorID := actor.ID
+				if unErr := s.ownerships.Unassign(r.Context(), id, actorID); unErr != nil {
+					WriteError(w, r, unErr)
+					return
+				}
+			}
+		} else if !errors.Is(ownErr, ownership.ErrNotFound) {
+			WriteError(w, r, ownErr)
+			return
 		}
-	} else if !errors.Is(err, ownership.ErrNotFound) {
-		WriteError(w, r, err)
-		return
 	}
 	// Slice 12: any pending claim against this device is now
 	// stale (claimants were members of the old org; new-org
@@ -286,6 +299,50 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 	s.autoRejectClaimsForDevice(r, id, claim.ReasonDeviceMoved, &actor.ID)
 
 	writeJSON(w, http.StatusOK, deviceItemForAdmin(d))
+}
+
+// uuidPtrEqual compares two *uuid.UUID values for semantic
+// equality (both nil, or both non-nil and equal).
+func uuidPtrEqual(a, b *uuid.UUID) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
+}
+
+// recordDeviceOrgSet emits the device.organization_set audit
+// event. Reason is "admin_patch" for direct PATCH placements and
+// "claim_accept" for the auto-place path. Both previous_org_id
+// and new_org_id render as null when nil, so a query against
+// the audit log can see the full placement history.
+func (s *Server) recordDeviceOrgSet(r *http.Request, deviceID uuid.UUID, prev, next *uuid.UUID, reason string) {
+	if s.auditSvc == nil {
+		return
+	}
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"previous_org_id": uuidPtrString(prev),
+		"new_org_id":     uuidPtrString(next),
+		"reason":         reason,
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
+		Action:     audit.ActionDeviceOrganizationSet,
+		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: deviceID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata:   mergeImpersonationMD(md, impMD),
+	})
+}
+
+func uuidPtrString(p *uuid.UUID) any {
+	if p == nil {
+		return nil
+	}
+	return p.String()
 }
 
 func parseDeviceID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {

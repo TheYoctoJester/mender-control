@@ -25,15 +25,19 @@ WHERE id = $1
 RETURNING claim_key;
 
 -- name: UpsertDevice :exec
--- claim_key is supplied on INSERT only; the ON CONFLICT path
--- deliberately leaves it alone so an admin-regenerated key (or
--- any future per-row mutation) survives a re-sync.
+-- claim_key and organization_id are supplied on INSERT only;
+-- the ON CONFLICT path deliberately leaves them alone so an
+-- admin-regenerated key or an admin-placed organization
+-- survives a worker re-sync. Worker syncs of new devices pass
+-- organization_id = NULL ("uncategorized") and let an admin
+-- place the device later via UpdateDeviceOrganization, or via
+-- the claim-accept auto-place path.
 INSERT INTO devices (
     id, name, status, device_type, installed_artifact,
     last_seen_at, last_inventory_sync, inventory_attrs, tags,
-    claim_key, created_at, updated_at
+    claim_key, organization_id, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 )
 ON CONFLICT (id) DO UPDATE SET
     name                = EXCLUDED.name,
@@ -45,6 +49,16 @@ ON CONFLICT (id) DO UPDATE SET
     inventory_attrs     = EXCLUDED.inventory_attrs,
     tags                = EXCLUDED.tags,
     updated_at          = EXCLUDED.updated_at;
+
+-- name: UpdateDeviceOrganization :exec
+-- Admin-driven placement (or unplacement, with $2 = NULL).
+-- Used by PATCH /devices/{id}/organization and by the claim-
+-- accept auto-place transaction when the accepted claim targets
+-- an uncategorized device.
+UPDATE devices
+SET organization_id = $2,
+    updated_at = now()
+WHERE id = $1;
 
 -- name: DeleteDevice :exec
 DELETE FROM devices WHERE id = $1;

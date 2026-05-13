@@ -32,6 +32,14 @@ type Repository interface {
 	// act via POST /api/v1/me/claims/by-key.
 	ListMine(ctx context.Context, userID uuid.UUID, filter ListFilter) (pagination.Page[Device], error)
 	Upsert(ctx context.Context, d Device) error
+	// SetOrganization places (or unplaces, with orgID == nil) a
+	// device. Used by the admin PATCH /devices/{id}/organization
+	// path and by the claim-accept auto-place transaction. Distinct
+	// from Upsert because the worker re-sync path must not overwrite
+	// admin placements; Upsert deliberately leaves organization_id
+	// alone on ON CONFLICT, so a dedicated method is the only way
+	// to set it.
+	SetOrganization(ctx context.Context, id uuid.UUID, orgID *uuid.UUID) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	// ListDeviceTypes returns the distinct, sorted device_type
 	// strings observed on cached devices, optionally scoped to the

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 )
 
@@ -14,6 +15,12 @@ import (
 // shared Fakes (single-process, mutex-scoped per repo, which is
 // good enough for tests).
 //
+// The device repo arg supports the auto-place path: when the
+// accepted claim targets an uncategorized device, the handler
+// calls devices.SetOrganization inside the same fn so the three
+// state changes (claim resolved, ownership row, device placed)
+// commit together.
+//
 // Lives in internal/api so the Server can wire it without
 // importing internal/store/postgres at startup-time. Concrete
 // implementations live in internal/store/postgres/claim_tx.go and
@@ -21,7 +28,7 @@ import (
 type ClaimAcceptTxRunner interface {
 	InAcceptTx(
 		ctx context.Context,
-		fn func(claims claim.Repository, ownerships ownership.Repository) error,
+		fn func(claims claim.Repository, ownerships ownership.Repository, devices device.Repository) error,
 	) error
 }
 
@@ -33,17 +40,18 @@ type ClaimAcceptTxRunner interface {
 type directClaimAcceptTxRunner struct {
 	claims     claim.Repository
 	ownerships ownership.Repository
+	devices    device.Repository
 }
 
 func (r *directClaimAcceptTxRunner) InAcceptTx(
 	ctx context.Context,
-	fn func(claims claim.Repository, ownerships ownership.Repository) error,
+	fn func(claims claim.Repository, ownerships ownership.Repository, devices device.Repository) error,
 ) error {
-	return fn(r.claims, r.ownerships)
+	return fn(r.claims, r.ownerships, r.devices)
 }
 
 // NewDirectClaimAcceptTxRunner returns the test-side runner. The
 // production runner lives in internal/store/postgres.
-func NewDirectClaimAcceptTxRunner(claims claim.Repository, ownerships ownership.Repository) ClaimAcceptTxRunner {
-	return &directClaimAcceptTxRunner{claims: claims, ownerships: ownerships}
+func NewDirectClaimAcceptTxRunner(claims claim.Repository, ownerships ownership.Repository, devices device.Repository) ClaimAcceptTxRunner {
+	return &directClaimAcceptTxRunner{claims: claims, ownerships: ownerships, devices: devices}
 }

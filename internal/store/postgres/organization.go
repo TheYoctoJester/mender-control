@@ -101,7 +101,10 @@ func (r *OrganizationRepository) DeleteOrganization(ctx context.Context, id uuid
 	// is `ON DELETE RESTRICT`, so a concurrent INSERT into devices
 	// after this check still gets stopped by the constraint —
 	// safe either way.
-	n, err := r.q().CountDevicesInOrganization(ctx, id)
+	// The generated arg is *uuid.UUID since devices.organization_id
+	// is nullable; pass a pointer to the (non-nil) caller id.
+	orgID := id
+	n, err := r.q().CountDevicesInOrganization(ctx, &orgID)
 	if err != nil {
 		return fmt.Errorf("count devices in org: %w", err)
 	}

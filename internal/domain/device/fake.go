@@ -74,6 +74,23 @@ func (f *Fake) RegenerateClaimKey(_ context.Context, deviceID uuid.UUID, newKey 
 	return newKey, nil
 }
 
+func (f *Fake) SetOrganization(_ context.Context, id uuid.UUID, orgID *uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, ok := f.devices[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if orgID == nil {
+		d.OrganizationID = nil
+	} else {
+		v := *orgID
+		d.OrganizationID = &v
+	}
+	f.devices[id] = d
+	return nil
+}
+
 func (f *Fake) Upsert(_ context.Context, d Device) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -113,7 +130,12 @@ func (f *Fake) ListDeviceTypes(_ context.Context, orgIDs []uuid.UUID) ([]string,
 			continue
 		}
 		if len(scope) > 0 {
-			if _, ok := scope[d.OrganizationID]; !ok {
+			// Uncategorized devices have no org and so fall
+			// outside any organization scope.
+			if d.OrganizationID == nil {
+				continue
+			}
+			if _, ok := scope[*d.OrganizationID]; !ok {
 				continue
 			}
 		}
@@ -201,9 +223,14 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Devic
 			}
 		}
 		if len(filter.OrganizationIDs) > 0 {
+			// Uncategorized devices (nil OrganizationID) fall
+			// outside any organization scope.
+			if d.OrganizationID == nil {
+				continue
+			}
 			match := false
 			for _, oid := range filter.OrganizationIDs {
-				if d.OrganizationID == oid {
+				if *d.OrganizationID == oid {
 					match = true
 					break
 				}

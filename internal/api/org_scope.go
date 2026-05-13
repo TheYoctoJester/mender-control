@@ -52,12 +52,19 @@ func (s *Server) resolveOrgScope(ctx context.Context, u user.User) (orgScope, er
 // named org. Platform admins always see, regular users never see (a
 // Forbidden scope's OrganizationIDs is empty), org admins see the
 // orgs they admin.
-func (s orgScope) containsOrg(id uuid.UUID) bool {
+//
+// A nil orgID means "uncategorized" — only platform admins see
+// those devices; org admins do not, since the device isn't in any
+// org they manage.
+func (s orgScope) containsOrg(id *uuid.UUID) bool {
 	if s.PlatformAdmin {
 		return true
 	}
+	if id == nil {
+		return false
+	}
 	for _, oid := range s.OrganizationIDs {
-		if oid == id {
+		if oid == *id {
 			return true
 		}
 	}

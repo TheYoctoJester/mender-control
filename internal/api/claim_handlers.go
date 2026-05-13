@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -131,14 +132,19 @@ func (s *Server) handleCreateClaimByKey(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Caller must be a member of the device's organization.
-	shared, err := s.usersSharedOrg(r.Context(), actor.ID, []uuid.UUID{dev.OrganizationID})
-	if err != nil {
-		WriteError(w, r, err)
-		return
-	}
-	if !shared {
-		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "no device matches that key")
+	// Determine the target org for the claim.
+	//
+	// - If the device is already in an org, the caller must be a
+	//   member of it. Any body-supplied organization_id has to
+	//   match (mismatch = 422).
+	// - If the device is uncategorized, the caller's memberships
+	//   decide: zero memberships → 422 (not in any org); exactly
+	//   one → auto-select; multiple → require the caller to
+	//   specify organization_id, and that id must be one of
+	//   their memberships.
+	targetOrgID, errCode, errMsg := s.resolveClaimTargetOrg(r.Context(), actor.ID, dev, req.OrganizationID)
+	if errCode != 0 {
+		WriteSimpleError(w, r, errCode, CodeUnprocessableEntity, errMsg)
 		return
 	}
 
@@ -152,7 +158,7 @@ func (s *Server) handleCreateClaimByKey(w http.ResponseWriter, r *http.Request) 
 
 	created, err := s.claims.Create(r.Context(), claim.Claim{
 		DeviceID:       dev.ID,
-		OrganizationID: dev.OrganizationID,
+		OrganizationID: targetOrgID,
 		ClaimantID:     actor.ID,
 		Note:           req.Note,
 	})
@@ -165,12 +171,71 @@ func (s *Server) handleCreateClaimByKey(w http.ResponseWriter, r *http.Request) 
 		WriteError(w, r, err)
 		return
 	}
-	s.recordClaim(r, audit.ActionClaimCreate, created, map[string]any{
+	md := map[string]any{
 		"claim_id":        created.ID.String(),
 		"organization_id": created.OrganizationID.String(),
 		"method":          "by_key",
-	})
+	}
+	if dev.OrganizationID == nil {
+		md["device_uncategorized_at_submit"] = true
+	}
+	s.recordClaim(r, audit.ActionClaimCreate, created, md)
 	writeJSON(w, http.StatusCreated, claimResponse(created, detailFromClaim(created)))
+}
+
+// resolveClaimTargetOrg picks the org id to stamp on a by-key
+// claim. Returns (orgID, 0, "") on success; (uuid.Nil, status,
+// message) on a user error the handler should surface. The
+// returned status is one of http.Status* constants and the
+// message goes verbatim to the client.
+//
+// Existence is partially disclosed here (the 422s tell a caller
+// "you matched a key but couldn't claim"); that's intentional
+// for the org-pick UX — the alternative (collapse to 404 like
+// the device-exists path) would leave the SPA with no way to
+// surface "pick an org" guidance.
+func (s *Server) resolveClaimTargetOrg(ctx context.Context, claimantID uuid.UUID, dev device.Device, requested *uuid.UUID) (uuid.UUID, int, string) {
+	memberships, err := s.organizations.ListMembershipsForUser(ctx, claimantID)
+	if err != nil {
+		return uuid.Nil, http.StatusInternalServerError, "memberships lookup failed"
+	}
+	memberOrgs := make(map[uuid.UUID]struct{}, len(memberships))
+	for _, m := range memberships {
+		memberOrgs[m.OrganizationID] = struct{}{}
+	}
+
+	if dev.OrganizationID != nil {
+		// Device already placed. Caller must be a member; a body-
+		// supplied org_id must match the device's actual org.
+		if _, ok := memberOrgs[*dev.OrganizationID]; !ok {
+			return uuid.Nil, http.StatusNotFound, "no device matches that key"
+		}
+		if requested != nil && *requested != *dev.OrganizationID {
+			return uuid.Nil, http.StatusUnprocessableEntity,
+				"organization_id does not match the device's current organization"
+		}
+		return *dev.OrganizationID, 0, ""
+	}
+
+	// Device is uncategorized — claimant's memberships decide.
+	if len(memberOrgs) == 0 {
+		return uuid.Nil, http.StatusUnprocessableEntity,
+			"your account is not a member of any organization; ask your admin to add you to one first"
+	}
+	if requested != nil {
+		if _, ok := memberOrgs[*requested]; !ok {
+			return uuid.Nil, http.StatusUnprocessableEntity,
+				"organization_id: you are not a member of that organization"
+		}
+		return *requested, 0, ""
+	}
+	if len(memberOrgs) == 1 {
+		for id := range memberOrgs {
+			return id, 0, ""
+		}
+	}
+	return uuid.Nil, http.StatusUnprocessableEntity,
+		"your account is a member of multiple organizations; specify organization_id in the request"
 }
 
 // POST /api/v1/devices/{id}/claim-key/regenerate
@@ -412,6 +477,27 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 			"claimant is no longer a member of the organization")
 		return
 	}
+	// Re-fetch the device to determine whether we need to auto-
+	// place it during the accept tx. If the device is in some
+	// other org now (admin manually placed it between submit and
+	// accept), refuse — the claimant chose a different target and
+	// shouldn't be silently routed elsewhere.
+	dev, err := s.devices.Get(r.Context(), c.DeviceID)
+	if err != nil {
+		if errors.Is(err, device.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"device no longer exists in the cache")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	autoPlace := dev.OrganizationID == nil
+	if dev.OrganizationID != nil && *dev.OrganizationID != c.OrganizationID {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"device was placed in a different organization since the claim was submitted; ask the claimant to re-submit")
+		return
+	}
 	// Claimant must still be active. The disable-cascade auto-
 	// rejects pending claims at disable time, but a parallel
 	// disable could land between this load and the tx; the check
@@ -434,15 +520,25 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// One transaction across both repos.
+	// One transaction across the three repos. When the device is
+	// uncategorized at submit-acceptance time, the same tx also
+	// places it into the claim's target org so the three pieces
+	// (claim resolved, ownership row, device placement) commit
+	// together.
 	var accepted claim.Claim
 	var newOwn ownership.Ownership
 	var siblings []claim.Claim
-	txErr := s.claimAcceptTx.InAcceptTx(r.Context(), func(claims claim.Repository, ownerships ownership.Repository) error {
+	txErr := s.claimAcceptTx.InAcceptTx(r.Context(), func(claims claim.Repository, ownerships ownership.Repository, devices device.Repository) error {
 		var err error
 		accepted, err = claims.Resolve(r.Context(), claimID, claim.StatusAccepted, &actor.ID, req.Note)
 		if err != nil {
 			return err
+		}
+		if autoPlace {
+			orgID := c.OrganizationID
+			if placeErr := devices.SetOrganization(r.Context(), c.DeviceID, &orgID); placeErr != nil {
+				return placeErr
+			}
 		}
 		newOwn, err = ownerships.Assign(r.Context(), c.DeviceID, c.ClaimantID, actor.ID, "")
 		if err != nil {
@@ -454,6 +550,10 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 	if txErr != nil {
 		WriteError(w, r, txErr)
 		return
+	}
+	if autoPlace {
+		orgID := c.OrganizationID
+		s.recordDeviceOrgSet(r, c.DeviceID, nil, &orgID, "claim_accept")
 	}
 
 	s.recordClaim(r, audit.ActionClaimAccept, accepted, map[string]any{
@@ -590,5 +690,14 @@ func (s *Server) claimOrgIDFromURL(r *http.Request) (uuid.UUID, bool) {
 	if err != nil {
 		return uuid.Nil, false
 	}
-	return d.OrganizationID, true
+	// Uncategorized devices have no org for the OrgAdminOnly
+	// middleware to check against — only platform admins can act
+	// on them. The middleware has a platform-admin bypass; we
+	// return (uuid.Nil, false) so the org check fails for
+	// everyone else and the platform-admin bypass remains the
+	// only entry point.
+	if d.OrganizationID == nil {
+		return uuid.Nil, false
+	}
+	return *d.OrganizationID, true
 }

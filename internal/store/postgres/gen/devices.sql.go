@@ -40,7 +40,7 @@ type GetDeviceRow struct {
 	InventoryAttrs    []byte
 	Tags              []byte
 	SearchText        *string
-	OrganizationID    uuid.UUID
+	OrganizationID    *uuid.UUID
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
@@ -87,7 +87,7 @@ type GetDeviceByClaimKeyRow struct {
 	InventoryAttrs    []byte
 	Tags              []byte
 	SearchText        *string
-	OrganizationID    uuid.UUID
+	OrganizationID    *uuid.UUID
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
@@ -220,7 +220,7 @@ type ListDevicesRow struct {
 	InventoryAttrs    []byte
 	Tags              []byte
 	SearchText        *string
-	OrganizationID    uuid.UUID
+	OrganizationID    *uuid.UUID
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
@@ -324,7 +324,7 @@ type ListMyDevicesRow struct {
 	InventoryAttrs    []byte
 	Tags              []byte
 	SearchText        *string
-	OrganizationID    uuid.UUID
+	OrganizationID    *uuid.UUID
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
@@ -408,13 +408,34 @@ func (q *Queries) UpdateDeviceClaimKey(ctx context.Context, arg UpdateDeviceClai
 	return claim_key, err
 }
 
+const updateDeviceOrganization = `-- name: UpdateDeviceOrganization :exec
+UPDATE devices
+SET organization_id = $2,
+    updated_at = now()
+WHERE id = $1
+`
+
+type UpdateDeviceOrganizationParams struct {
+	ID             uuid.UUID
+	OrganizationID *uuid.UUID
+}
+
+// Admin-driven placement (or unplacement, with $2 = NULL).
+// Used by PATCH /devices/{id}/organization and by the claim-
+// accept auto-place transaction when the accepted claim targets
+// an uncategorized device.
+func (q *Queries) UpdateDeviceOrganization(ctx context.Context, arg UpdateDeviceOrganizationParams) error {
+	_, err := q.db.Exec(ctx, updateDeviceOrganization, arg.ID, arg.OrganizationID)
+	return err
+}
+
 const upsertDevice = `-- name: UpsertDevice :exec
 INSERT INTO devices (
     id, name, status, device_type, installed_artifact,
     last_seen_at, last_inventory_sync, inventory_attrs, tags,
-    claim_key, created_at, updated_at
+    claim_key, organization_id, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 )
 ON CONFLICT (id) DO UPDATE SET
     name                = EXCLUDED.name,
@@ -439,13 +460,18 @@ type UpsertDeviceParams struct {
 	InventoryAttrs    []byte
 	Tags              []byte
 	ClaimKey          string
+	OrganizationID    *uuid.UUID
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 }
 
-// claim_key is supplied on INSERT only; the ON CONFLICT path
-// deliberately leaves it alone so an admin-regenerated key (or
-// any future per-row mutation) survives a re-sync.
+// claim_key and organization_id are supplied on INSERT only;
+// the ON CONFLICT path deliberately leaves them alone so an
+// admin-regenerated key or an admin-placed organization
+// survives a worker re-sync. Worker syncs of new devices pass
+// organization_id = NULL ("uncategorized") and let an admin
+// place the device later via UpdateDeviceOrganization, or via
+// the claim-accept auto-place path.
 func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) error {
 	_, err := q.db.Exec(ctx, upsertDevice,
 		arg.ID,
@@ -458,6 +484,7 @@ func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) erro
 		arg.InventoryAttrs,
 		arg.Tags,
 		arg.ClaimKey,
+		arg.OrganizationID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)

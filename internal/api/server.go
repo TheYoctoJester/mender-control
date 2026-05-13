@@ -116,7 +116,7 @@ func NewServer(d ServerDeps) *Server {
 	// runner when wired with in-memory repos. Production deps
 	// (cmd/api) supply the Postgres-backed one.
 	if d.ClaimAcceptTx == nil && d.Claims != nil && d.Ownerships != nil {
-		d.ClaimAcceptTx = NewDirectClaimAcceptTxRunner(d.Claims, d.Ownerships)
+		d.ClaimAcceptTx = NewDirectClaimAcceptTxRunner(d.Claims, d.Ownerships, d.Devices)
 	}
 	return &Server{
 		cfg:            d.Config,

@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
@@ -18,15 +17,27 @@ import (
 )
 
 // DeviceRepository implements device.Repository against PostgreSQL.
+// Holds a gen.DBTX so a tx-bound clone is just
+// NewDeviceRepositoryOn(tx). The claim-accept auto-place path
+// needs this to run claim resolve + ownership write + device
+// placement in one transaction.
 type DeviceRepository struct {
-	pool *pgxpool.Pool
+	db gen.DBTX
 }
 
-func NewDeviceRepository(pool *pgxpool.Pool) *DeviceRepository {
-	return &DeviceRepository{pool: pool}
+// NewDeviceRepository constructs the long-lived pool-bound repo
+// used at server startup.
+func NewDeviceRepository(db gen.DBTX) *DeviceRepository {
+	return &DeviceRepository{db: db}
 }
 
-func (r *DeviceRepository) q() *gen.Queries { return gen.New(r.pool) }
+// NewDeviceRepositoryOn is the tx-bound constructor used by
+// service-layer multi-repo transactions.
+func NewDeviceRepositoryOn(tx pgx.Tx) *DeviceRepository {
+	return &DeviceRepository{db: tx}
+}
+
+func (r *DeviceRepository) q() *gen.Queries { return gen.New(r.db) }
 
 func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (device.Device, error) {
 	row, err := r.q().GetDevice(ctx, id)
@@ -124,8 +135,16 @@ func (r *DeviceRepository) Upsert(ctx context.Context, d device.Device) error {
 		InventoryAttrs:    attrs,
 		Tags:              tags,
 		ClaimKey:          claimKey,
+		OrganizationID:    d.OrganizationID,
 		CreatedAt:         toTimestamptz(created),
 		UpdatedAt:         toTimestamptz(updated),
+	})
+}
+
+func (r *DeviceRepository) SetOrganization(ctx context.Context, id uuid.UUID, orgID *uuid.UUID) error {
+	return r.q().UpdateDeviceOrganization(ctx, gen.UpdateDeviceOrganizationParams{
+		ID:             id,
+		OrganizationID: orgID,
 	})
 }
 
@@ -305,11 +324,23 @@ func rowToDevice(g gen.GetDeviceRow) (device.Device, error) {
 		InstalledArtifact: g.InstalledArtifact,
 		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
 		LastInventorySync: g.LastInventorySync.Time,
-		OrganizationID:    g.OrganizationID,
+		OrganizationID:    cloneUUIDPtr(g.OrganizationID),
 		ClaimKey:          g.ClaimKey,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
 	}, g.InventoryAttrs, g.Tags)
+}
+
+// cloneUUIDPtr defensively copies the pointed-to UUID so the
+// sqlc-generated row struct doesn't end up sharing memory with
+// the domain Device. Tiny cost, big readability win when chasing
+// "where did this id come from" bugs.
+func cloneUUIDPtr(p *uuid.UUID) *uuid.UUID {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 func listRowToDevice(g gen.ListDevicesRow) (device.Device, error) {
@@ -321,7 +352,7 @@ func listRowToDevice(g gen.ListDevicesRow) (device.Device, error) {
 		InstalledArtifact: g.InstalledArtifact,
 		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
 		LastInventorySync: g.LastInventorySync.Time,
-		OrganizationID:    g.OrganizationID,
+		OrganizationID:    cloneUUIDPtr(g.OrganizationID),
 		ClaimKey:          g.ClaimKey,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,

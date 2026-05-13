@@ -94,6 +94,11 @@ const (
 	ActionClaimAutoReject    = "claim.auto_reject"
 	ActionClaimKeyRegenerate = "claim.key_regenerate"
 
+	// Device placement (or unplacement, with new = nil).
+	// Subject is the device; metadata carries previous_org_id,
+	// new_org_id, and reason ("admin_patch" or "claim_accept").
+	ActionDeviceOrganizationSet = "device.organization_set"
+
 	// Artifact download (admin and end-user). Subject is the
 	// listing; metadata carries the artifact_id, device_type, and
 	// the URL's expires_at so historical lookups are still

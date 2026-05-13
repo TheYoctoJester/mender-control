@@ -61,12 +61,14 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Slice-11 cross-org guard: the owner must be a member of the
-	// device's organization. Platform admins (acting on devices in
-	// the Default Org by default) still need their target user to
-	// be a member somewhere — typically the same Default Org.
-	if dev.OrganizationID != uuid.Nil {
-		shared, err := s.usersSharedOrg(r.Context(), owner.ID, []uuid.UUID{dev.OrganizationID})
+	// Slice-11 cross-org guard: when the device is placed in an
+	// organization, the owner must be a member of it. The guard
+	// doesn't apply to uncategorized devices — placement and
+	// ownership are orthogonal axes, and a platform admin
+	// assigning an owner to an unplaced device doesn't introduce
+	// any cross-org leak.
+	if dev.OrganizationID != nil {
+		shared, err := s.usersSharedOrg(r.Context(), owner.ID, []uuid.UUID{*dev.OrganizationID})
 		if err != nil {
 			WriteError(w, r, err)
 			return

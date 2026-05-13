@@ -24,7 +24,7 @@ func (q *Queries) DeleteDevice(ctx context.Context, id uuid.UUID) error {
 const getDevice = `-- name: GetDevice :one
 SELECT id, name, status, device_type, installed_artifact, last_seen_at,
        last_inventory_sync, inventory_attrs, tags, search_text,
-       organization_id, created_at, updated_at
+       organization_id, claim_key, created_at, updated_at
 FROM devices
 WHERE id = $1
 `
@@ -41,6 +41,7 @@ type GetDeviceRow struct {
 	Tags              []byte
 	SearchText        *string
 	OrganizationID    uuid.UUID
+	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 }
@@ -60,6 +61,57 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (GetDeviceRow, er
 		&i.Tags,
 		&i.SearchText,
 		&i.OrganizationID,
+		&i.ClaimKey,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getDeviceByClaimKey = `-- name: GetDeviceByClaimKey :one
+SELECT id, name, status, device_type, installed_artifact, last_seen_at,
+       last_inventory_sync, inventory_attrs, tags, search_text,
+       organization_id, claim_key, created_at, updated_at
+FROM devices
+WHERE claim_key = $1
+`
+
+type GetDeviceByClaimKeyRow struct {
+	ID                uuid.UUID
+	Name              string
+	Status            string
+	DeviceType        string
+	InstalledArtifact string
+	LastSeenAt        pgtype.Timestamptz
+	LastInventorySync pgtype.Timestamptz
+	InventoryAttrs    []byte
+	Tags              []byte
+	SearchText        *string
+	OrganizationID    uuid.UUID
+	ClaimKey          string
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
+// Lookup for the by-key claim flow. The key is case-sensitive; the
+// column has a UNIQUE constraint so this either finds exactly one
+// row or returns pgx.ErrNoRows. Used by POST /api/v1/me/claims/by-key.
+func (q *Queries) GetDeviceByClaimKey(ctx context.Context, claimKey string) (GetDeviceByClaimKeyRow, error) {
+	row := q.db.QueryRow(ctx, getDeviceByClaimKey, claimKey)
+	var i GetDeviceByClaimKeyRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Status,
+		&i.DeviceType,
+		&i.InstalledArtifact,
+		&i.LastSeenAt,
+		&i.LastInventorySync,
+		&i.InventoryAttrs,
+		&i.Tags,
+		&i.SearchText,
+		&i.OrganizationID,
+		&i.ClaimKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -106,7 +158,8 @@ func (q *Queries) ListDeviceTypes(ctx context.Context, organizationIds []uuid.UU
 const listDevices = `-- name: ListDevices :many
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
-       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
+       d.tags, d.search_text, d.organization_id, d.claim_key,
+       d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o
@@ -168,6 +221,7 @@ type ListDevicesRow struct {
 	Tags              []byte
 	SearchText        *string
 	OrganizationID    uuid.UUID
+	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	ActiveOwnerID     *uuid.UUID
@@ -209,6 +263,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 			&i.Tags,
 			&i.SearchText,
 			&i.OrganizationID,
+			&i.ClaimKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ActiveOwnerID,
@@ -226,7 +281,8 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 const listMyDevices = `-- name: ListMyDevices :many
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
-       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
+       d.tags, d.search_text, d.organization_id, d.claim_key,
+       d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o
@@ -277,6 +333,7 @@ type ListMyDevicesRow struct {
 	Tags              []byte
 	SearchText        *string
 	OrganizationID    uuid.UUID
+	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 	ActiveOwnerID     *uuid.UUID
@@ -320,6 +377,7 @@ func (q *Queries) ListMyDevices(ctx context.Context, arg ListMyDevicesParams) ([
 			&i.Tags,
 			&i.SearchText,
 			&i.OrganizationID,
+			&i.ClaimKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ActiveOwnerID,
@@ -334,13 +392,35 @@ func (q *Queries) ListMyDevices(ctx context.Context, arg ListMyDevicesParams) ([
 	return items, nil
 }
 
+const updateDeviceClaimKey = `-- name: UpdateDeviceClaimKey :one
+UPDATE devices
+SET claim_key = $2,
+    updated_at = now()
+WHERE id = $1
+RETURNING claim_key
+`
+
+type UpdateDeviceClaimKeyParams struct {
+	ID       uuid.UUID
+	ClaimKey string
+}
+
+// Admin-driven key regeneration. Returns the new key so the handler
+// can echo it back to the caller without a follow-up read.
+func (q *Queries) UpdateDeviceClaimKey(ctx context.Context, arg UpdateDeviceClaimKeyParams) (string, error) {
+	row := q.db.QueryRow(ctx, updateDeviceClaimKey, arg.ID, arg.ClaimKey)
+	var claim_key string
+	err := row.Scan(&claim_key)
+	return claim_key, err
+}
+
 const upsertDevice = `-- name: UpsertDevice :exec
 INSERT INTO devices (
     id, name, status, device_type, installed_artifact,
     last_seen_at, last_inventory_sync, inventory_attrs, tags,
-    created_at, updated_at
+    claim_key, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 )
 ON CONFLICT (id) DO UPDATE SET
     name                = EXCLUDED.name,
@@ -364,10 +444,14 @@ type UpsertDeviceParams struct {
 	LastInventorySync pgtype.Timestamptz
 	InventoryAttrs    []byte
 	Tags              []byte
+	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
 }
 
+// claim_key is supplied on INSERT only; the ON CONFLICT path
+// deliberately leaves it alone so an admin-regenerated key (or
+// any future per-row mutation) survives a re-sync.
 func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) error {
 	_, err := q.db.Exec(ctx, upsertDevice,
 		arg.ID,
@@ -379,6 +463,7 @@ func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) erro
 		arg.LastInventorySync,
 		arg.InventoryAttrs,
 		arg.Tags,
+		arg.ClaimKey,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)

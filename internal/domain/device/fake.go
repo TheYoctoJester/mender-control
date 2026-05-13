@@ -51,9 +51,44 @@ func (f *Fake) Get(_ context.Context, id uuid.UUID) (Device, error) {
 	return d, nil
 }
 
+func (f *Fake) GetByClaimKey(_ context.Context, key string) (Device, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, d := range f.devices {
+		if d.ClaimKey == key {
+			return d, nil
+		}
+	}
+	return Device{}, ErrNotFound
+}
+
+func (f *Fake) RegenerateClaimKey(_ context.Context, deviceID uuid.UUID, newKey string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, ok := f.devices[deviceID]
+	if !ok {
+		return "", ErrNotFound
+	}
+	d.ClaimKey = newKey
+	f.devices[deviceID] = d
+	return newKey, nil
+}
+
 func (f *Fake) Upsert(_ context.Context, d Device) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// Mirror the migration column DEFAULT: if the caller didn't
+	// set ClaimKey, derive it from the first 8 hex chars of the
+	// device UUID (sans dashes). Keeps existing tests, which seed
+	// devices without thinking about claim keys, working unchanged.
+	if d.ClaimKey == "" {
+		s := strings.ReplaceAll(d.ID.String(), "-", "")
+		if len(s) >= 8 {
+			d.ClaimKey = s[:8]
+		} else {
+			d.ClaimKey = s
+		}
+	}
 	f.devices[d.ID] = d
 	return nil
 }

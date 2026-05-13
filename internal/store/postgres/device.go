@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +37,31 @@ func (r *DeviceRepository) Get(ctx context.Context, id uuid.UUID) (device.Device
 		return device.Device{}, fmt.Errorf("getting device: %w", err)
 	}
 	return rowToDevice(row)
+}
+
+func (r *DeviceRepository) GetByClaimKey(ctx context.Context, key string) (device.Device, error) {
+	row, err := r.q().GetDeviceByClaimKey(ctx, key)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return device.Device{}, device.ErrNotFound
+		}
+		return device.Device{}, fmt.Errorf("getting device by claim key: %w", err)
+	}
+	return rowToDevice(gen.GetDeviceRow(row))
+}
+
+func (r *DeviceRepository) RegenerateClaimKey(ctx context.Context, deviceID uuid.UUID, newKey string) (string, error) {
+	out, err := r.q().UpdateDeviceClaimKey(ctx, gen.UpdateDeviceClaimKeyParams{
+		ID:       deviceID,
+		ClaimKey: newKey,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", device.ErrNotFound
+		}
+		return "", fmt.Errorf("updating device claim key: %w", err)
+	}
+	return out, nil
 }
 
 func (r *DeviceRepository) Upsert(ctx context.Context, d device.Device) error {
@@ -73,6 +99,20 @@ func (r *DeviceRepository) Upsert(ctx context.Context, d device.Device) error {
 	if updated.IsZero() {
 		updated = now
 	}
+	// Default claim_key from the device UUID when the caller
+	// hasn't set one. The ON CONFLICT path ignores claim_key, so
+	// this is only consulted on a real INSERT — existing rows
+	// keep whatever value (potentially a regenerated one) they
+	// already have. Mirrors the migration's backfill expression.
+	claimKey := d.ClaimKey
+	if claimKey == "" {
+		s := strings.ReplaceAll(d.ID.String(), "-", "")
+		if len(s) >= 8 {
+			claimKey = s[:8]
+		} else {
+			claimKey = s
+		}
+	}
 	return r.q().UpsertDevice(ctx, gen.UpsertDeviceParams{
 		ID:                d.ID,
 		Name:              d.Name,
@@ -83,6 +123,7 @@ func (r *DeviceRepository) Upsert(ctx context.Context, d device.Device) error {
 		LastInventorySync: toTimestamptz(d.LastInventorySync),
 		InventoryAttrs:    attrs,
 		Tags:              tags,
+		ClaimKey:          claimKey,
 		CreatedAt:         toTimestamptz(created),
 		UpdatedAt:         toTimestamptz(updated),
 	})
@@ -236,6 +277,7 @@ func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, membe
 			Tags:              row.Tags,
 			SearchText:        row.SearchText,
 			OrganizationID:    row.OrganizationID,
+			ClaimKey:          row.ClaimKey,
 			CreatedAt:         row.CreatedAt,
 			UpdatedAt:         row.UpdatedAt,
 			ActiveOwnerID:     row.ActiveOwnerID,
@@ -264,6 +306,7 @@ func rowToDevice(g gen.GetDeviceRow) (device.Device, error) {
 		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
 		LastInventorySync: g.LastInventorySync.Time,
 		OrganizationID:    g.OrganizationID,
+		ClaimKey:          g.ClaimKey,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
 	}, g.InventoryAttrs, g.Tags)
@@ -279,6 +322,7 @@ func listRowToDevice(g gen.ListDevicesRow) (device.Device, error) {
 		LastSeenAt:        fromTimestamptzPtr(g.LastSeenAt),
 		LastInventorySync: g.LastInventorySync.Time,
 		OrganizationID:    g.OrganizationID,
+		ClaimKey:          g.ClaimKey,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
 	}, g.InventoryAttrs, g.Tags)

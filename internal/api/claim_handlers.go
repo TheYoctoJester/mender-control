@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
 
@@ -15,6 +17,25 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
+
+// claimKeyLength is the byte count for a freshly minted random
+// claim key. 4 bytes → 8 hex characters, matching the default
+// derived from the first 8 chars of the device UUID. Short enough
+// to read off a sticker or screen, long enough that brute force
+// against the unique constraint is not a realistic concern in v1.
+const claimKeyLength = 4
+
+// generateClaimKey returns a fresh random hex-encoded key of
+// claimKeyLength bytes. Crypto-rand because the key is the only
+// auth signal for the by-key claim path; math/rand would be
+// guessable.
+func generateClaimKey() (string, error) {
+	buf := make([]byte, claimKeyLength)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
 
 // claimResponse projects a claim.Detail into the DTO. Where the
 // caller has only a claim.Claim (e.g., immediately after Create),
@@ -144,6 +165,173 @@ func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		"organization_id": created.OrganizationID.String(),
 	})
 	writeJSON(w, http.StatusCreated, claimResponse(created, detailFromClaim(created)))
+}
+
+// POST /api/v1/me/claims/by-key
+//
+// By-key claim: the slice-12.5 replacement for the "pick an
+// unowned device from a list and click Claim" flow. The end user
+// enters a short key (printed on the device, displayed by the
+// manufacturer's docs, etc.); the handler resolves it to exactly
+// one device and creates the same pending claim the device-id
+// path would have. Admin still confirms via /inbox — by-key is a
+// device-resolution shortcut, not an approval bypass.
+//
+// Platform admins are 422'd off this path for the same reason as
+// the device-id path: they have direct-assign powers via POST
+// /api/v1/ownerships and the two-person check doesn't apply.
+//
+// Existence is not disclosed: unknown keys, keys for devices in
+// an organization the caller is not a member of, and keys for
+// devices that already have an owner all collapse to 404 "no
+// device matches that key". An admin who needs to debug a real
+// 422 path uses the device-id endpoint.
+func (s *Server) handleCreateClaimByKey(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	if actor.Role == user.RolePlatformAdmin {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"platform admins assign devices directly via POST /api/v1/ownerships; the claim flow is for regular members")
+		return
+	}
+
+	var req dto.CreateClaimByKeyRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+
+	dev, err := s.devices.GetByClaimKey(r.Context(), req.Key)
+	if err != nil {
+		if errors.Is(err, device.ErrNotFound) {
+			// Same wording for every failure below — the API
+			// must not let a regular member distinguish "key
+			// matches a real device but you can't see it" from
+			// "no such key".
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "no device matches that key")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+
+	// Caller must be a member of the device's organization.
+	shared, err := s.usersSharedOrg(r.Context(), actor.ID, []uuid.UUID{dev.OrganizationID})
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if !shared {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "no device matches that key")
+		return
+	}
+
+	if _, ownErr := s.ownerships.GetActive(r.Context(), dev.ID); ownErr == nil {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "no device matches that key")
+		return
+	} else if !errors.Is(ownErr, ownership.ErrNotFound) {
+		WriteError(w, r, ownErr)
+		return
+	}
+
+	created, err := s.claims.Create(r.Context(), claim.Claim{
+		DeviceID:       dev.ID,
+		OrganizationID: dev.OrganizationID,
+		ClaimantID:     actor.ID,
+		Note:           req.Note,
+	})
+	if err != nil {
+		if errors.Is(err, claim.ErrAlreadyPending) {
+			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
+				"you already have a pending claim on this device")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	s.recordClaim(r, audit.ActionClaimCreate, created, map[string]any{
+		"claim_id":        created.ID.String(),
+		"organization_id": created.OrganizationID.String(),
+		"method":          "by_key",
+	})
+	writeJSON(w, http.StatusCreated, claimResponse(created, detailFromClaim(created)))
+}
+
+// POST /api/v1/devices/{id}/claim-key/regenerate
+//
+// Admin (or platform admin) rotates the device's claim key. The
+// previous key stops working immediately; the response carries
+// the new key so the admin can copy it and re-distribute. Audited
+// at warning severity since rotation typically follows a leak
+// suspicion or a key-already-burned-by-mistake.
+//
+// Route is gated by OrgAdminOnly via claimOrgIDFromURL; the
+// handler can trust the gate and just run.
+func (s *Server) handleRegenerateClaimKey(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	deviceID, ok := parseDeviceID(w, r)
+	if !ok {
+		return
+	}
+	// Existence + post-mutation response shape.
+	dev, err := s.devices.Get(r.Context(), deviceID)
+	if err != nil {
+		if errors.Is(err, device.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "device not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+	newKey, err := generateClaimKey()
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	persisted, err := s.devices.RegenerateClaimKey(r.Context(), deviceID, newKey)
+	if err != nil {
+		if errors.Is(err, device.ErrNotFound) {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "device not found")
+			return
+		}
+		WriteError(w, r, err)
+		return
+	}
+
+	if s.auditSvc != nil {
+		actorID, actorEmail, impMD := auditActor(r.Context())
+		md := map[string]any{
+			"organization_id": dev.OrganizationID.String(),
+			"previous_key":    dev.ClaimKey,
+		}
+		s.auditSvc.Record(r.Context(), audit.Input{
+			ActorID:    actorID,
+			ActorEmail: actorEmail,
+			Action:     audit.ActionClaimKeyRegenerate,
+			Subject:    audit.Subject{Type: audit.SubjectDevice, ID: deviceID.String()},
+			Severity:   audit.SeverityWarning,
+			Metadata:   mergeImpersonationMD(md, impMD),
+		})
+	}
+	// Mark the actor as deliberately used for impersonation
+	// attribution — recordClaim already does this in its branch,
+	// but this handler builds the audit input directly to keep
+	// the dev row's old key in metadata, so reference actor here
+	// to satisfy the unused-variable check.
+	_ = actor
+
+	writeJSON(w, http.StatusOK, dto.RegenerateClaimKeyResponse{ClaimKey: persisted})
 }
 
 // DELETE /api/v1/devices/{id}/claim

@@ -14,6 +14,16 @@ import (
 // (slice 4.2) calls Upsert/UpsertBatch/Delete to keep the cache fresh.
 type Repository interface {
 	Get(ctx context.Context, id uuid.UUID) (Device, error)
+	// GetByClaimKey is the by-key lookup that powers the slice-12.5
+	// claim flow: an end user types a short key and the handler
+	// resolves it to the (one) device that holds it. Returns
+	// ErrNotFound on miss; callers map that to a 404 so existence
+	// of valid keys is not disclosed.
+	GetByClaimKey(ctx context.Context, key string) (Device, error)
+	// RegenerateClaimKey replaces the device's claim_key with a new
+	// value (caller-chosen so the handler can audit + return the
+	// freshly generated string). Returns the persisted value.
+	RegenerateClaimKey(ctx context.Context, deviceID uuid.UUID, newKey string) (string, error)
 	List(ctx context.Context, filter ListFilter) (pagination.Page[Device], error)
 	// ListMine is the /me/devices feed: devices the user actively
 	// owns, OR unassigned devices in any organization the user is

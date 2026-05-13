@@ -105,7 +105,7 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := dto.DeviceDetailResponse{
-		Device: deviceItemFromDomain(d),
+		Device: deviceItemForAdmin(d),
 	}
 	if own, err := s.ownerships.GetActive(r.Context(), id); err == nil {
 		out.ActiveOwnership = &dto.DeviceOwnershipInfo{
@@ -253,7 +253,7 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 		return
 	}
 	if d.OrganizationID == req.OrganizationID {
-		writeJSON(w, http.StatusOK, deviceItemFromDomain(d))
+		writeJSON(w, http.StatusOK, deviceItemForAdmin(d))
 		return
 	}
 	d.OrganizationID = req.OrganizationID
@@ -285,7 +285,7 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 	// members haven't claimed yet).
 	s.autoRejectClaimsForDevice(r, id, claim.ReasonDeviceMoved, &actor.ID)
 
-	writeJSON(w, http.StatusOK, deviceItemFromDomain(d))
+	writeJSON(w, http.StatusOK, deviceItemForAdmin(d))
 }
 
 func parseDeviceID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -342,7 +342,7 @@ func (s *Server) respondDeviceList(w http.ResponseWriter, r *http.Request, filte
 	}
 	items := make([]dto.DeviceItem, 0, len(page.Items))
 	for _, d := range page.Items {
-		items = append(items, deviceItemFromDomain(d))
+		items = append(items, deviceItemForAdmin(d))
 	}
 	writeJSON(w, http.StatusOK, dto.ListDevicesResponse{
 		Items:      items,
@@ -351,6 +351,10 @@ func (s *Server) respondDeviceList(w http.ResponseWriter, r *http.Request, filte
 	})
 }
 
+// deviceItemFromDomain produces the end-user-safe projection of a
+// Device — same shape as the admin response minus the claim_key
+// field. Used by /me/devices so regular org members don't see each
+// other devices' keys.
 func deviceItemFromDomain(d device.Device) dto.DeviceItem {
 	attrs := d.InventoryAttrs
 	if attrs == nil {
@@ -375,4 +379,14 @@ func deviceItemFromDomain(d device.Device) dto.DeviceItem {
 		UpdatedAt:         d.UpdatedAt,
 		ActiveOwnerID:     d.ActiveOwnerID,
 	}
+}
+
+// deviceItemForAdmin is the admin variant: same shape as
+// deviceItemFromDomain plus the claim_key. Use this in any handler
+// guarded by PlatformAdminOnly or OrgAdminOnly. The /me/devices
+// path stays on deviceItemFromDomain.
+func deviceItemForAdmin(d device.Device) dto.DeviceItem {
+	item := deviceItemFromDomain(d)
+	item.ClaimKey = d.ClaimKey
+	return item
 }

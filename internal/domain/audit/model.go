@@ -87,11 +87,12 @@ const (
 
 	// Slice 12 claim workflow. All stamped subject_type=device
 	// with claim_id (and other relevant ids) in metadata.
-	ActionClaimCreate     = "claim.create"
-	ActionClaimCancel     = "claim.cancel"
-	ActionClaimAccept     = "claim.accept"
-	ActionClaimReject     = "claim.reject"
-	ActionClaimAutoReject = "claim.auto_reject"
+	ActionClaimCreate        = "claim.create"
+	ActionClaimCancel        = "claim.cancel"
+	ActionClaimAccept        = "claim.accept"
+	ActionClaimReject        = "claim.reject"
+	ActionClaimAutoReject    = "claim.auto_reject"
+	ActionClaimKeyRegenerate = "claim.key_regenerate"
 
 	// Artifact download (admin and end-user). Subject is the
 	// listing; metadata carries the artifact_id, device_type, and

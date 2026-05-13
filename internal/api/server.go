@@ -240,10 +240,20 @@ func (s *Server) Routes() http.Handler {
 		// device's organization_id.
 		g.Post("/api/v1/devices/{id}/claim", s.handleCreateClaim)
 		g.Delete("/api/v1/devices/{id}/claim", s.handleCancelClaim)
+		// By-key claim: the slice-12.5 replacement for the
+		// device-id path on the end-user side. The SPA's
+		// MyDevicesPage routes here from the new "Claim a device"
+		// dialog. The device-id POST stays alive for API callers
+		// and the handler-test surface.
+		g.Post("/api/v1/me/claims/by-key", s.handleCreateClaimByKey)
 		g.Get("/api/v1/me/claims", s.handleListMyClaims)
 		deviceClaimsAdmin := middleware.OrgAdminOnly(
 			middleware.MembershipFromRepo(s.organizations), s.claimOrgIDFromURL, s.write403)
 		g.With(deviceClaimsAdmin).Get("/api/v1/devices/{id}/claims", s.handleListDeviceClaims)
+		// Admin-driven claim-key regeneration. OrgAdminOnly via
+		// the same device-id-to-org resolver as the per-device
+		// claims listing.
+		g.With(deviceClaimsAdmin).Post("/api/v1/devices/{id}/claim-key/regenerate", s.handleRegenerateClaimKey)
 		g.Post("/api/v1/claims/{id}/accept", s.handleAcceptClaim)
 		g.Post("/api/v1/claims/{id}/reject", s.handleRejectClaim)
 		g.Get("/api/v1/me/inbox", s.handleListMyInbox)

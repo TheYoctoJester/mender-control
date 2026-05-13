@@ -364,6 +364,12 @@ type DeviceItem struct {
 	InventoryAttrs    map[string]any    `json:"inventory_attrs"`
 	Tags              map[string]string `json:"tags"`
 	OrganizationID    uuid.UUID         `json:"organization_id"`
+	// ClaimKey is omitted from /me/devices responses — physical
+	// possession of the device (and visibility of the key the
+	// manufacturer printed/displayed) is the auth signal for end
+	// users. Admin-side responses populate this; regular org
+	// members do not see other devices' keys.
+	ClaimKey          string            `json:"claim_key,omitempty"`
 	CreatedAt         time.Time         `json:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`
 	ActiveOwnerID     *uuid.UUID        `json:"active_owner_id"`
@@ -386,6 +392,14 @@ type ListDeviceTypesResponse struct {
 
 type MoveDeviceRequest struct {
 	OrganizationID uuid.UUID `json:"organization_id" validate:"required"`
+}
+
+// RegenerateClaimKeyResponse carries the freshly minted claim key
+// for the admin-only POST /api/v1/devices/{id}/claim-key/regenerate
+// endpoint. Admins copy this and re-distribute it; the previous
+// value stops working immediately.
+type RegenerateClaimKeyResponse struct {
+	ClaimKey string `json:"claim_key"`
 }
 
 type DeviceOwnershipInfo struct {
@@ -751,6 +765,16 @@ type ClaimResponse struct {
 }
 
 type CreateClaimRequest struct {
+	Note string `json:"note" validate:"omitempty,max=4096"`
+}
+
+// CreateClaimByKeyRequest is the body for POST /api/v1/me/claims/by-key
+// — the slice-12.5 replacement for "pick an unowned device and click
+// Claim". The end user types the short key printed on / displayed by
+// the device; the handler resolves it to a device and creates a
+// pending claim. Admin still confirms in /inbox.
+type CreateClaimByKeyRequest struct {
+	Key  string `json:"key"  validate:"required,min=4,max=32"`
 	Note string `json:"note" validate:"omitempty,max=4096"`
 }
 

@@ -1,17 +1,39 @@
 -- name: GetDevice :one
 SELECT id, name, status, device_type, installed_artifact, last_seen_at,
        last_inventory_sync, inventory_attrs, tags, search_text,
-       organization_id, created_at, updated_at
+       organization_id, claim_key, created_at, updated_at
 FROM devices
 WHERE id = $1;
 
+-- name: GetDeviceByClaimKey :one
+-- Lookup for the by-key claim flow. The key is case-sensitive; the
+-- column has a UNIQUE constraint so this either finds exactly one
+-- row or returns pgx.ErrNoRows. Used by POST /api/v1/me/claims/by-key.
+SELECT id, name, status, device_type, installed_artifact, last_seen_at,
+       last_inventory_sync, inventory_attrs, tags, search_text,
+       organization_id, claim_key, created_at, updated_at
+FROM devices
+WHERE claim_key = $1;
+
+-- name: UpdateDeviceClaimKey :one
+-- Admin-driven key regeneration. Returns the new key so the handler
+-- can echo it back to the caller without a follow-up read.
+UPDATE devices
+SET claim_key = $2,
+    updated_at = now()
+WHERE id = $1
+RETURNING claim_key;
+
 -- name: UpsertDevice :exec
+-- claim_key is supplied on INSERT only; the ON CONFLICT path
+-- deliberately leaves it alone so an admin-regenerated key (or
+-- any future per-row mutation) survives a re-sync.
 INSERT INTO devices (
     id, name, status, device_type, installed_artifact,
     last_seen_at, last_inventory_sync, inventory_attrs, tags,
-    created_at, updated_at
+    claim_key, created_at, updated_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
 )
 ON CONFLICT (id) DO UPDATE SET
     name                = EXCLUDED.name,
@@ -34,7 +56,8 @@ DELETE FROM devices WHERE id = $1;
 -- admin listing and the end-user "my devices" view from a single query.
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
-       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
+       d.tags, d.search_text, d.organization_id, d.claim_key,
+       d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o
@@ -97,7 +120,8 @@ ORDER BY d.device_type ASC;
 -- to the whole result set after the visibility predicate.
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
-       d.tags, d.search_text, d.organization_id, d.created_at, d.updated_at,
+       d.tags, d.search_text, d.organization_id, d.claim_key,
+       d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o

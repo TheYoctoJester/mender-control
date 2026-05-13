@@ -55,6 +55,14 @@ type Device struct {
 	InventoryAttrs    map[string]any
 	Tags              map[string]string
 	OrganizationID    uuid.UUID
+	// ClaimKey is the short token a regular org member enters to
+	// claim this device. The column has a DEFAULT that derives the
+	// initial value from the device UUID; an admin can rotate it
+	// via the repository's RegenerateClaimKey. Visibility is
+	// admin-only at the API layer — physical possession of the
+	// device (where the manufacturer printed/displayed the key) is
+	// the auth signal for end users.
+	ClaimKey          string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	ActiveOwnerID     *uuid.UUID

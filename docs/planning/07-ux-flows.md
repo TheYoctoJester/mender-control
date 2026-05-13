@@ -284,6 +284,19 @@ patterns documented in §1 of this document and §14 of
 
 ### 7.1 View own devices (live in slice 5.5)
 
+> **Revised on 2026-05-13 (slice 12.5):** The visibility rule
+> tightened from "owned OR unowned-in-shared-org" (slice 11) to
+> strictly owner-only. A user discovers an unowned device by
+> holding its `claim_key`, not by browsing a list. Submitted
+> claims surface in a dedicated `PendingClaimsCard` above the
+> device table (visible only when count > 0), with per-claim
+> Cancel. The "Claim a device" entrypoint is a top-of-page
+> button that opens `ClaimByKeyDialog`; an org dropdown appears
+> in the dialog only when the caller is a member of multiple
+> organizations. See `04-domain-model.md` §15 (Claim) for the
+> by-key authorization rules and `docs/PROGRESS.md` slice-12.5
+> section for the per-commit history.
+
 #### Goal
 
 Let an end user see exactly the devices their customer admin has

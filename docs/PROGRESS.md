@@ -1,8 +1,9 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-05 (slices 1–8.1 + 11 + 12 + 14 shipped;
-demo-readiness polish on top — see "Demo-readiness polish (2026-05-05)"
-near the end of this doc).
+**Last updated:** 2026-05-13 (slices 1–8.1 + 11 + 12 + 12.5 + 14
+shipped; demo-readiness polish + slice-12.5 device-claim rework on
+top — see "Slice 12.5 — by-key claim + nullable device org
+(2026-05-13)" near the end of this doc).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -49,6 +50,13 @@ Admin-only routes (`/devices`, `/users`, `/audit`, `/system`,
 `/system/mender`) redirect end users to `/me/devices` rather than
 rendering an admin page that 403s every API call.
 
+> **Revised on 2026-05-13:** `/me/devices` is now strictly
+> owner-only — the slice-11 "see your org's unowned pool" view
+> was removed in slice 12.5. Claiming an unowned device is a
+> by-key act (the user enters the device's short claim key), not
+> a pick-from-list. See the slice 12.5 section near the end of
+> this doc.
+
 The same flows still work via curl against `/api/v1/*` — the API
 contract is unchanged. `bin/api` serves the SPA at `/` and any
 unmatched non-API path; `/assets/*` carries the immutable cache
@@ -80,6 +88,14 @@ the bottom of this doc when needed — the design notes are still
 valid, just not on the critical path.
 
 Active items now: smaller polish + the Helm chart (slice 10).
+
+> **Revised on 2026-05-13:** Slice 12.5 landed as a sequence of
+> related commits between 8dd1cb6 and e7b0b3d — by-key claim
+> flow, owner-only `/me/devices`, nullable
+> `devices.organization_id`, claim-accept auto-place, and the
+> pending-claims panel + Copy-to-clipboard LAN-HTTP fix.
+> See "Slice 12.5 — …" later in this doc for the full per-commit
+> walkthrough and the planning revision notes that ride with it.
 
 ### Demo-readiness polish (2026-05-05)
 
@@ -260,6 +276,14 @@ What's intentionally **not** in slice 11:
 
 ### Slice 12 — device claim workflow + admin Inbox (2026-05-02)
 
+> **Revised on 2026-05-13:** The list-pick UX described in this
+> section is gone — slice 12.5 replaced it with a by-key flow
+> and removed the device-id-based POST/DELETE claim endpoints.
+> Per-commit detail of the reworked surface lives under "Slice
+> 12.5 — by-key claim + nullable device org" near the end of
+> this doc; everything below stays as the historical record of
+> the original slice-12 shape.
+
 The follow-on to slice 11. Slice 11 made unowned org devices
 *visible* to members; slice 12 makes them *claimable*. A regular
 member clicks Claim on an unassigned device, an org admin sees
@@ -359,6 +383,87 @@ What's intentionally **not** in slice 12:
   the device list and the per-device banner; a full history view
   follows if real use surfaces the need.
 - **Bulk accept/reject** in the Inbox. One-at-a-time only.
+
+### Slice 12.5 — by-key claim + nullable device org (2026-05-13)
+
+A focused product rework on top of slices 11 + 12 that addresses
+two related observations:
+
+1. The slice-12 "browse the org's unowned pool and click Claim"
+   UX leaked every org peer's devices to every member — a real
+   information-disclosure problem the moment more than one
+   customer team shares an MC tenant.
+2. `devices.organization_id` was `NOT NULL DEFAULT 'default-org'`,
+   so every device was always "in some org" and the Default
+   Organization row was a fake catch-all rather than a real
+   bucket. The two assignment axes (user-ownership and
+   org-placement) were inconsistent: one had a clean nil state,
+   the other faked it with a sentinel.
+
+The reworked model:
+
+- Every device has a short `claim_key` (8 hex chars). The
+  initial value is derived from the device UUID; admins can
+  rotate it. Treat the key as a possession credential: the
+  manufacturer prints/displays it, the end user types it in to
+  claim ownership.
+- `/me/devices` is strictly devices the caller actively owns.
+  Submitted claims show up in a dedicated "Pending claims"
+  panel above the device table; the user cancels from there.
+- `devices.organization_id` is nullable. Worker syncs land
+  devices as `NULL` ("uncategorized"). An admin places a device
+  via `PATCH /devices/{id}/organization {"organization_id": …}`
+  (including `null` to clear placement). The claim-accept path
+  auto-places uncategorized devices into the claim's target org
+  inside the same transaction as the ownership write.
+- Multi-org claimants must declare `organization_id` in the
+  by-key request body; single-org claimants get auto-selection;
+  zero-org claimants get a 422.
+
+Commits, in order:
+
+| sha | what |
+|---|---|
+| `8dd1cb6` | migration: `devices.claim_key` column with UUID-derived backfill + unique index |
+| `b428d38` | backend: by-key + key-regenerate handlers, audit action `claim.key_regenerate`, admin-only `claim_key` field on responses |
+| `87f51dd` | SPA: `ClaimByKeyDialog` replaces inline-Claim buttons; admin `ClaimKeyCard` with Copy + Regenerate |
+| `fe75d18` | tests: 7 integration tests covering by-key success/refusal paths + regenerate |
+| `4906357` | remove `POST/DELETE /api/v1/devices/{id}/claim`; cancel moves to `DELETE /api/v1/me/claims/{id}` |
+| `ce6eeb1` | `/me/devices` becomes strictly owner-only; `ListMine` drops `memberOrgIDs`; `ClaimBanner` removed from `MyDeviceDetailPage` |
+| `e572d11` | `PendingClaimsCard` on `/me/devices` so submitted claims are visible/cancellable |
+| `3531817` | clipboard helper with `document.execCommand("copy")` fallback for LAN-HTTP origins (claim key, initial password, webhook secret all benefit) |
+| `f40a322` | migration: drop `NOT NULL` + `DEFAULT` on `devices.organization_id` |
+| `ddf069a` | backend: nullable org propagation, `SetOrganization` repo method (fixes a latent PATCH-is-a-no-op bug), claim-accept auto-place inside the tx runner, audit action `device.organization_set` |
+| `a3e83a9` | SPA: `Uncategorized` pill on admin device list + detail, Move dialog gains "Uncategorize (clear placement)", `ClaimByKeyDialog` gains a conditional org picker |
+| `e7b0b3d` | tests: 5 integration tests covering auto-place, multi-org pick, 0-org refusal, PATCH-to-null |
+
+New audit actions (both stamped `subject_type=device`):
+
+| Action | Actor | Severity | Triggered by |
+|---|---|---|---|
+| `claim.key_regenerate` | org admin or platform admin | warning | admin rotation; metadata carries `previous_key` |
+| `device.organization_set` | platform admin OR system | info | admin PATCH (`reason="admin_patch"`) OR claim accept (`reason="claim_accept"`); metadata carries `previous_org_id`, `new_org_id` |
+
+API surface changes:
+
+- New: `POST /api/v1/me/claims/by-key`, `DELETE /api/v1/me/claims/{id}`, `POST /api/v1/devices/{id}/claim-key/regenerate`.
+- Removed: `POST /api/v1/devices/{id}/claim`, `DELETE /api/v1/devices/{id}/claim`.
+- Modified: `PATCH /api/v1/devices/{id}/organization` accepts `organization_id: null` (and now actually persists — was silently a no-op pre-slice-12.5).
+- DTO change: `DeviceItem.claim_key` is populated only on admin-side responses (`/devices`, `/devices/{id}`); `/me/devices` omits it because physical possession of the key is the auth signal for end users. `DeviceItem.organization_id` is now nullable.
+
+What's intentionally **not** in slice 12.5:
+
+- **Per-org claim_key namespace.** Keys are globally unique
+  (enforced by `uq_devices_claim_key`); a future multi-tenant
+  setup might want per-org collision tolerance, but the v1
+  device population is small enough that 32-bit entropy is
+  fine.
+- **Worker-side regen on 23505 collision.** The migration
+  comment mentions it as a future-proofing fallback;
+  uncommented for now since the birthday-collision risk on a
+  realistic device population is negligible.
+- **`/me/claims` history page.** Pending claims are surfaced
+  via the new panel; resolved claims live in `/me/audit`.
 
 ---
 
@@ -586,7 +691,8 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 9 | PAT rotation flow (`mender_pat_pending`, `mender_pat_revoking`) | deferred |
 | 10 | Helm chart | future |
 | 11 | Organizations as a user/device scope (logical multi-tenancy inside one MC) | ✅ done |
-| 12 | Device claim workflow + admin Inbox (notifications + pending actions) | ✅ done |
+| 12 | Device claim workflow + admin Inbox (notifications + pending actions) | ✅ done (UX reworked in 12.5) |
+| 12.5 | By-key claim flow + owner-only `/me/devices` + nullable `devices.organization_id` + claim-accept auto-place | ✅ done |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
 > slice **4.5** delivers the admin-side SPA on top of the already-shipped
@@ -605,6 +711,10 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 - `04-domain-model.md` §7.2 — audit action vocabulary gained `user.login` / `user.login_failed` / `user.logout`.
 - `04-domain-model.md` §5 (revised 2026-05-01) — split CatalogEntry into Release + Catalog + Membership + Subscription; per-user assignment, per-release metadata, channel field dropped (catalog membership replaces it).
 - `04-domain-model.md` §5 (revised 2026-05-02) — slice 8.1 vocabulary rename: Catalog→Channel, Release/CatalogRelease→Listing across schema, code, and API paths. Behavioural no-op.
+- `01-overview.md` §3 + §5 (revised 2026-05-13) — claim-by-key flow, end-user "claim a device" replaces list-pick, uncategorized devices are a valid state.
+- `04-domain-model.md` §3 (Device) + §15 (Claim) + §7 (audit) + §15 (Organizations invariant) (revised 2026-05-13) — slice 12.5 by-key flow, ClaimKey field, OrganizationID becomes optional, new audit actions, claim cancel moves to `DELETE /me/claims/{id}`.
+- `06-database-schema.md` (revised 2026-05-13) — `devices.organization_id` is nullable, new `devices.claim_key` column with unique index, no schema changes to `device_claims`.
+- `07-ux-flows.md` §7.1 (revised 2026-05-13) — `/me/devices` is strictly owner-only; pending-claims surfaced via a dedicated panel; claim entrypoint is the by-key dialog.
 
 The slice-4.2 commit message also documents a *non-doc* deviation: the
 device-sync uses only `/api/management/v1/inventory/devices` instead of

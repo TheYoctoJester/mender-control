@@ -44,6 +44,15 @@ The primary user of Mender Control. Owns somewhere between 1 and 100 devices. Lo
 
 Out of v1 scope for end users: rollback, log retrieval, remote terminal/file transfer, multi-tenant access, manually claiming a device, modifying release metadata.
 
+> **Revised on 2026-05-13:** "Manually claiming a device" is now *in* scope as of slice 12.5 — via a by-key flow rather than a list-pick UI. End users submit the short `claim_key` printed on / displayed by the device through `POST /api/v1/me/claims/by-key`; an admin still confirms in the Inbox. The reworked end-user capability set is therefore:
+>
+> - See the devices they own (strictly — `/me/devices` no longer lists the org's unowned pool as of slice 12.5).
+> - Claim a device they physically possess by submitting its key.
+> - See their own pending claims (a dedicated panel on `/me/devices`) and cancel them.
+> - All the existing release-catalog and deployment flows from slices 6–8 + 14.
+>
+> Out-of-scope items unchanged: rollback, log retrieval, remote terminal/file transfer, multi-tenant access, modifying release metadata.
+
 ### 3.2 The customer admin (manufacturer staff)
 
 A user employed by the manufacturer who operates Mender Control on the manufacturer's behalf. Also a user of Mender Server, where they hold a normal manufacturer-side admin role. In Mender Control, a customer admin can:
@@ -84,6 +93,8 @@ Stated explicitly so that Claude Code does not extrapolate or "improve" the prod
 - **Internationalization/localization.** UI is English-only in v1. (The data model should not assume English, but UI strings are not externalized in v1.)
 - **End-user-initiated rollback.** Customer admins (with direct Mender Server access) can roll back; end users cannot.
 - **Device claiming by end users.** Manufacturers manually assign devices to end users via the customer-admin UI in v1.
+
+  > **Revised on 2026-05-13:** Reversed in slice 12.5. End users *can* claim a device they physically possess by entering its short `claim_key` via `POST /api/v1/me/claims/by-key`. An admin still confirms each claim in the Inbox (same two-person check as slice 12), so manual admin assignment via `POST /api/v1/ownerships` remains a valid parallel path. The previous list-pick affordance — slice 12's `POST /api/v1/devices/{id}/claim` — was removed. See `04-domain-model.md` §15 (Claim) for the reworked lifecycle and `docs/PROGRESS.md` slice-12.5 section for the per-commit walkthrough.
 - **Logs.** Per-deployment device logs from Mender Server are not surfaced to end users in v1. Customer admins can retrieve them via Mender Server directly.
 - **Remote troubleshooting.** No remote terminal, file transfer, or port forward features. These exist in Mender Server (with the Troubleshoot add-on) but are not exposed.
 - **Telemetry beyond what Mender Server provides.** Mender Control does not collect or display device metrics that are not already in Mender Server's inventory data.
@@ -93,6 +104,8 @@ Stated explicitly so that Claude Code does not extrapolate or "improve" the prod
   > **Revised on 2026-05-02:** Slice 11 introduces an MC-internal *organizations* layer — a (user, organization, role) membership edge plus an `organization_id` on every device. This is logical multi-tenancy *within* one MC instance: it lets a single manufacturer carve their fleet into customer/team groupings and delegate org-admin powers without sharing the platform-wide system_config or PAT. The MC instance is still single-tenant against one upstream Mender Server tenant; orgs are an MC-internal concept only.
   >
   > See `04-domain-model.md` §15 (Organizations) and `06-database-schema.md` §- (organizations + organization_members) for the data shape, and `docs/PROGRESS.md` slice 11 row for the implementation log.
+  >
+  > **Revised on 2026-05-13 (slice 12.5):** `devices.organization_id` is now nullable. The slice-11 invariant "every device belongs to exactly one organization" is gone — worker syncs land devices as `NULL` ("uncategorized"); admins place them via `PATCH /devices/{id}/organization` (which now accepts `{"organization_id": null}` for the inverse). The Default Organization row stays as a normal org, no longer the catch-all default. Ownership and org-placement are orthogonal axes (a device can be owned regardless of placement). When the by-key claim flow accepts a claim against an uncategorized device, the device is auto-placed into the claim's target organization inside the same transaction as the ownership write.
 - **Mobile apps.** Web UI only. The SPA should be responsive enough for mobile browser use, but no native applications.
 - **Public API.** Mender Control's HTTP API is consumed by Mender Control's own SPA. We do not commit to it as a stable public integration surface in v1.
 - **Air-gapped operation.** Mender Control needs network connectivity to its configured Mender Server.

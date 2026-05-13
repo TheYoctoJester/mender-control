@@ -245,7 +245,14 @@ type Device struct {
     CreatedAt          time.Time
     UpdatedAt          time.Time
 }
+```
 
+> **Revised on 2026-05-13 (slice 12.5):** The struct gained two fields:
+>
+> - `OrganizationID *uuid.UUID` — slice 11 introduced this as a non-null `uuid.UUID`; slice 12.5 made it optional (`*uuid.UUID`). Nil means uncategorized. Worker syncs of new devices land as nil; admins place via `PATCH /devices/{id}/organization` or implicitly via the claim-accept auto-place path. See `01-overview.md` §5 for the rationale and `06-database-schema.md` §- (devices) for the column shape.
+> - `ClaimKey string` — short token (8 hex chars by default, derived from the device UUID) that an end user types to claim ownership of a device they physically possess. Treat as a possession credential. Admins can rotate via `POST /devices/{id}/claim-key/regenerate`. Visibility is admin-only at the API layer (`/me/devices` omits it). See §15 (Claim) below for the by-key flow.
+
+```go
 type InventoryAttribute struct {
     Name  string
     Value any  // string, number, []string per Mender's typing
@@ -285,6 +292,11 @@ type ListFilter struct {
     PageRequest
 }
 ```
+
+> **Revised on 2026-05-13:** The implementation diverged on names. The end-user lookup method is `ListMine(ctx, userID, filter)`, not `ListForOwner`. Slice 11 briefly added a `memberOrgIDs []uuid.UUID` parameter to broaden visibility to unowned org peers; slice 12.5 removed it again and made `ListMine` strictly owner-scoped. `ListFilter` also gained `OwnerID *uuid.UUID` (used by `/me/devices` impl) and `OrganizationIDs []uuid.UUID` (slice-11 admin org-scope filter). `UpsertBatch` was never added — `Upsert` is called per-device by the worker, batching happens at the worker's pagination boundary. Two new methods exist that the doc didn't anticipate:
+> - `GetByClaimKey(ctx, key) (Device, error)` — by-key claim resolution.
+> - `RegenerateClaimKey(ctx, deviceID, newKey) (string, error)` — admin key rotation.
+> - `SetOrganization(ctx, deviceID, *uuid.UUID) error` — dedicated placement path (PATCH + claim-accept). Distinct from `Upsert` so worker re-syncs don't overwrite admin placements; `Upsert`'s ON CONFLICT clause deliberately leaves `organization_id` alone.
 
 ### 3.4 Synchronization model
 
@@ -667,6 +679,18 @@ The implementer must use existing actions where they fit, and document any new o
 
 > **Revised on 2026-04-30:** the slice 2 audit wire-up introduced three authentication-related actions — `user.login`, `user.login_failed`, `user.logout` — that the original vocabulary did not enumerate. They use `subject_type=user` (subject_id = the user's UUID) for successful login/logout. `user.login_failed` uses `subject_type=system` with `subject_id` set to the email attempted, so unknown-user attempts have a non-empty subject without claiming to refer to a real user row. ActorID is left nil even when the failing user was found, so the audit log mirrors the API's deliberately-indistinguishable failure surface.
 
+> **Revised on 2026-05-02 (slice 12):** Claim workflow added five actions, all stamped `subject_type=device` with `claim_id`, `claimant_id`, `organization_id` in metadata:
+> - `claim.create` — claimant submits a claim (severity `info`).
+> - `claim.cancel` — claimant cancels their own pending claim (severity `info`).
+> - `claim.accept` — admin accepts; metadata also carries `ownership_id` (severity `info`).
+> - `claim.reject` — admin rejects with optional reason in metadata (severity `info`).
+> - `claim.auto_reject` — system path; metadata carries `reason` (`sibling_accepted`, `device_assigned`, `device_moved`, `member_removed`) (severity `info`).
+
+> **Revised on 2026-05-13 (slice 12.5):** Two new actions:
+> - `claim.key_regenerate` — org admin or platform admin rotates a device's `claim_key`. Subject is the device; metadata carries `previous_key` and `organization_id`. Severity `warning` because rotation typically follows a leak suspicion or a key burned in error.
+> - `device.organization_set` — emitted by `PATCH /devices/{id}/organization` (`reason="admin_patch"`) and by the claim-accept auto-place path (`reason="claim_accept"`). Subject is the device; metadata carries `previous_org_id` and `new_org_id`, either of which may be `null`. Severity `info`.
+> The existing `claim.create` event gained a `method` metadata field on the new path: `"by_key"` for `POST /me/claims/by-key`, omitted on legacy callers (the device-id endpoint is gone but the metadata key remains useful for forward compatibility).
+
 ### 7.3 Repository
 
 ```go
@@ -910,6 +934,25 @@ else 422. `PATCH /api/v1/devices/{id}/organization` (platform admin
 only) reassigns and atomically unassigns any active ownership held
 by a user no longer in the device's new org.
 
+> **Revised on 2026-05-13 (slice 12.5):** `Device.OrganizationID`
+> is now `*uuid.UUID` (optional). The column-level DEFAULT pinning
+> new arrivals to the Default Organization is gone — worker syncs
+> land devices as `NULL` ("uncategorized"). The cross-org guard
+> on `POST /api/v1/ownerships` only applies when the device has a
+> placement; uncategorized devices have no org to enforce
+> membership against, so direct admin assignment is allowed.
+> `PATCH /api/v1/devices/{id}/organization` accepts
+> `{"organization_id": null}` to clear placement; the
+> ownership-unassign side effect only fires when moving *into*
+> a concrete org whose membership the owner doesn't share.
+>
+> A new placement path arrived with the by-key claim flow:
+> accepting a claim against an uncategorized device atomically
+> places the device into the claim's target org (see §15-Claim
+> below). This is the only path through which an *org admin*
+> (rather than a platform admin) can take a device into their
+> org.
+
 ### 15.5 Channels and listings stay global
 
 Slice 11 deliberately did **not** scope channels/listings by
@@ -924,6 +967,22 @@ extension is `channels.organization_id` plus a denormalized
 "viewable channels" join in the end-user listings query.
 
 ## 15. Claim (added in slice 12, 2026-05-02)
+
+> **Revised on 2026-05-13 (slice 12.5):** The end-user-facing
+> create path changed — the original `POST /api/v1/devices/{id}/claim`
+> (which required the user to pick a device id from a visible
+> list) is gone. Claim creation is now a possession-of-key act:
+> `POST /api/v1/me/claims/by-key { key, note?, organization_id? }`
+> resolves the short `Device.ClaimKey` to a device and creates
+> the same pending row. The cancel endpoint also moved, from
+> `DELETE /api/v1/devices/{id}/claim` to
+> `DELETE /api/v1/me/claims/{id}` (scoped by claimant_id at the
+> repo). The accept-/reject-/inbox surface is unchanged.
+>
+> The reworked authorization, lifecycle, cascade, and audit
+> rules below all describe the *current* surface; in-place
+> revision notes flag where the original 2026-05-02 text was
+> updated.
 
 Slice 12 introduces a self-service handshake on top of the
 slice-11 organization layer: a regular member of an org can
@@ -976,6 +1035,19 @@ ownership repos. The Postgres path uses a single `pgx.Tx` and
 tx-bound clones (`NewClaimRepositoryOn`, `NewOwnershipRepositoryOn`);
 the Fake path runs inline against the shared in-memory repos.
 
+> **Revised on 2026-05-13 (slice 12.5):** The tx runner now also
+> exposes a tx-bound `device.Repository` clone
+> (`NewDeviceRepositoryOn`). When the accepted claim targets an
+> uncategorized device, the same tx calls
+> `devices.SetOrganization(deviceID, &claim.OrganizationID)` so
+> the four state changes (claim resolved, ownership row,
+> sibling auto-reject, device placement) commit atomically. If
+> the device was manually placed into a different org between
+> submit and accept, the handler refuses with 422 ("device was
+> placed in a different organization since the claim was
+> submitted") — the claimant chose a target and shouldn't be
+> silently routed elsewhere.
+
 ### 15.4 Cascade rules
 
 The slice-12 rules invalidate stale pending claims at three
@@ -1005,6 +1077,23 @@ unowned) and 422s if any precondition fails.
 - List for-device: platform admin OR org admin of the device's
   org.
 - /me/claims: any authenticated user (returns just their own).
+
+> **Revised on 2026-05-13 (slice 12.5):** Create-authorization
+> moved from "shares an org with the device" (resolved at the
+> device record) to a target-org resolution. For a placed
+> device, the rule is unchanged. For an uncategorized device,
+> the claimant must declare which org the device should be
+> placed into on accept; the request body's optional
+> `organization_id` carries that. The handler picks
+> automatically when the claimant is a member of exactly one
+> org, refuses with 422 when they are a member of none, and
+> requires an explicit `organization_id` when they are a member
+> of multiple. Non-membership of the chosen org also 422s.
+> Cancel-authorization (claimant-only) is unchanged; the
+> endpoint URL moved from `DELETE /api/v1/devices/{id}/claim`
+> to `DELETE /api/v1/me/claims/{id}` and uses the repo's
+> claimant-scoped Cancel — a cross-user cancel attempt
+> collapses to 404, same as a random uuid.
 
 ### 15.6 Audit
 

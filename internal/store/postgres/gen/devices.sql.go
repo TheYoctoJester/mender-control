@@ -285,34 +285,26 @@ SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.created_at, d.updated_at,
        o.owner_id AS active_owner_id
 FROM devices AS d
-LEFT JOIN ownerships AS o
+INNER JOIN ownerships AS o
     ON o.device_id = d.id AND o.unassigned_at IS NULL
 WHERE
-    (
-        o.owner_id = $1::UUID
-        OR (
-            o.owner_id IS NULL
-            AND $2::UUID[] IS NOT NULL
-            AND d.organization_id = ANY($2::UUID[])
-        )
-    )
-    AND ($3::TEXT IS NULL OR d.status = $3::TEXT)
-    AND ($4::TEXT IS NULL OR d.device_type = $4::TEXT)
+    o.owner_id = $1::UUID
+    AND ($2::TEXT IS NULL OR d.status = $2::TEXT)
+    AND ($3::TEXT IS NULL OR d.device_type = $3::TEXT)
     AND (
-        $5::TEXT IS NULL
-        OR d.search_text ILIKE '%' || $5::TEXT || '%'
+        $4::TEXT IS NULL
+        OR d.search_text ILIKE '%' || $4::TEXT || '%'
     )
     AND (
-        $6::TIMESTAMPTZ IS NULL
-        OR (d.created_at, d.id) < ($6::TIMESTAMPTZ, $7::UUID)
+        $5::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < ($5::TIMESTAMPTZ, $6::UUID)
     )
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT $8::INTEGER
+LIMIT $7::INTEGER
 `
 
 type ListMyDevicesParams struct {
 	UserID          uuid.UUID
-	MemberOrgIds    []uuid.UUID
 	Status          *string
 	DeviceType      *string
 	Search          *string
@@ -336,21 +328,23 @@ type ListMyDevicesRow struct {
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
-	ActiveOwnerID     *uuid.UUID
+	ActiveOwnerID     uuid.UUID
 }
 
-// The /me/devices feed for any authenticated user. Visibility is
-// the OR of two predicates: devices the user actively owns, AND
-// unassigned devices in any organization the user is a member of.
-// Slice 11 added the org-membership half so an org member can
-// discover the org's pool of unowned devices without admin help.
+// The /me/devices feed for any authenticated user. Strictly
+// owner-only as of the by-key claim rework: a member sees only
+// devices for which they hold an active ownership row, never
+// unassigned org peers. The org-membership-broadening predicate
+// that lived here through slice 11 / 12 has been removed — the
+// by-key flow under POST /me/claims/by-key replaces the "browse
+// the org's unassigned pool" entrypoint with a possession-based
+// one.
 //
 // The status / device_type / search filters are optional and apply
-// to the whole result set after the visibility predicate.
+// on top of the ownership predicate.
 func (q *Queries) ListMyDevices(ctx context.Context, arg ListMyDevicesParams) ([]ListMyDevicesRow, error) {
 	rows, err := q.db.Query(ctx, listMyDevices,
 		arg.UserID,
-		arg.MemberOrgIds,
 		arg.Status,
 		arg.DeviceType,
 		arg.Search,

@@ -218,7 +218,7 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 	return page, nil
 }
 
-func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, memberOrgIDs []uuid.UUID, filter device.ListFilter) (pagination.Page[device.Device], error) {
+func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, filter device.ListFilter) (pagination.Page[device.Device], error) {
 	pr := filter.PageRequest.Normalized()
 
 	cursor, err := DecodeCursor(pr.Cursor)
@@ -229,9 +229,6 @@ func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, membe
 	params := gen.ListMyDevicesParams{
 		UserID:   userID,
 		PageSize: int32(pr.PageSize) + 1, //nolint:gosec
-	}
-	if len(memberOrgIDs) > 0 {
-		params.MemberOrgIds = append(params.MemberOrgIds, memberOrgIDs...)
 	}
 	if filter.Status != nil {
 		s := string(*filter.Status)
@@ -263,8 +260,11 @@ func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, membe
 
 	items := make([]device.Device, 0, len(rows))
 	for _, row := range rows {
-		// ListMyDevicesRow has the same shape as ListDevicesRow;
-		// adapt to the existing converter via a small struct copy.
+		// ListMyDevices is now INNER JOIN on ownerships, so
+		// ActiveOwnerID is non-nullable in the generated row.
+		// Wrap it in a pointer to fit the shared ListDevicesRow
+		// adapter, which still serves the LEFT-JOIN admin query.
+		ownerID := row.ActiveOwnerID
 		converted, convErr := listRowToDevice(gen.ListDevicesRow{
 			ID:                row.ID,
 			Name:              row.Name,
@@ -280,7 +280,7 @@ func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, membe
 			ClaimKey:          row.ClaimKey,
 			CreatedAt:         row.CreatedAt,
 			UpdatedAt:         row.UpdatedAt,
-			ActiveOwnerID:     row.ActiveOwnerID,
+			ActiveOwnerID:     &ownerID,
 		})
 		if convErr != nil {
 			return pagination.Page[device.Device]{}, fmt.Errorf("converting my-device row %s: %w", row.ID, convErr)

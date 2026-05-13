@@ -14,7 +14,7 @@ import (
 // (slice 4.2) calls Upsert/UpsertBatch/Delete to keep the cache fresh.
 type Repository interface {
 	Get(ctx context.Context, id uuid.UUID) (Device, error)
-	// GetByClaimKey is the by-key lookup that powers the slice-12.5
+	// GetByClaimKey is the by-key lookup that powers the
 	// claim flow: an end user types a short key and the handler
 	// resolves it to the (one) device that holds it. Returns
 	// ErrNotFound on miss; callers map that to a 404 so existence
@@ -25,12 +25,12 @@ type Repository interface {
 	// freshly generated string). Returns the persisted value.
 	RegenerateClaimKey(ctx context.Context, deviceID uuid.UUID, newKey string) (string, error)
 	List(ctx context.Context, filter ListFilter) (pagination.Page[Device], error)
-	// ListMine is the /me/devices feed: devices the user actively
-	// owns, OR unassigned devices in any organization the user is
-	// a member of. memberOrgIDs may be empty for a user with no
-	// memberships, in which case the result is the user's owned
-	// devices alone (or empty if they own none).
-	ListMine(ctx context.Context, userID uuid.UUID, memberOrgIDs []uuid.UUID, filter ListFilter) (pagination.Page[Device], error)
+	// ListMine is the /me/devices feed: strictly devices the user
+	// actively owns. Org-peer visibility (introduced by slice 11
+	// and removed alongside the by-key claim rework) is gone —
+	// discovering an unowned device is now a possession-of-key
+	// act via POST /api/v1/me/claims/by-key.
+	ListMine(ctx context.Context, userID uuid.UUID, filter ListFilter) (pagination.Page[Device], error)
 	Upsert(ctx context.Context, d Device) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	// ListDeviceTypes returns the distinct, sorted device_type

@@ -127,24 +127,18 @@ func (f *Fake) ListDeviceTypes(_ context.Context, orgIDs []uuid.UUID) ([]string,
 	return out, nil
 }
 
-// ListMine mirrors the Postgres ListMyDevices query: union of the
-// user's owned devices and unassigned devices in their member
-// orgs. Filter status/device_type/search apply on top.
-func (f *Fake) ListMine(_ context.Context, userID uuid.UUID, memberOrgIDs []uuid.UUID, filter ListFilter) (pagination.Page[Device], error) {
+// ListMine mirrors the Postgres ListMyDevices query: strictly
+// owner-only. Org-peer visibility was removed alongside the
+// by-key claim rework — a user discovers an unowned device by
+// holding its claim key, not by browsing the org's pool.
+func (f *Fake) ListMine(_ context.Context, userID uuid.UUID, filter ListFilter) (pagination.Page[Device], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	pr := filter.PageRequest.Normalized()
-	memberSet := make(map[uuid.UUID]struct{}, len(memberOrgIDs))
-	for _, oid := range memberOrgIDs {
-		memberSet[oid] = struct{}{}
-	}
 	out := make([]Device, 0, len(f.devices))
 	for _, d := range f.devices {
 		ownerID, hasOwner := f.owners[d.ID]
-		ownsIt := hasOwner && ownerID == userID
-		_, sharedOrg := memberSet[d.OrganizationID]
-		visible := ownsIt || (!hasOwner && sharedOrg)
-		if !visible {
+		if !hasOwner || ownerID != userID {
 			continue
 		}
 		if filter.Status != nil && d.Status != *filter.Status {
@@ -160,10 +154,8 @@ func (f *Fake) ListMine(_ context.Context, userID uuid.UUID, memberOrgIDs []uuid
 				continue
 			}
 		}
-		if hasOwner {
-			o := ownerID
-			d.ActiveOwnerID = &o
-		}
+		o := ownerID
+		d.ActiveOwnerID = &o
 		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool {

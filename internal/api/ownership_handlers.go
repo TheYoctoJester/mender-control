@@ -228,10 +228,12 @@ func (s *Server) handleUnassignOwnership(w http.ResponseWriter, r *http.Request)
 
 // GET /api/v1/me/devices (any authenticated user)
 //
-// Visibility (slice 11): the caller sees the union of devices
-// they actively own AND unassigned devices in any organization
-// they're a member of. The latter half lets an org member
-// discover the org's pool of unowned devices without admin help.
+// Strictly owner-scoped: the caller sees only devices for which
+// they hold an active ownership row. Org-peer visibility (the
+// "discover the org's unowned pool" half added in slice 11) was
+// removed alongside the by-key claim flow — unowned devices are
+// no longer browsable, and a user gains ownership by submitting
+// the device's claim key.
 //
 // Filter shape (status / device_type / q / cursor / page_size)
 // matches GET /api/v1/devices so the SPA's query hooks stay
@@ -247,24 +249,7 @@ func (s *Server) handleListMyDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Pull the caller's org memberships so unassigned devices in
-	// shared orgs get included. Platform admins still see only
-	// devices they personally own here — /me/devices is the
-	// end-user view; if a platform admin wants the full fleet
-	// they go to /devices.
-	var memberOrgIDs []uuid.UUID
-	if s.organizations != nil {
-		memberships, err := s.organizations.ListMembershipsForUser(r.Context(), actor.ID)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		for _, m := range memberships {
-			memberOrgIDs = append(memberOrgIDs, m.OrganizationID)
-		}
-	}
-
-	page, err := s.devices.ListMine(r.Context(), actor.ID, memberOrgIDs, filter)
+	page, err := s.devices.ListMine(r.Context(), actor.ID, filter)
 	if err != nil {
 		WriteError(w, r, err)
 		return

@@ -198,12 +198,12 @@ func TestAssignOwnership_CrossOrgGuard(t *testing.T) {
 	}
 }
 
-// TestMyDevices_IncludesUnassignedInMemberOrgs pins the slice-11
-// visibility extension: an org *member* (not necessarily an admin)
-// sees both devices they own AND unassigned devices in their orgs,
-// so they can discover the pool the admin set up for them without
-// poking at the admin endpoint.
-func TestMyDevices_IncludesUnassignedInMemberOrgs(t *testing.T) {
+// TestMyDevices_OwnedOnly pins the post-by-key-rework visibility:
+// /me/devices is strictly the caller's owned devices. Unassigned
+// org peers (formerly broadened by slice 11) are no longer
+// visible — a member discovers an unowned device by holding its
+// claim key, not by browsing the org's pool.
+func TestMyDevices_OwnedOnly(t *testing.T) {
 	httpSrv, repo, _, _, _, devFake, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
 	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
@@ -237,11 +237,14 @@ func TestMyDevices_IncludesUnassignedInMemberOrgs(t *testing.T) {
 	if !visible[owned.ID] {
 		t.Errorf("expected owned device visible")
 	}
-	if !visible[unassignedAcme.ID] {
-		t.Errorf("expected unassigned device in bob's org to be visible")
+	if visible[unassignedAcme.ID] {
+		t.Errorf("unassigned device in bob's org must NOT be visible anymore: %v", unassignedAcme.ID)
 	}
 	if visible[unassignedOther.ID] {
 		t.Errorf("device in unrelated org must NOT be visible: %v", unassignedOther.ID)
+	}
+	if len(got.Items) != 1 {
+		t.Errorf("expected exactly 1 visible device (the owned one), got %d", len(got.Items))
 	}
 }
 

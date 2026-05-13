@@ -1,13 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useListMyDevices } from "../lib/queries/myDevices";
-import { useCancelMyClaim, useCreateClaimByKey, useMyClaims } from "../lib/queries/claims";
+import { useCreateClaimByKey } from "../lib/queries/claims";
 import { useAuth } from "../lib/auth/hooks";
 import { isAdminLike } from "../lib/auth/routes";
 import { ApiError } from "../lib/api/client";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
-import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -47,22 +46,11 @@ export function MyDevicesPage() {
   // ownership directly).
   const isAdminPreview = isAdminLike({ role: user?.role, adminOrganizationIDs });
 
-  // Pending-claim feed for pill rendering. Backed by /me/claims;
-  // the claim mutations invalidate this key automatically.
-  const myClaims = useMyClaims({});
-  const pendingByDevice = useMemo(() => {
-    const map = new Map<string, string>(); // device_id → claim_id
-    for (const c of myClaims.data?.items ?? []) {
-      if (c.status === "pending") map.set(c.device_id, c.id);
-    }
-    return map;
-  }, [myClaims.data?.items]);
-
   const [claimByKeyOpen, setClaimByKeyOpen] = useState(false);
 
   const emptyMessage = isAdminPreview
     ? "No devices visible. To preview a real user's view, use Impersonate user from the header dropdown."
-    : "No devices visible yet. You'll see devices assigned to you, plus any unassigned devices in your organization. Have a new device? Click \"Claim a device\" and enter its key.";
+    : "No devices assigned to you yet. Have a new device? Click \"Claim a device\" and enter its key.";
 
   return (
     <div className="flex flex-col gap-4">
@@ -163,62 +151,34 @@ export function MyDevicesPage() {
                     <Th>Status</Th>
                     <Th>Type</Th>
                     <Th>Artifact</Th>
-                    <Th>Owner</Th>
                     <Th>Last seen</Th>
-                    <Th>{" "}</Th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.items.map((d) => {
-                    const ownedByMe = d.active_owner_id === user?.id;
-                    const pendingClaimID = pendingByDevice.get(d.id) ?? null;
-                    const hasPendingClaim = pendingClaimID != null;
-                    return (
-                      <tr
-                        key={d.id}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-900"
-                      >
-                        <Td>
-                          <Link
-                            to={`/me/devices/${d.id}`}
-                            className="block font-mono text-xs text-slate-700 hover:text-slate-900 hover:underline dark:text-slate-300 dark:hover:text-slate-100"
-                          >
-                            {d.id.slice(0, 8)}…
-                          </Link>
-                          {d.name ? <div className="text-xs text-slate-500">{d.name}</div> : null}
-                        </Td>
-                        <Td>
-                          <Pill tone={statusTone[d.status] ?? "neutral"}>{d.status}</Pill>
-                        </Td>
-                        <Td>{d.device_type || "—"}</Td>
-                        <Td>{d.installed_artifact || "—"}</Td>
-                        <Td>
-                          {ownedByMe ? (
-                            <Pill tone="success">you</Pill>
-                          ) : hasPendingClaim ? (
-                            <Pill tone="warning">claim pending</Pill>
-                          ) : !d.active_owner_id ? (
-                            <Pill tone="neutral">unassigned</Pill>
-                          ) : (
-                            <span
-                              className="text-xs text-slate-500 dark:text-slate-400"
-                              title="Another member of your organization owns this device. If it's yours, ask your admin or rotate its claim key."
-                            >
-                              another user
-                            </span>
-                          )}
-                        </Td>
-                        <Td>
-                          <span className="font-mono text-xs">{formatTimestamp(d.last_seen_at)}</span>
-                        </Td>
-                        <Td>
-                          <div className="flex items-center justify-end gap-2">
-                            {pendingClaimID ? <CancelClaimButton claimID={pendingClaimID} /> : null}
-                          </div>
-                        </Td>
-                      </tr>
-                    );
-                  })}
+                  {data.items.map((d) => (
+                    <tr
+                      key={d.id}
+                      className="hover:bg-slate-50 dark:hover:bg-slate-900"
+                    >
+                      <Td>
+                        <Link
+                          to={`/me/devices/${d.id}`}
+                          className="block font-mono text-xs text-slate-700 hover:text-slate-900 hover:underline dark:text-slate-300 dark:hover:text-slate-100"
+                        >
+                          {d.id.slice(0, 8)}…
+                        </Link>
+                        {d.name ? <div className="text-xs text-slate-500">{d.name}</div> : null}
+                      </Td>
+                      <Td>
+                        <Pill tone={statusTone[d.status] ?? "neutral"}>{d.status}</Pill>
+                      </Td>
+                      <Td>{d.device_type || "—"}</Td>
+                      <Td>{d.installed_artifact || "—"}</Td>
+                      <Td>
+                        <span className="font-mono text-xs">{formatTimestamp(d.last_seen_at)}</span>
+                      </Td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -230,41 +190,12 @@ export function MyDevicesPage() {
   );
 }
 
-function CancelClaimButton({ claimID }: { claimID: string }) {
-  const cancel = useCancelMyClaim();
-  const confirm = useConfirm();
-  const [error, setError] = useState<string | null>(null);
-  async function onCancel() {
-    const ok = await confirm({
-      title: "Cancel claim?",
-      body: "Your admin will no longer see this claim. You can re-submit the key later if you change your mind.",
-      confirmLabel: "Cancel claim",
-      cancelLabel: "Keep claim",
-      tone: "danger",
-    });
-    if (!ok) return;
-    setError(null);
-    try {
-      await cancel.mutateAsync(claimID);
-    } catch (err) {
-      setError((err as Error).message ?? "Could not cancel.");
-    }
-  }
-  return (
-    <>
-      <Button size="sm" variant="ghost" onClick={() => void onCancel()} disabled={cancel.isPending}>
-        Cancel claim
-      </Button>
-      {error ? <span className="text-xs text-red-600">{error}</span> : null}
-    </>
-  );
-}
-
 function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const create = useCreateClaimByKey();
   const [key, setKey] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
 
   async function onSubmit() {
     setError(null);
@@ -275,9 +206,7 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
     }
     try {
       await create.mutateAsync({ key: trimmed, note: note || undefined });
-      setKey("");
-      setNote("");
-      onClose();
+      setSubmitted(true);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message || "Could not submit claim.");
@@ -287,48 +216,85 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
     }
   }
 
+  function reset() {
+    setKey("");
+    setNote("");
+    setError(null);
+    setSubmitted(false);
+  }
+
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) onClose();
+        if (!o) {
+          reset();
+          onClose();
+        }
       }}
       title="Claim a device"
       description="Enter the claim key for the device you want to add to your account. Your administrator will see your claim and accept or reject it."
     >
-      <div className="flex flex-col gap-3">
-        <Field label="Claim key" htmlFor="ck-key">
-          <Input
-            id="ck-key"
-            placeholder="e.g. 7ec4e5e2"
-            autoFocus
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-          />
-        </Field>
-        <Field label="Note (optional)" htmlFor="ck-note">
-          <Textarea
-            id="ck-note"
-            rows={3}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Anything the admin should know? (visible to your admin)"
-          />
-        </Field>
-        {error ? (
-          <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
-            {error}
+      {submitted ? (
+        <div className="flex flex-col gap-3">
+          <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+            Claim submitted. Your administrator will review it; the device will appear in
+            your list once accepted.
           </div>
-        ) : null}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={() => void onSubmit()} disabled={create.isPending}>
-            {create.isPending ? "Submitting…" : "Submit"}
-          </Button>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                reset();
+              }}
+            >
+              Claim another
+            </Button>
+            <Button
+              onClick={() => {
+                reset();
+                onClose();
+              }}
+            >
+              Done
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Field label="Claim key" htmlFor="ck-key">
+            <Input
+              id="ck-key"
+              placeholder="e.g. 7ec4e5e2"
+              autoFocus
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </Field>
+          <Field label="Note (optional)" htmlFor="ck-note">
+            <Textarea
+              id="ck-note"
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Anything the admin should know? (visible to your admin)"
+            />
+          </Field>
+          {error ? (
+            <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+              {error}
+            </div>
+          ) : null}
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={() => void onSubmit()} disabled={create.isPending}>
+              {create.isPending ? "Submitting…" : "Submit"}
+            </Button>
+          </div>
+        </div>
+      )}
     </Dialog>
   );
 }

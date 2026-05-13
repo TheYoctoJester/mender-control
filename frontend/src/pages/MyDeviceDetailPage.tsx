@@ -1,18 +1,13 @@
-import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import {
   useListMyDeviceDeployments,
   useListMyDevices,
 } from "../lib/queries/myDevices";
-import { useCancelMyClaim, useMyClaims } from "../lib/queries/claims";
-import { useAuth } from "../lib/auth/hooks";
-import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
-import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
-import { formatTimestamp, humanizeAutoRejectReason } from "../lib/format";
-import type { DeploymentStatus, DeviceClaim, DeviceListItem } from "../lib/api/types";
+import { formatTimestamp } from "../lib/format";
+import type { DeploymentStatus, DeviceListItem } from "../lib/api/types";
 
 const statusTone = {
   accepted: "success",
@@ -66,18 +61,6 @@ const deploymentStatusTone: Record<DeploymentStatus, "neutral" | "success" | "wa
 function DeviceDetail({ device }: { device: DeviceListItem }) {
   const inventory = Object.entries(device.inventory_attrs ?? {});
   const deps = useListMyDeviceDeployments(device.id);
-  const { user } = useAuth();
-
-  // Surface the caller's pending claim on this specific device (if
-  // any) plus the most recent resolved claim, so a rejected user
-  // sees the rejection note instead of a silent state flip.
-  const myClaims = useMyClaims({ include_resolved: true });
-  const myClaimForDevice = (myClaims.data?.items ?? []).find(
-    (c) => c.device_id === device.id,
-  );
-
-  const ownedByMe = device.active_owner_id === user?.id;
-  const canClaim = !device.active_owner_id && !ownedByMe && (!myClaimForDevice || myClaimForDevice.status !== "pending");
 
   return (
     <div className="flex flex-col gap-4">
@@ -89,12 +72,6 @@ function DeviceDetail({ device }: { device: DeviceListItem }) {
           ← All devices
         </Link>
       </div>
-
-      <ClaimBanner
-        deviceLabel={device.id.slice(0, 8) + "…"}
-        myClaim={myClaimForDevice ?? null}
-        canClaim={canClaim}
-      />
 
       <Card>
         <CardHeader>
@@ -222,105 +199,3 @@ function formatValue(v: unknown): string {
   return JSON.stringify(v);
 }
 
-// ClaimBanner reflects the state of *this caller's* claim on the
-// device. Pending → "awaiting approval" + Cancel; rejected/auto-
-// rejected → reason (re-submit via the by-key dialog on the
-// devices list). Unowned devices no longer offer an inline claim
-// button — the only entry point is the "Claim a device" dialog on
-// /me/devices, which requires the caller to know the device's key.
-function ClaimBanner({
-  deviceLabel,
-  myClaim,
-  canClaim,
-}: {
-  deviceLabel: string;
-  myClaim: DeviceClaim | null;
-  canClaim: boolean;
-}) {
-  const cancel = useCancelMyClaim();
-  const confirm = useConfirm();
-  const [error, setError] = useState<string | null>(null);
-
-  async function onCancel() {
-    const ok = await confirm({
-      title: "Cancel claim?",
-      body: "Your admin will no longer see this claim. You can re-submit the key later if you change your mind.",
-      confirmLabel: "Cancel claim",
-      cancelLabel: "Keep claim",
-      tone: "danger",
-    });
-    if (!ok) return;
-    setError(null);
-    if (!myClaim) return;
-    try {
-      await cancel.mutateAsync(myClaim.id);
-    } catch (err) {
-      setError((err as Error).message ?? "Could not cancel.");
-    }
-  }
-
-  if (myClaim?.status === "pending") {
-    return (
-      <Card>
-        <CardBody>
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div>
-              <Pill tone="warning">claim pending</Pill>
-              <span className="ml-2 text-slate-600 dark:text-slate-400">
-                Submitted {formatTimestamp(myClaim.created_at)}. Your organization admin will accept or reject.
-              </span>
-            </div>
-            <Button size="sm" variant="ghost" onClick={() => void onCancel()} disabled={cancel.isPending}>
-              Cancel claim
-            </Button>
-          </div>
-          {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
-        </CardBody>
-      </Card>
-    );
-  }
-
-  if (myClaim && (myClaim.status === "rejected" || myClaim.status === "auto_rejected")) {
-    const isAuto = myClaim.status === "auto_rejected";
-    const reasonText = isAuto
-      ? humanizeAutoRejectReason(myClaim.resolution_note)
-      : myClaim.resolution_note
-        ? `Reason: ${myClaim.resolution_note}`
-        : "Your claim was not accepted.";
-    return (
-      <Card>
-        <CardBody>
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div>
-              <Pill tone="danger">{isAuto ? "auto-rejected" : "rejected"}</Pill>
-              <span className="ml-2 text-slate-600 dark:text-slate-400">
-                {reasonText}
-              </span>
-            </div>
-          </div>
-        </CardBody>
-      </Card>
-    );
-  }
-
-  if (canClaim) {
-    return (
-      <Card>
-        <CardBody>
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <div>
-              <Pill tone="neutral">unassigned</Pill>
-              <span className="ml-2 text-slate-600 dark:text-slate-400">
-                Device {deviceLabel} has no owner. To take ownership, find its claim key
-                (printed on the device, or provided by your administrator) and submit it
-                from the "Claim a device" button on My devices.
-              </span>
-            </div>
-          </div>
-        </CardBody>
-      </Card>
-    );
-  }
-
-  return null;
-}

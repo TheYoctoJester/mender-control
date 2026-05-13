@@ -1,19 +1,20 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useListMyDevices } from "../lib/queries/myDevices";
-import { useCreateClaimByKey } from "../lib/queries/claims";
+import { useCancelMyClaim, useCreateClaimByKey, useMyClaims } from "../lib/queries/claims";
 import { useAuth } from "../lib/auth/hooks";
 import { isAdminLike } from "../lib/auth/routes";
 import { ApiError } from "../lib/api/client";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
-import type { DeviceStatus } from "../lib/api/types";
+import type { DeviceClaim, DeviceStatus } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
 
 const statusTone = {
@@ -109,6 +110,8 @@ export function MyDevicesPage() {
           </div>
         </CardBody>
       </Card>
+
+      {!isAdminPreview ? <PendingClaimsCard /> : null}
 
       {/* Orientation panel: surfaces only on first sign-in (no
           devices yet, not an admin previewing the end-user view). */}
@@ -296,5 +299,83 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
         </div>
       )}
     </Dialog>
+  );
+}
+
+// PendingClaimsCard surfaces the caller's submitted-but-not-yet-
+// resolved claims. /me/devices is owner-only after the by-key
+// rework, so without this card a freshly submitted claim would
+// be invisible until the admin accepts. Card is hidden when
+// there are no pending rows so it doesn't add chrome to the
+// common case.
+function PendingClaimsCard() {
+  const myClaims = useMyClaims({});
+  const pending = (myClaims.data?.items ?? []).filter((c) => c.status === "pending");
+  if (pending.length === 0) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Pending claims</CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Your administrator will review each claim and accept or reject it. Accepted
+          devices show up in the list below.
+        </p>
+      </CardHeader>
+      <CardBody className="p-0">
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          {pending.map((c) => (
+            <PendingClaimRow key={c.id} claim={c} />
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+}
+
+function PendingClaimRow({ claim }: { claim: DeviceClaim }) {
+  const cancel = useCancelMyClaim();
+  const confirm = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  async function onCancel() {
+    const ok = await confirm({
+      title: "Cancel claim?",
+      body: "Your admin will no longer see this claim. You can re-submit the key later if you change your mind.",
+      confirmLabel: "Cancel claim",
+      cancelLabel: "Keep claim",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setError(null);
+    try {
+      await cancel.mutateAsync(claim.id);
+    } catch (err) {
+      setError((err as Error).message ?? "Could not cancel.");
+    }
+  }
+  return (
+    <li className="px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <Pill tone="warning">pending</Pill>
+            <span className="font-mono text-xs text-slate-700 dark:text-slate-300">
+              {claim.device_id.slice(0, 8)}…
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              submitted {formatTimestamp(claim.created_at)}
+            </span>
+          </div>
+          {claim.note ? (
+            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Note: {claim.note}
+            </div>
+          ) : null}
+          {error ? <div className="mt-1 text-xs text-red-600">{error}</div> : null}
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => void onCancel()} disabled={cancel.isPending}>
+          Cancel claim
+        </Button>
+      </div>
+    </li>
   );
 }

@@ -30,7 +30,7 @@ func seedDeviceInOrg(t *testing.T, srv *Server, orgID uuid.UUID, devType string)
 		LastInventorySync: time.Now().UTC(),
 		CreatedAt:         time.Now().UTC(),
 		UpdatedAt:         time.Now().UTC(),
-		OrganizationID:    orgID,
+		OrganizationID:    &orgID,
 		InventoryAttrs:    map[string]any{},
 		Tags:              map[string]string{},
 	}
@@ -257,7 +257,8 @@ func TestMoveDevice_PlatformAdminOnly(t *testing.T) {
 	other, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Other"})
 	dev := seedDeviceInOrg(t, srv, acme.ID, "raspberrypi4")
 
-	body, _ := json.Marshal(dto.MoveDeviceRequest{OrganizationID: other.ID})
+	otherID := other.ID
+	body, _ := json.Marshal(dto.MoveDeviceRequest{OrganizationID: &otherID})
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch, httpSrv.URL+"/api/v1/devices/"+dev.ID.String()+"/organization", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
@@ -274,7 +275,7 @@ func TestMoveDevice_PlatformAdminOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get after move: %v", err)
 	}
-	if got.OrganizationID != other.ID {
-		t.Errorf("after move org = %s, want %s", got.OrganizationID, other.ID)
+	if got.OrganizationID == nil || *got.OrganizationID != other.ID {
+		t.Errorf("after move org = %v, want %s", got.OrganizationID, other.ID)
 	}
 }

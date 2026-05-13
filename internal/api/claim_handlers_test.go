@@ -379,7 +379,8 @@ func TestCascade_DeviceMoveAutoRejectsClaim(t *testing.T) {
 	})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
-	body, _ := json.Marshal(dto.MoveDeviceRequest{OrganizationID: otherOrg.ID})
+	otherOrgID := otherOrg.ID
+	body, _ := json.Marshal(dto.MoveDeviceRequest{OrganizationID: &otherOrgID})
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPatch,
 		httpSrv.URL+"/api/v1/devices/"+deviceID.String()+"/organization", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

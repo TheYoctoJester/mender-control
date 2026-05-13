@@ -44,54 +44,6 @@ func seedClaimContext(t *testing.T, srv *Server, repo *user.Fake, orgName, devic
 	return org.ID, d.ID, member
 }
 
-func TestCreateClaim_HappyPath(t *testing.T) {
-	httpSrv, repo, auditFake, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	_, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
-	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
-
-	body, _ := json.Marshal(dto.CreateClaimRequest{Note: "I want this"})
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		httpSrv.URL+"/api/v1/devices/"+deviceID.String()+"/claim", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-	req.Header.Set("X-CSRF-Token", csrf)
-	resp, err := httpSrv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("POST: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("status = %d", resp.StatusCode)
-	}
-	var got dto.ClaimResponse
-	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if got.Status != "pending" {
-		t.Errorf("status = %q", got.Status)
-	}
-	if got.Note != "I want this" {
-		t.Errorf("note = %q", got.Note)
-	}
-	// Audit event.
-	e, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionClaimCreate })
-	if !ok {
-		t.Fatalf("missing claim.create audit event")
-	}
-	if e.Subject.Type != audit.SubjectDevice || e.Subject.ID != deviceID.String() {
-		t.Errorf("audit subject = %+v", e.Subject)
-	}
-	// Metadata key naming locked in: organization_id (not the
-	// pre-fix legacy "organization") matches every other claim
-	// audit event and the rest of the audit pipeline.
-	if _, ok := e.Metadata["organization_id"]; !ok {
-		t.Errorf("audit metadata missing organization_id; got keys: %v", keysOf(e.Metadata))
-	}
-	if _, badKey := e.Metadata["organization"]; badKey {
-		t.Errorf("audit metadata still has legacy 'organization' key; should be 'organization_id'")
-	}
-}
-
 func keysOf(m map[string]any) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
@@ -100,112 +52,19 @@ func keysOf(m map[string]any) []string {
 	return out
 }
 
-func TestCreateClaim_RejectsPlatformAdmin(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
-	org, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
-	d := seedDeviceInOrg(t, srv, org.ID, "raspberrypi4")
-	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
-
-	body, _ := json.Marshal(dto.CreateClaimRequest{})
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		httpSrv.URL+"/api/v1/devices/"+d.ID.String()+"/claim", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-	req.Header.Set("X-CSRF-Token", csrf)
-	resp, err := httpSrv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("POST: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want 422 (platform admin should not claim)", resp.StatusCode)
-	}
-}
-
-func TestCreateClaim_RejectsNonMember(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
-	// bob is NOT a member of any org. Acme exists with the device.
-	org, _ := orgFakeFromServer(t, srv).CreateOrganization(t.Context(), organization.Organization{Name: "Acme"})
-	d := seedDeviceInOrg(t, srv, org.ID, "raspberrypi4")
-	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
-
-	body, _ := json.Marshal(dto.CreateClaimRequest{})
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		httpSrv.URL+"/api/v1/devices/"+d.ID.String()+"/claim", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-	req.Header.Set("X-CSRF-Token", csrf)
-	resp, err := httpSrv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("POST: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("status = %d, want 404 (non-member should see no device)", resp.StatusCode)
-	}
-}
-
-func TestCreateClaim_RejectsAlreadyOwned(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	_, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
-	if _, err := srv.ownerships.Assign(t.Context(), deviceID, alice.ID, alice.ID, "seed"); err != nil {
-		t.Fatalf("seed ownership: %v", err)
-	}
-	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
-
-	body, _ := json.Marshal(dto.CreateClaimRequest{})
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		httpSrv.URL+"/api/v1/devices/"+deviceID.String()+"/claim", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-	req.Header.Set("X-CSRF-Token", csrf)
-	resp, err := httpSrv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("POST: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Errorf("status = %d, want 422 (already owned)", resp.StatusCode)
-	}
-}
-
-func TestCreateClaim_DuplicatePending409(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
-	_, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
-	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
-
-	body, _ := json.Marshal(dto.CreateClaimRequest{})
-	mk := func() *http.Request {
-		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost,
-			httpSrv.URL+"/api/v1/devices/"+deviceID.String()+"/claim", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
-		req.Header.Set("X-CSRF-Token", csrf)
-		return req
-	}
-	r1, _ := httpSrv.Client().Do(mk())
-	r1.Body.Close()
-	r2, _ := httpSrv.Client().Do(mk())
-	r2.Body.Close()
-	if r2.StatusCode != http.StatusConflict {
-		t.Errorf("dup pending status = %d, want 409", r2.StatusCode)
-	}
-}
-
-func TestCancelClaim_HappyPath(t *testing.T) {
-	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+func TestCancelMyClaim_HappyPath(t *testing.T) {
+	httpSrv, repo, auditFake, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
-	if _, err := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+	c, err := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
 		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("seed claim: %v", err)
 	}
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 
 	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete,
-		httpSrv.URL+"/api/v1/devices/"+deviceID.String()+"/claim", nil)
+		httpSrv.URL+"/api/v1/me/claims/"+c.ID.String(), nil)
 	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
 	req.Header.Set("X-CSRF-Token", csrf)
 	resp, err := httpSrv.Client().Do(req)
@@ -215,6 +74,41 @@ func TestCancelClaim_HappyPath(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("status = %d, want 204", resp.StatusCode)
+	}
+	if _, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionClaimCancel }); !ok {
+		t.Errorf("missing claim.cancel audit event")
+	}
+}
+
+func TestCancelMyClaim_NotMine_404(t *testing.T) {
+	// The repo's Cancel scopes by claimant_id, so bob cancelling
+	// alice's claim collapses to ErrNotFound at the repo and
+	// surfaces as 404 — same posture as a random uuid would.
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")
+	c, err := claimFakeFromServer(t, srv).Create(t.Context(), claim.Claim{
+		DeviceID: deviceID, OrganizationID: orgID, ClaimantID: alice.ID,
+	})
+	if err != nil {
+		t.Fatalf("seed claim: %v", err)
+	}
+	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
+	if mErr := orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, orgID, organization.RoleMember); mErr != nil {
+		t.Fatalf("add bob: %v", mErr)
+	}
+	sess, csrf, _ := login(t, httpSrv, bob.Email, "pw-pwwwwwwww")
+
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodDelete,
+		httpSrv.URL+"/api/v1/me/claims/"+c.ID.String(), nil)
+	req.Header.Set("Cookie", "mc_session="+sess+"; mc_csrf="+csrf)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := httpSrv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("DELETE: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
 	}
 }
 

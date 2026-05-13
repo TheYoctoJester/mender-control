@@ -3,7 +3,6 @@ import { apiRequest } from "../api/client";
 import type {
   AcceptClaimResponse,
   CreateClaimByKeyRequest,
-  CreateClaimRequest,
   DeviceClaim,
   ListClaimsResponse,
   RegenerateClaimKeyResponse,
@@ -53,18 +52,6 @@ function invalidateAfterClaimChange(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: adminDevicesKey });
 }
 
-export function useCreateClaim() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ deviceID, body }: { deviceID: string; body: CreateClaimRequest }) =>
-      apiRequest<DeviceClaim>(`/api/v1/devices/${deviceID}/claim`, {
-        method: "POST",
-        body,
-      }),
-    onSuccess: () => invalidateAfterClaimChange(qc),
-  });
-}
-
 // By-key claim: the SPA path that replaces the inline Claim
 // button on org-peer device rows. Backend resolves the key to a
 // device and creates a pending claim; admin still confirms via
@@ -98,11 +85,15 @@ export function useRegenerateClaimKey() {
   });
 }
 
+// Cancel my pending claim by its claim id. The backend's repo
+// scopes the UPDATE by claimant_id, so a 404 here means either
+// "no such claim" or "not yours" — same response to both, so the
+// SPA doesn't need a special non-owner path.
 export function useCancelMyClaim() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (deviceID: string) =>
-      apiRequest<void>(`/api/v1/devices/${deviceID}/claim`, { method: "DELETE" }),
+    mutationFn: (claimID: string) =>
+      apiRequest<void>(`/api/v1/me/claims/${claimID}`, { method: "DELETE" }),
     onSuccess: () => invalidateAfterClaimChange(qc),
   });
 }

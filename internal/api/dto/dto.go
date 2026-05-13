@@ -764,10 +764,6 @@ type ClaimResponse struct {
 	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
-type CreateClaimRequest struct {
-	Note string `json:"note" validate:"omitempty,max=4096"`
-}
-
 // CreateClaimByKeyRequest is the body for POST /api/v1/me/claims/by-key
 // — the slice-12.5 replacement for "pick an unowned device and click
 // Claim". The end user types the short key printed on / displayed by

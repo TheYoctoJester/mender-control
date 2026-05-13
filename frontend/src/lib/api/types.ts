@@ -229,10 +229,6 @@ export type DeviceClaim = {
   updated_at: string;
 };
 
-export type CreateClaimRequest = {
-  note?: string;
-};
-
 export type ResolveClaimRequest = {
   note?: string;
 };

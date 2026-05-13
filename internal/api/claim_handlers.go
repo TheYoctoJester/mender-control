@@ -76,97 +76,6 @@ func detailFromClaim(c claim.Claim) claim.Detail {
 	return claim.Detail{Claim: c}
 }
 
-// POST /api/v1/devices/{id}/claim
-//
-// Any authenticated user who is a regular member of the device's
-// organization can create a claim on an unassigned device.
-// Platform admins skip this flow (they have direct-assign powers
-// via POST /ownerships); the handler 422s their attempt so the
-// SPA's button-hiding stays the only source of truth.
-func (s *Server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
-	actor, ok := userFromContext(r.Context())
-	if !ok {
-		s.write401(w, r)
-		return
-	}
-	if actor.Role == user.RolePlatformAdmin {
-		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-			"platform admins assign devices directly via POST /api/v1/ownerships; the claim flow is for regular members")
-		return
-	}
-
-	deviceID, ok := parseDeviceID(w, r)
-	if !ok {
-		return
-	}
-
-	var req dto.CreateClaimRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeDecodeError(w, r, err)
-		return
-	}
-	if err := s.validator.Struct(req); err != nil {
-		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
-		return
-	}
-
-	dev, err := s.devices.Get(r.Context(), deviceID)
-	if err != nil {
-		if errors.Is(err, device.ErrNotFound) {
-			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "device not found")
-			return
-		}
-		WriteError(w, r, err)
-		return
-	}
-
-	// Caller must be a member of the device's organization. The
-	// usersSharedOrg helper returns true iff the caller has any
-	// membership in any of the supplied org ids.
-	shared, err := s.usersSharedOrg(r.Context(), actor.ID, []uuid.UUID{dev.OrganizationID})
-	if err != nil {
-		WriteError(w, r, err)
-		return
-	}
-	if !shared {
-		// Match the device-detail 404: don't leak existence to
-		// non-members.
-		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "device not found")
-		return
-	}
-
-	// The device must not already have an owner.
-	if _, err := s.ownerships.GetActive(r.Context(), deviceID); err == nil {
-		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-			"device already has an active owner; nothing to claim")
-		return
-	} else if !errors.Is(err, ownership.ErrNotFound) {
-		WriteError(w, r, err)
-		return
-	}
-
-	created, err := s.claims.Create(r.Context(), claim.Claim{
-		DeviceID:       deviceID,
-		OrganizationID: dev.OrganizationID,
-		ClaimantID:     actor.ID,
-		Note:           req.Note,
-	})
-	if err != nil {
-		if errors.Is(err, claim.ErrAlreadyPending) {
-			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,
-				"you already have a pending claim on this device")
-			return
-		}
-		WriteError(w, r, err)
-		return
-	}
-	s.recordClaim(r, audit.ActionClaimCreate, created, map[string]any{
-		"claim_id":        created.ID.String(),
-		"organization_id": created.OrganizationID.String(),
-	})
-	writeJSON(w, http.StatusCreated, claimResponse(created, detailFromClaim(created)))
-}
-
 // POST /api/v1/me/claims/by-key
 //
 // By-key claim: the slice-12.5 replacement for the "pick an
@@ -334,37 +243,28 @@ func (s *Server) handleRegenerateClaimKey(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, dto.RegenerateClaimKeyResponse{ClaimKey: persisted})
 }
 
-// DELETE /api/v1/devices/{id}/claim
+// DELETE /api/v1/me/claims/{id}
 //
-// Cancels the caller's own pending claim on the device. The repo
-// scopes the UPDATE by claimant_id, so an attempt to cancel
-// someone else's claim collapses to ErrNotFound — same as if the
-// row didn't exist.
-func (s *Server) handleCancelClaim(w http.ResponseWriter, r *http.Request) {
+// Cancels the caller's own pending claim. The repo's Cancel
+// scopes the UPDATE by claimant_id, so an attempt to cancel a
+// claim that isn't yours collapses to ErrNotFound — same posture
+// as if the row never existed, no existence-disclosure to a
+// random caller.
+func (s *Server) handleCancelMyClaim(w http.ResponseWriter, r *http.Request) {
 	actor, ok := userFromContext(r.Context())
 	if !ok {
 		s.write401(w, r)
 		return
 	}
-	deviceID, ok := parseDeviceID(w, r)
+	claimID, ok := parseClaimID(w, r)
 	if !ok {
 		return
 	}
-	pending, err := s.claims.PendingForUserAndDevice(r.Context(), actor.ID, deviceID)
+	cancelled, err := s.claims.Cancel(r.Context(), claimID, actor.ID)
 	if err != nil {
 		if errors.Is(err, claim.ErrNotFound) {
 			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
-				"no pending claim on this device")
-			return
-		}
-		WriteError(w, r, err)
-		return
-	}
-	cancelled, err := s.claims.Cancel(r.Context(), pending.ID, actor.ID)
-	if err != nil {
-		if errors.Is(err, claim.ErrNotFound) {
-			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound,
-				"no pending claim on this device")
+				"no pending claim with that id")
 			return
 		}
 		WriteError(w, r, err)
@@ -622,7 +522,7 @@ func (s *Server) handleRejectClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.ClaimantID == actor.ID {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
-			"you cannot reject your own claim; cancel it instead via DELETE /devices/{id}/claim")
+			"you cannot reject your own claim; cancel it instead via DELETE /api/v1/me/claims/{id}")
 		return
 	}
 	rejected, err := s.claims.Resolve(r.Context(), claimID, claim.StatusRejected, &actor.ID, req.Note)

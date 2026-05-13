@@ -91,7 +91,6 @@ function DeviceDetail({ device }: { device: DeviceListItem }) {
       </div>
 
       <ClaimBanner
-        deviceID={device.id}
         deviceLabel={device.id.slice(0, 8) + "…"}
         myClaim={myClaimForDevice ?? null}
         canClaim={canClaim}
@@ -230,12 +229,10 @@ function formatValue(v: unknown): string {
 // button — the only entry point is the "Claim a device" dialog on
 // /me/devices, which requires the caller to know the device's key.
 function ClaimBanner({
-  deviceID,
   deviceLabel,
   myClaim,
   canClaim,
 }: {
-  deviceID: string;
   deviceLabel: string;
   myClaim: DeviceClaim | null;
   canClaim: boolean;
@@ -254,8 +251,9 @@ function ClaimBanner({
     });
     if (!ok) return;
     setError(null);
+    if (!myClaim) return;
     try {
-      await cancel.mutateAsync(deviceID);
+      await cancel.mutateAsync(myClaim.id);
     } catch (err) {
       setError((err as Error).message ?? "Could not cancel.");
     }

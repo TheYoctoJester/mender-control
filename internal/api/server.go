@@ -238,14 +238,12 @@ func (s *Server) Routes() http.Handler {
 		// org with the device). The pending-list per device is
 		// admin-scoped via OrgAdminOnly resolved against the
 		// device's organization_id.
-		g.Post("/api/v1/devices/{id}/claim", s.handleCreateClaim)
-		g.Delete("/api/v1/devices/{id}/claim", s.handleCancelClaim)
-		// By-key claim: the slice-12.5 replacement for the
-		// device-id path on the end-user side. The SPA's
-		// MyDevicesPage routes here from the new "Claim a device"
-		// dialog. The device-id POST stays alive for API callers
-		// and the handler-test surface.
+		// By-key claim flow: the slice-12.5 replacement for the
+		// device-id-based POST/DELETE path. Create via key,
+		// cancel by claim id; both /me-scoped, both gated by the
+		// repo's claimant-scoped Cancel.
 		g.Post("/api/v1/me/claims/by-key", s.handleCreateClaimByKey)
+		g.Delete("/api/v1/me/claims/{id}", s.handleCancelMyClaim)
 		g.Get("/api/v1/me/claims", s.handleListMyClaims)
 		deviceClaimsAdmin := middleware.OrgAdminOnly(
 			middleware.MembershipFromRepo(s.organizations), s.claimOrgIDFromURL, s.write403)

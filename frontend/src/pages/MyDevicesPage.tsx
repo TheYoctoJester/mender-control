@@ -171,7 +171,8 @@ export function MyDevicesPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.items.map((d) => {
                     const ownedByMe = d.active_owner_id === user?.id;
-                    const hasPendingClaim = pendingByDevice.has(d.id);
+                    const pendingClaimID = pendingByDevice.get(d.id) ?? null;
+                    const hasPendingClaim = pendingClaimID != null;
                     return (
                       <tr
                         key={d.id}
@@ -212,7 +213,7 @@ export function MyDevicesPage() {
                         </Td>
                         <Td>
                           <div className="flex items-center justify-end gap-2">
-                            {hasPendingClaim ? <CancelClaimButton deviceID={d.id} /> : null}
+                            {pendingClaimID ? <CancelClaimButton claimID={pendingClaimID} /> : null}
                           </div>
                         </Td>
                       </tr>
@@ -229,7 +230,7 @@ export function MyDevicesPage() {
   );
 }
 
-function CancelClaimButton({ deviceID }: { deviceID: string }) {
+function CancelClaimButton({ claimID }: { claimID: string }) {
   const cancel = useCancelMyClaim();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -244,7 +245,7 @@ function CancelClaimButton({ deviceID }: { deviceID: string }) {
     if (!ok) return;
     setError(null);
     try {
-      await cancel.mutateAsync(deviceID);
+      await cancel.mutateAsync(claimID);
     } catch (err) {
       setError((err as Error).message ?? "Could not cancel.");
     }

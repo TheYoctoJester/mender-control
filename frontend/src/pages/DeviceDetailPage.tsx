@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
+import { useQueryClient } from "@tanstack/react-query";
+import { deviceKeys, useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
 import { useListOrganizationMembers, useListOrganizations, useMoveDeviceToOrganization } from "../lib/queries/organizations";
 import {
   useAcceptClaim,
@@ -14,6 +15,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
+import { ImageUploader } from "../lib/ui/ImageUploader";
 import { Field as InputField, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -67,6 +69,7 @@ function DeviceDetail({
   device: DeviceListItem;
   ownership: { owner_id: string; assigned_at: string; assigned_by: string; notes: string } | null;
 }) {
+  const qc = useQueryClient();
   const inventory = Object.entries(device.inventory_attrs ?? {});
   const deps = useListDeviceDeployments(device.id);
 
@@ -102,6 +105,17 @@ function DeviceDetail({
           />
           <Field label="Created" value={formatTimestamp(device.created_at)} mono />
           <Field label="Updated" value={formatTimestamp(device.updated_at)} mono />
+        </CardBody>
+        <CardBody>
+          <ImageUploader
+            label="Image"
+            endpoint={`/api/v1/devices/${device.id}/image`}
+            currentUrl={device.image_url}
+            maxEdgeHint={512}
+            onChange={() => {
+              void qc.invalidateQueries({ queryKey: deviceKeys.all });
+            }}
+          />
         </CardBody>
       </Card>
 

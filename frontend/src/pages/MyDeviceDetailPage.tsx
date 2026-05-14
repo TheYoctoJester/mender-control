@@ -1,9 +1,12 @@
 import { Link, Navigate, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  myDeviceKeys,
   useListMyDeviceDeployments,
   useListMyDevices,
 } from "../lib/queries/myDevices";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
+import { ImageUploader } from "../lib/ui/ImageUploader";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
@@ -59,6 +62,7 @@ const deploymentStatusTone: Record<DeploymentStatus, "neutral" | "success" | "wa
 };
 
 function DeviceDetail({ device }: { device: DeviceListItem }) {
+  const qc = useQueryClient();
   const inventory = Object.entries(device.inventory_attrs ?? {});
   const deps = useListMyDeviceDeployments(device.id);
 
@@ -91,6 +95,17 @@ function DeviceDetail({ device }: { device: DeviceListItem }) {
             label="Last inventory sync"
             value={formatTimestamp(device.last_inventory_sync)}
             mono
+          />
+        </CardBody>
+        <CardBody>
+          <ImageUploader
+            label="Image"
+            endpoint={`/api/v1/devices/${device.id}/image`}
+            currentUrl={device.image_url}
+            maxEdgeHint={512}
+            onChange={() => {
+              void qc.invalidateQueries({ queryKey: myDeviceKeys.all });
+            }}
           />
         </CardBody>
       </Card>

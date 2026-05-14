@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  channelKeys,
   useAttachListing,
   useAddChannelOrgSubscriber,
   useAddChannelSubscriber,
@@ -16,6 +18,7 @@ import { useListUsers } from "../lib/queries/users";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
+import { ImageUploader } from "../lib/ui/ImageUploader";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -28,6 +31,7 @@ import type { Listing } from "../lib/api/types";
 // for "I want to put a listing on this customer's channel" or
 // "subscribe Alice to the Industrial channel".
 export function ChannelDetailPage() {
+  const qc = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const detail = useGetChannel(id);
   const update = useUpdateChannel();
@@ -102,6 +106,17 @@ export function ChannelDetailPage() {
                 <option value="false">hidden (kill switch)</option>
               </Select>
             </Field>
+          </div>
+          <div className="mt-3">
+            <ImageUploader
+              label="Image"
+              endpoint={`/api/v1/channels/${c.id}/image`}
+              currentUrl={c.image_url}
+              maxEdgeHint={512}
+              onChange={() => {
+                void qc.invalidateQueries({ queryKey: channelKeys.all });
+              }}
+            />
           </div>
           <Field label="Description" htmlFor="cd-desc">
             <Textarea

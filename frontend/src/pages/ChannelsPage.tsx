@@ -12,6 +12,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
+import { EntityThumb } from "../lib/ui/ImageUploader";
 import { Field, Input, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -121,12 +122,15 @@ function ChannelRow({ cat }: { cat: Channel }) {
   return (
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
       <Td>
-        <Link
-          to={`/channels/${cat.id}`}
-          className="text-sm font-medium text-slate-700 hover:underline dark:text-slate-200"
-        >
-          {cat.name}
-        </Link>
+        <div className="flex items-center gap-2">
+          <EntityThumb url={cat.image_url} alt={cat.name} />
+          <Link
+            to={`/channels/${cat.id}`}
+            className="text-sm font-medium text-slate-700 hover:underline dark:text-slate-200"
+          >
+            {cat.name}
+          </Link>
+        </div>
         {error ? <div className="text-xs text-red-600">{error}</div> : null}
       </Td>
       <Td>

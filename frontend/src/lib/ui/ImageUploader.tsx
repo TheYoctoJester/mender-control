@@ -138,6 +138,30 @@ export function ImageUploader({
   );
 }
 
+// EntityThumb is a small avatar for list rows. Returns a placeholder
+// box when no image is set so the row's left edge stays aligned with
+// rows that do have a thumbnail.
+export function EntityThumb({ url, alt }: { url: string | null | undefined; alt?: string }) {
+  if (!url) {
+    return (
+      <span
+        aria-hidden
+        className="inline-block h-6 w-6 shrink-0 rounded bg-slate-100 dark:bg-slate-800"
+      />
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt={alt ?? ""}
+      className="inline-block h-6 w-6 shrink-0 rounded object-cover"
+      onError={(e) => {
+        (e.currentTarget as HTMLImageElement).style.visibility = "hidden";
+      }}
+    />
+  );
+}
+
 function humanise(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.status) {

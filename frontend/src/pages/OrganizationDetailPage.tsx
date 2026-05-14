@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { useListUsers } from "../lib/queries/users";
 import {
+  organizationKeys,
   useAddOrganizationMember,
   useGetOrganization,
   useListOrganizationMembers,
@@ -12,6 +14,7 @@ import {
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
+import { ImageUploader } from "../lib/ui/ImageUploader";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -71,6 +74,7 @@ export function OrganizationDetailPage() {
           <CardTitle>{o.name}</CardTitle>
         </CardHeader>
         <CardBody>
+          <OrgImageCard orgID={o.id} currentUrl={o.image_url} />
           <Field label="Name" htmlFor="od-name">
             <Input id="od-name" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -96,6 +100,23 @@ export function OrganizationDetailPage() {
       </Card>
 
       <MembersCard orgID={o.id} />
+    </div>
+  );
+}
+
+function OrgImageCard({ orgID, currentUrl }: { orgID: string; currentUrl: string | null }) {
+  const qc = useQueryClient();
+  return (
+    <div className="mb-3">
+      <ImageUploader
+        label="Image"
+        endpoint={`/api/v1/organizations/${orgID}/image`}
+        currentUrl={currentUrl}
+        maxEdgeHint={512}
+        onChange={() => {
+          void qc.invalidateQueries({ queryKey: organizationKeys.all });
+        }}
+      />
     </div>
   );
 }

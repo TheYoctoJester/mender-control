@@ -10,6 +10,7 @@ import { useListUsers } from "../lib/queries/users";
 import { useAssignOwnership, useUnassignOwnership } from "../lib/queries/ownerships";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
+import { EntityThumb } from "../lib/ui/ImageUploader";
 import { Field, Input, Select, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
@@ -239,13 +240,18 @@ function DeviceRow({
   return (
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
       <Td>
-        <Link
-          to={`/devices/${device.id}`}
-          className="block font-mono text-xs text-slate-700 hover:underline dark:text-slate-300"
-        >
-          {device.id.slice(0, 8)}…
-        </Link>
-        {device.name ? <div className="text-xs text-slate-500">{device.name}</div> : null}
+        <div className="flex items-center gap-2">
+          <EntityThumb url={device.image_url} alt={device.name || device.id} />
+          <div>
+            <Link
+              to={`/devices/${device.id}`}
+              className="block font-mono text-xs text-slate-700 hover:underline dark:text-slate-300"
+            >
+              {device.id.slice(0, 8)}…
+            </Link>
+            {device.name ? <div className="text-xs text-slate-500">{device.name}</div> : null}
+          </div>
+        </div>
       </Td>
       <Td>
         <Pill tone={statusTone[device.status] ?? "neutral"}>{device.status}</Pill>

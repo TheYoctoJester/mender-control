@@ -15,6 +15,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { DeployDialog } from "../lib/ui/DeployDialog";
+import { EntityThumb } from "../lib/ui/ImageUploader";
 import { DownloadDialog } from "../lib/ui/DownloadDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Textarea } from "../lib/ui/Input";
@@ -284,12 +285,15 @@ function ReleaseRow({
   return (
     <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
       <Td>
-        <Link
-          to={`/listings/${release.id}`}
-          className="block text-sm text-slate-900 hover:underline dark:text-slate-100"
-        >
-          {release.name}
-        </Link>
+        <div className="flex items-center gap-2">
+          <EntityThumb url={release.image_url} alt={release.name} />
+          <Link
+            to={`/listings/${release.id}`}
+            className="text-sm text-slate-900 hover:underline dark:text-slate-100"
+          >
+            {release.name}
+          </Link>
+        </div>
         {error ? <div className="text-xs text-red-600">{error}</div> : null}
       </Td>
       <Td>

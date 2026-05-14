@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { useDeleteListing, useGetListing } from "../lib/queries/channels";
+import { useQueryClient } from "@tanstack/react-query";
+import { listingKeys, useDeleteListing, useGetListing } from "../lib/queries/channels";
 import { ApiError } from "../lib/api/client";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { DeployDialog } from "../lib/ui/DeployDialog";
 import { DownloadDialog } from "../lib/ui/DownloadDialog";
+import { ImageUploader } from "../lib/ui/ImageUploader";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp } from "../lib/format";
@@ -35,6 +37,7 @@ export function ListingDetailPage() {
 
 function ListingDetail({ listing }: { listing: Listing }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const confirm = useConfirm();
   const del = useDeleteListing();
   const [deployOpen, setDeployOpen] = useState(false);
@@ -103,6 +106,15 @@ function ListingDetail({ listing }: { listing: Listing }) {
               {error}
             </div>
           ) : null}
+          <ImageUploader
+            label="Image"
+            endpoint={`/api/v1/listings/${listing.id}/image`}
+            currentUrl={listing.image_url}
+            maxEdgeHint={512}
+            onChange={() => {
+              void qc.invalidateQueries({ queryKey: listingKeys.all });
+            }}
+          />
           <Field label="Compatible device types">
             {listing.device_types.length ? (
               <div className="flex flex-wrap gap-1">

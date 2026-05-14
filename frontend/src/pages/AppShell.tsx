@@ -68,11 +68,13 @@ const platformAdminSections: NavSection[] = [
 
 // Org-admin nav: scoped to fleet management for the orgs they
 // admin. The platform-only entries (Users, Audit, Releases, System)
-// are intentionally absent.
+// are intentionally absent. Dashboard is the landing page; Devices
+// stays as the drill-down list.
 const orgAdminSections: NavSection[] = [
   {
     label: "Fleet",
     items: [
+      { to: "/dashboard", label: "Dashboard" },
       { to: "/inbox", label: "Inbox", badgeKey: "inbox" },
       { to: "/devices", label: "Devices" },
     ],

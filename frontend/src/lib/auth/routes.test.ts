@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { isAccessible, isAdminLike, isOrgAdmin, roleHome } from "./routes";
 
 describe("roleHome", () => {
-  it("returns /me/devices for regular users", () => {
-    expect(roleHome("regular")).toBe("/me/devices");
+  it("returns /me/dashboard for regular users", () => {
+    expect(roleHome("regular")).toBe("/me/dashboard");
   });
 
   it("returns /overview for platform_admin", () => {
@@ -116,10 +116,27 @@ describe("roleHome with AccessRole", () => {
   it("platform_admin → /overview", () => {
     expect(roleHome({ role: "platform_admin", adminOrganizationIDs: [] })).toBe("/overview");
   });
-  it("regular org-admin → /devices", () => {
-    expect(roleHome({ role: "regular", adminOrganizationIDs: ["a"] })).toBe("/devices");
+  it("regular org-admin → /dashboard", () => {
+    expect(roleHome({ role: "regular", adminOrganizationIDs: ["a"] })).toBe("/dashboard");
   });
-  it("regular without admin orgs → /me/devices", () => {
-    expect(roleHome({ role: "regular", adminOrganizationIDs: [] })).toBe("/me/devices");
+  it("regular without admin orgs → /me/dashboard", () => {
+    expect(roleHome({ role: "regular", adminOrganizationIDs: [] })).toBe("/me/dashboard");
+  });
+});
+
+describe("isAccessible — dashboards", () => {
+  it("platform_admin can visit /dashboard", () => {
+    expect(isAccessible("/dashboard", "platform_admin")).toBe(true);
+  });
+  it("regular org-admin can visit /dashboard", () => {
+    const access = { role: "regular" as const, adminOrganizationIDs: ["a"] };
+    expect(isAccessible("/dashboard", access)).toBe(true);
+  });
+  it("regular without admin orgs cannot visit /dashboard", () => {
+    const access = { role: "regular" as const, adminOrganizationIDs: [] };
+    expect(isAccessible("/dashboard", access)).toBe(false);
+  });
+  it("regular users can visit /me/dashboard", () => {
+    expect(isAccessible("/me/dashboard", "regular")).toBe(true);
   });
 });

@@ -3,7 +3,9 @@ import { LoginPage } from "./pages/LoginPage";
 import { AppShell } from "./pages/AppShell";
 import { EndUserShell } from "./pages/EndUserShell";
 import { DeviceDetailPage } from "./pages/DeviceDetailPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { DevicesPage } from "./pages/DevicesPage";
+import { MyDashboardPage } from "./pages/MyDashboardPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { UsersPage } from "./pages/UsersPage";
 import { UserDetailPage } from "./pages/UserDetailPage";
@@ -97,6 +99,7 @@ export function App() {
       >
         <Route index element={<OverviewPage />} />
         <Route path="overview" element={<OverviewPage />} />
+        <Route path="dashboard" element={<DashboardPage />} />
         <Route path="devices" element={<DevicesPage />} />
         <Route path="devices/:id" element={<DeviceDetailPage />} />
         <Route path="users" element={<UsersPage />} />
@@ -128,7 +131,8 @@ export function App() {
           </RequireAuth>
         }
       >
-        <Route index element={<Navigate to="/me/devices" replace />} />
+        <Route index element={<Navigate to="/me/dashboard" replace />} />
+        <Route path="dashboard" element={<MyDashboardPage />} />
         <Route path="devices" element={<MyDevicesPage />} />
         <Route path="devices/:id" element={<MyDeviceDetailPage />} />
         <Route path="listings" element={<MyListingsPage />} />

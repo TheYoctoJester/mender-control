@@ -9,6 +9,7 @@ import type { UserRole } from "../api/types";
 // (the "View as end user" affordance), but the data they see is
 // scoped to their own ownerships, which is normally empty.
 const ADMIN_PREFIXES = [
+  "/dashboard",
   "/devices",
   "/overview",
   "/users",
@@ -28,6 +29,7 @@ const END_USER_PREFIXES = ["/me"];
 // the page renders the API's 403 if the org admin types the URL,
 // but the sidebar won't link them there.
 const ORG_ADMIN_PREFIXES = [
+  "/dashboard",
   "/devices",
   "/organizations",
   "/inbox",
@@ -53,15 +55,17 @@ export function isAdminLike(role: AccessRole): boolean {
 // flow uses it as the post-login fallback when location.state.from
 // either isn't set or isn't accessible to the user's role.
 //
-// Org admins land on /devices (their fleet view); platform admins
-// land on /overview; plain regular users land on /me/devices.
+// Org admins land on /dashboard (fleet picture for their orgs);
+// platform admins keep /overview; plain regular users land on
+// /me/dashboard. /devices and /me/devices remain reachable as
+// drill-down targets from the dashboards.
 export function roleHome(roleOrAccess: UserRole | AccessRole | undefined | null): string {
   if (roleOrAccess && typeof roleOrAccess === "object" && "role" in roleOrAccess) {
     if (roleOrAccess.role === "platform_admin") return "/overview";
-    if (isOrgAdmin(roleOrAccess)) return "/devices";
-    return "/me/devices";
+    if (isOrgAdmin(roleOrAccess)) return "/dashboard";
+    return "/me/dashboard";
   }
-  if (roleOrAccess === "regular") return "/me/devices";
+  if (roleOrAccess === "regular") return "/me/dashboard";
   return "/overview";
 }
 

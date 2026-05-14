@@ -89,6 +89,10 @@ func TestResponseShapesMatchTypeScript(t *testing.T) {
 		{"Organization", dto.OrganizationResponse{}},
 		{"OrganizationMember", dto.OrganizationMemberResponse{}},
 		{"MyOrganizationItem", dto.MyOrganizationItem{}},
+		// Role-scoped dashboards.
+		{"OrgOverviewResponse", dto.OrgOverviewResponse{}},
+		{"MyOverviewResponse", dto.MyOverviewResponse{}},
+		{"OverviewDeviceTypeCount", dto.OverviewDeviceTypeCount{}},
 		// Slice 12 claims + inbox.
 		{"DeviceClaim", dto.ClaimResponse{}},
 		{"AcceptClaimResponse", dto.AcceptClaimResponse{}},

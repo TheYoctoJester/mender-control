@@ -693,3 +693,32 @@ export type AdminOverviewResponse = {
   mender: OverviewMenderHealth;
   generated_at: string;
 };
+
+// One row in the "devices grouped by device_type" breakdown the
+// org-admin dashboard renders. Counts are scoped to the caller's
+// admin orgs.
+export type OverviewDeviceTypeCount = {
+  device_type: string;
+  count: number;
+};
+
+// GET /api/v1/org-overview — backs the org-admin dashboard.
+// admin_org_count lets the SPA distinguish "you have no admin
+// scope" (count = 0) from "you have scope but no devices yet"
+// (count > 0 and devices.total = 0).
+export type OrgOverviewResponse = {
+  devices: OverviewDeviceCounts;
+  device_types: OverviewDeviceTypeCount[];
+  pending_claims_count: number;
+  recent_deployments: DeploymentItem[];
+  admin_org_count: number;
+  generated_at: string;
+};
+
+// GET /api/v1/me/overview — backs the regular-user dashboard.
+export type MyOverviewResponse = {
+  devices: OverviewDeviceCounts;
+  pending_claims_count: number;
+  recent_deployments: DeploymentItem[];
+  generated_at: string;
+};

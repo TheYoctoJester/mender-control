@@ -18,6 +18,7 @@ import { Td, Th } from "../lib/ui/Table";
 import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
 import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
+import { useUrlFilter } from "../lib/ui/useUrlFilter";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
 import type { DeviceListItem, DeviceStatus } from "../lib/api/types";
@@ -41,8 +42,11 @@ type AssignValues = z.infer<typeof assignSchema>;
 
 export function DevicesPage() {
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<DeviceStatus | "">("");
-  const [deviceType, setDeviceType] = useState("");
+  // Status and device_type are URL-backed so dashboard cards can
+  // deep-link with the filter pre-applied (and the browser back
+  // button restores the dashboard with one click).
+  const [status, setStatus] = useUrlFilter<DeviceStatus | "">("status");
+  const [deviceType, setDeviceType] = useUrlFilter<string>("device_type");
   const [assignTarget, setAssignTarget] = useState<DeviceListItem | null>(null);
   const debouncedSearch = useDebouncedValue(search);
   const debouncedDeviceType = useDebouncedValue(deviceType);

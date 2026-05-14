@@ -15,6 +15,7 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
+import { useUrlFilter } from "../lib/ui/useUrlFilter";
 import type { DeviceClaim, DeviceStatus } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
 
@@ -29,8 +30,9 @@ const statusTone = {
 export function MyDevicesPage() {
   const { user, adminOrganizationIDs } = useAuth();
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<DeviceStatus | "">("");
-  const [deviceType, setDeviceType] = useState("");
+  // URL-backed so the dashboard's drill-down arrives pre-filtered.
+  const [status, setStatus] = useUrlFilter<DeviceStatus | "">("status");
+  const [deviceType, setDeviceType] = useUrlFilter<string>("device_type");
   // Debounce so each keystroke doesn't fire a fetch.
   const debouncedSearch = useDebouncedValue(search);
   const debouncedDeviceType = useDebouncedValue(deviceType);

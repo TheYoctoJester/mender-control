@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { usePatchSystemConfig, useSystemConfig } from "../lib/queries/sysconfig";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePatchSystemConfig, useSystemConfig, sysconfigKeys } from "../lib/queries/sysconfig";
+import { brandingKey } from "../lib/queries/branding";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input } from "../lib/ui/Input";
+import { ImageUploader } from "../lib/ui/ImageUploader";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { formatTimestamp, humanizePATState } from "../lib/format";
@@ -41,10 +44,16 @@ const patStateTone = {
 } as const;
 
 export function SystemConfigPage() {
+  const qc = useQueryClient();
   const { data, isLoading, isError, error } = useSystemConfig();
   const patch = usePatchSystemConfig();
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  const onLogoChanged = () => {
+    void qc.invalidateQueries({ queryKey: sysconfigKeys.config });
+    void qc.invalidateQueries({ queryKey: brandingKey });
+  };
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -97,7 +106,19 @@ export function SystemConfigPage() {
                 hint="CTA / brand-fill (mender magenta default)."
                 error={form.formState.errors.branding?.primary_color?.message}
               >
-                <Input id="b-color" {...form.register("branding.primary_color")} />
+                <div className="flex items-center gap-2">
+                  <ColorSwatch
+                    aria-label="Pick primary color"
+                    value={form.watch("branding.primary_color")}
+                    onChange={(v) =>
+                      form.setValue("branding.primary_color", v, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                  />
+                  <Input id="b-color" {...form.register("branding.primary_color")} />
+                </div>
               </Field>
               <Field
                 label="Secondary color"
@@ -105,7 +126,19 @@ export function SystemConfigPage() {
                 hint="Links / outlines (mender teal default)."
                 error={form.formState.errors.branding?.secondary_color?.message}
               >
-                <Input id="b-color2" {...form.register("branding.secondary_color")} />
+                <div className="flex items-center gap-2">
+                  <ColorSwatch
+                    aria-label="Pick secondary color"
+                    value={form.watch("branding.secondary_color")}
+                    onChange={(v) =>
+                      form.setValue("branding.secondary_color", v, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                  />
+                  <Input id="b-color2" {...form.register("branding.secondary_color")} />
+                </div>
               </Field>
               <Field
                 label="Product name"
@@ -114,9 +147,19 @@ export function SystemConfigPage() {
               >
                 <Input id="b-name" {...form.register("branding.product_name")} />
               </Field>
+              <div className="md:col-span-2">
+                <ImageUploader
+                  label="Logo"
+                  endpoint="/api/v1/system/branding-logo"
+                  currentUrl={data.branding.logo_url || null}
+                  maxEdgeHint={1024}
+                  onChange={onLogoChanged}
+                />
+              </div>
               <Field
-                label="Logo URL"
+                label="Logo URL (external)"
                 htmlFor="b-logo"
+                hint="Alternative to uploading: point at an externally-hosted image. Uploading replaces whatever URL is set."
                 error={form.formState.errors.branding?.logo_url?.message}
               >
                 <Input id="b-logo" {...form.register("branding.logo_url")} placeholder="https://…" />
@@ -220,6 +263,27 @@ export function SystemConfigPage() {
         </CardBody>
       </Card>
     </div>
+  );
+}
+
+function ColorSwatch({
+  value,
+  onChange,
+  "aria-label": ariaLabel,
+}: {
+  value: string | undefined;
+  onChange: (v: string) => void;
+  "aria-label": string;
+}) {
+  const normalized = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : "#000000";
+  return (
+    <input
+      type="color"
+      aria-label={ariaLabel}
+      value={normalized}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-9 w-10 shrink-0 cursor-pointer rounded-md border border-slate-300 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
+    />
   );
 }
 

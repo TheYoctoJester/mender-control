@@ -121,6 +121,53 @@ export async function apiRequest<T>(path: string, opts: ApiRequestOptions = {}):
   return parsed as T;
 }
 
+// apiUpload sends a single file as multipart/form-data under the
+// field name "file". Used by the image upload endpoints, which the
+// general apiRequest can't model because it JSON-encodes bodies.
+// Mirrors apiRequest's CSRF and error handling.
+export async function apiUpload<T>(path: string, file: File, method: string = "PUT"): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+  const csrf = readCookie("mc_csrf");
+  if (csrf) {
+    headers["X-CSRF-Token"] = csrf;
+  }
+  const form = new FormData();
+  form.append("file", file);
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: form,
+    credentials: "same-origin",
+  });
+
+  if (res.status === 401) {
+    window.dispatchEvent(new CustomEvent("mc:unauthorized"));
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = res.headers.get("Content-Type") ?? "";
+  const text = await res.text();
+  let parsed: unknown = undefined;
+  if (text && contentType.includes("application/json")) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // fall through
+    }
+  }
+  if (!res.ok) {
+    const env = (parsed as ApiErrorEnvelope | undefined) ?? undefined;
+    const message = env?.error?.message ?? text ?? res.statusText;
+    throw new ApiError(res.status, message, env);
+  }
+  return parsed as T;
+}
+
 function buildUrl(path: string, query?: ApiRequestOptions["query"]): string {
   if (!query) return path;
   const params = new URLSearchParams();

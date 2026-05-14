@@ -299,6 +299,7 @@ func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, filte
 			ClaimKey:          row.ClaimKey,
 			CreatedAt:         row.CreatedAt,
 			UpdatedAt:         row.UpdatedAt,
+			ImageID:           row.ImageID,
 			ActiveOwnerID:     &ownerID,
 		})
 		if convErr != nil {
@@ -328,6 +329,7 @@ func rowToDevice(g gen.GetDeviceRow) (device.Device, error) {
 		ClaimKey:          g.ClaimKey,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
+		ImageID:           cloneUUIDPtr(g.ImageID),
 	}, g.InventoryAttrs, g.Tags)
 }
 
@@ -356,6 +358,7 @@ func listRowToDevice(g gen.ListDevicesRow) (device.Device, error) {
 		ClaimKey:          g.ClaimKey,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
+		ImageID:           cloneUUIDPtr(g.ImageID),
 	}, g.InventoryAttrs, g.Tags)
 	if err != nil {
 		return device.Device{}, err

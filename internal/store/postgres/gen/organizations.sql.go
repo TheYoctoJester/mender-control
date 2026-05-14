@@ -62,7 +62,7 @@ VALUES (
     coalesce($3::UUID, gen_random_uuid()),
     $1, $2, now(), now()
 )
-RETURNING id, name, description, created_at, updated_at
+RETURNING id, name, description, created_at, updated_at, image_id
 `
 
 type CreateOrganizationParams struct {
@@ -80,6 +80,7 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -97,7 +98,7 @@ func (q *Queries) DeleteOrganization(ctx context.Context, id uuid.UUID) (int64, 
 }
 
 const getOrganization = `-- name: GetOrganization :one
-SELECT id, name, description, created_at, updated_at
+SELECT id, name, description, created_at, updated_at, image_id
 FROM organizations
 WHERE id = $1
 `
@@ -111,12 +112,13 @@ func (q *Queries) GetOrganization(ctx context.Context, id uuid.UUID) (Organizati
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
 
 const getOrganizationByName = `-- name: GetOrganizationByName :one
-SELECT id, name, description, created_at, updated_at
+SELECT id, name, description, created_at, updated_at, image_id
 FROM organizations
 WHERE lower(name) = lower($1)
 `
@@ -133,6 +135,7 @@ func (q *Queries) GetOrganizationByName(ctx context.Context, lower string) (Orga
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -243,7 +246,7 @@ func (q *Queries) ListOrganizationMembers(ctx context.Context, organizationID uu
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, name, description, created_at, updated_at
+SELECT id, name, description, created_at, updated_at, image_id
 FROM organizations
 WHERE
     $1::TEXT IS NULL
@@ -272,6 +275,7 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 			&i.Description,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -307,7 +311,7 @@ SET name        = $2,
     description = $3,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, name, description, created_at, updated_at
+RETURNING id, name, description, created_at, updated_at, image_id
 `
 
 type UpdateOrganizationParams struct {
@@ -325,6 +329,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }

@@ -58,6 +58,7 @@ type Organization struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	ImageID     *uuid.UUID
 }
 
 // Role is the per-organization membership role. Distinct from the

@@ -1,5 +1,5 @@
 -- name: GetOrganization :one
-SELECT id, name, description, created_at, updated_at
+SELECT id, name, description, created_at, updated_at, image_id
 FROM organizations
 WHERE id = $1;
 
@@ -7,12 +7,12 @@ WHERE id = $1;
 -- Used by tooling that looks up the Default Organization without
 -- knowing its UUID; case-insensitive match keeps the user-supplied
 -- input forgiving.
-SELECT id, name, description, created_at, updated_at
+SELECT id, name, description, created_at, updated_at, image_id
 FROM organizations
 WHERE lower(name) = lower($1);
 
 -- name: ListOrganizations :many
-SELECT id, name, description, created_at, updated_at
+SELECT id, name, description, created_at, updated_at, image_id
 FROM organizations
 WHERE
     sqlc.narg(search)::TEXT IS NULL
@@ -26,7 +26,7 @@ VALUES (
     coalesce(sqlc.narg(id)::UUID, gen_random_uuid()),
     $1, $2, now(), now()
 )
-RETURNING id, name, description, created_at, updated_at;
+RETURNING id, name, description, created_at, updated_at, image_id;
 
 -- name: UpdateOrganization :one
 UPDATE organizations
@@ -34,7 +34,7 @@ SET name        = $2,
     description = $3,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, name, description, created_at, updated_at;
+RETURNING id, name, description, created_at, updated_at, image_id;
 
 -- name: DeleteOrganization :execrows
 DELETE FROM organizations WHERE id = $1;

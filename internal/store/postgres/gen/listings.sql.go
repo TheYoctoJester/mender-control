@@ -20,7 +20,7 @@ INSERT INTO listings (
     gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7
 )
 RETURNING id, name, mender_release_name, description, changelog,
-    device_types, created_at, updated_at
+    device_types, created_at, updated_at, image_id
 `
 
 type CreateListingParams struct {
@@ -53,6 +53,7 @@ func (q *Queries) CreateListing(ctx context.Context, arg CreateListingParams) (L
 		&i.DeviceTypes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -71,7 +72,7 @@ func (q *Queries) DeleteListing(ctx context.Context, id uuid.UUID) (int64, error
 
 const getListing = `-- name: GetListing :one
 SELECT id, name, mender_release_name, description, changelog,
-       device_types, created_at, updated_at
+       device_types, created_at, updated_at, image_id
 FROM listings
 WHERE id = $1
 `
@@ -88,13 +89,14 @@ func (q *Queries) GetListing(ctx context.Context, id uuid.UUID) (Listing, error)
 		&i.DeviceTypes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
 
 const getListingByMenderReleaseName = `-- name: GetListingByMenderReleaseName :one
 SELECT id, name, mender_release_name, description, changelog,
-       device_types, created_at, updated_at
+       device_types, created_at, updated_at, image_id
 FROM listings
 WHERE mender_release_name = $1
 `
@@ -111,6 +113,7 @@ func (q *Queries) GetListingByMenderReleaseName(ctx context.Context, menderRelea
 		&i.DeviceTypes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -168,7 +171,7 @@ WITH owned_device_types AS (
       AND d.device_type <> ''
 )
 SELECT DISTINCT l.id, l.name, l.mender_release_name, l.description,
-       l.changelog, l.device_types, l.created_at, l.updated_at
+       l.changelog, l.device_types, l.created_at, l.updated_at, l.image_id
 FROM listings AS l
 JOIN channel_listings cl ON cl.listing_id = l.id
 JOIN channels c          ON c.id = cl.channel_id
@@ -233,6 +236,7 @@ func (q *Queries) ListEndUserListings(ctx context.Context, arg ListEndUserListin
 			&i.DeviceTypes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -246,7 +250,7 @@ func (q *Queries) ListEndUserListings(ctx context.Context, arg ListEndUserListin
 
 const listListings = `-- name: ListListings :many
 SELECT id, name, mender_release_name, description, changelog,
-       device_types, created_at, updated_at
+       device_types, created_at, updated_at, image_id
 FROM listings
 WHERE
     (
@@ -294,6 +298,7 @@ func (q *Queries) ListListings(ctx context.Context, arg ListListingsParams) ([]L
 			&i.DeviceTypes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -314,7 +319,7 @@ SET name           = $2,
     updated_at     = $6
 WHERE id = $1
 RETURNING id, name, mender_release_name, description, changelog,
-    device_types, created_at, updated_at
+    device_types, created_at, updated_at, image_id
 `
 
 type UpdateListingParams struct {
@@ -345,6 +350,7 @@ func (q *Queries) UpdateListing(ctx context.Context, arg UpdateListingParams) (L
 		&i.DeviceTypes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }

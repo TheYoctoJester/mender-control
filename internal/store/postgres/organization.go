@@ -318,6 +318,7 @@ func organizationFromRow(row gen.Organization) organization.Organization {
 		Description: row.Description,
 		CreatedAt:   row.CreatedAt.Time,
 		UpdatedAt:   row.UpdatedAt.Time,
+		ImageID:     cloneUUIDPtr(row.ImageID),
 	}
 }
 

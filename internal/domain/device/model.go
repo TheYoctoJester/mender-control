@@ -65,6 +65,7 @@ type Device struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	ActiveOwnerID     *uuid.UUID
+	ImageID           *uuid.UUID
 }
 
 const (

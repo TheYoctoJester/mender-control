@@ -1,9 +1,9 @@
 -- name: GetChannel :one
-SELECT id, name, description, visible, created_at, updated_at
+SELECT id, name, description, visible, created_at, updated_at, image_id
 FROM channels WHERE id = $1;
 
 -- name: ListChannels :many
-SELECT id, name, description, visible, created_at, updated_at
+SELECT id, name, description, visible, created_at, updated_at, image_id
 FROM channels
 WHERE
     sqlc.narg(search)::TEXT IS NULL
@@ -14,7 +14,7 @@ LIMIT sqlc.arg(page_size)::INTEGER;
 -- name: CreateChannel :one
 INSERT INTO channels (id, name, description, visible, created_at, updated_at)
 VALUES (gen_random_uuid(), $1, $2, $3, now(), now())
-RETURNING id, name, description, visible, created_at, updated_at;
+RETURNING id, name, description, visible, created_at, updated_at, image_id;
 
 -- name: UpdateChannel :one
 UPDATE channels
@@ -23,7 +23,7 @@ SET name        = $2,
     visible     = $4,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, name, description, visible, created_at, updated_at;
+RETURNING id, name, description, visible, created_at, updated_at, image_id;
 
 -- name: DeleteChannel :execrows
 DELETE FROM channels WHERE id = $1;
@@ -40,7 +40,7 @@ WHERE channel_id = $1 AND listing_id = $2;
 
 -- name: ListChannelListings :many
 SELECT l.id, l.name, l.mender_release_name, l.description, l.changelog,
-       l.device_types, l.created_at, l.updated_at,
+       l.device_types, l.created_at, l.updated_at, l.image_id,
        cl.added_at, cl.added_by
 FROM channel_listings cl
 JOIN listings l ON l.id = cl.listing_id
@@ -48,7 +48,7 @@ WHERE cl.channel_id = $1
 ORDER BY l.name ASC, l.id ASC;
 
 -- name: ListChannelsForListing :many
-SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at, c.image_id
 FROM channel_listings cl
 JOIN channels c ON c.id = cl.channel_id
 WHERE cl.listing_id = $1
@@ -71,7 +71,7 @@ WHERE cs.channel_id = $1
 ORDER BY u.email ASC, u.id ASC;
 
 -- name: ListChannelsForUser :many
-SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at, c.image_id
 FROM channel_subscribers cs
 JOIN channels c ON c.id = cs.channel_id
 WHERE cs.user_id = $1
@@ -82,7 +82,7 @@ ORDER BY c.name ASC, c.id ASC;
 -- predicate UNIONs direct user subscriptions with indirect org
 -- subscriptions (every member of an org-subscribed channel sees
 -- it). DISTINCT folds the case where both gates apply.
-SELECT DISTINCT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+SELECT DISTINCT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at, c.image_id
 FROM channels c
 WHERE c.visible = TRUE
   AND (
@@ -116,7 +116,7 @@ WITH owned_device_types AS (
       AND d.device_type <> ''
 )
 SELECT l.id, l.name, l.mender_release_name, l.description,
-       l.changelog, l.device_types, l.created_at, l.updated_at
+       l.changelog, l.device_types, l.created_at, l.updated_at, l.image_id
 FROM listings AS l
 JOIN channel_listings cl ON cl.listing_id = l.id
 WHERE cl.channel_id = sqlc.arg(channel_id)::UUID

@@ -1,12 +1,12 @@
 -- name: GetListing :one
 SELECT id, name, mender_release_name, description, changelog,
-       device_types, created_at, updated_at
+       device_types, created_at, updated_at, image_id
 FROM listings
 WHERE id = $1;
 
 -- name: GetListingByMenderReleaseName :one
 SELECT id, name, mender_release_name, description, changelog,
-       device_types, created_at, updated_at
+       device_types, created_at, updated_at, image_id
 FROM listings
 WHERE mender_release_name = $1;
 
@@ -18,7 +18,7 @@ INSERT INTO listings (
     gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7
 )
 RETURNING id, name, mender_release_name, description, changelog,
-    device_types, created_at, updated_at;
+    device_types, created_at, updated_at, image_id;
 
 -- name: UpdateListing :one
 UPDATE listings
@@ -29,7 +29,7 @@ SET name           = $2,
     updated_at     = $6
 WHERE id = $1
 RETURNING id, name, mender_release_name, description, changelog,
-    device_types, created_at, updated_at;
+    device_types, created_at, updated_at, image_id;
 
 -- name: DeleteListing :execrows
 DELETE FROM listings WHERE id = $1;
@@ -38,7 +38,7 @@ DELETE FROM listings WHERE id = $1;
 -- Admin list. Filters by case-insensitive substring on name or
 -- mender_release_name. Keyset-paginated by created_at + id.
 SELECT id, name, mender_release_name, description, changelog,
-       device_types, created_at, updated_at
+       device_types, created_at, updated_at, image_id
 FROM listings
 WHERE
     (
@@ -69,7 +69,7 @@ WITH owned_device_types AS (
       AND d.device_type <> ''
 )
 SELECT DISTINCT l.id, l.name, l.mender_release_name, l.description,
-       l.changelog, l.device_types, l.created_at, l.updated_at
+       l.changelog, l.device_types, l.created_at, l.updated_at, l.image_id
 FROM listings AS l
 JOIN channel_listings cl ON cl.listing_id = l.id
 JOIN channels c          ON c.id = cl.channel_id

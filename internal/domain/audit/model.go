@@ -104,6 +104,22 @@ const (
 	// the URL's expires_at so historical lookups are still
 	// meaningful even though the URL itself is dead.
 	ActionListingArtifactDownload = "listing.artifact_download"
+
+	// Image uploads. Subject is the entity that owns the image (the
+	// branding logo's subject is the singleton system_config row so
+	// its subject_type stays SubjectSystem). Metadata carries
+	// image_id, mime, size_bytes, width, height; clear-events also
+	// include previous_image_id.
+	ActionBrandingLogoSet   = "branding.logo_set"
+	ActionBrandingLogoClear = "branding.logo_clear"
+	ActionOrgImageSet       = "organization.image_set"
+	ActionOrgImageClear     = "organization.image_clear"
+	ActionDeviceImageSet    = "device.image_set"
+	ActionDeviceImageClear  = "device.image_clear"
+	ActionChannelImageSet   = "channel.image_set"
+	ActionChannelImageClear = "channel.image_clear"
+	ActionListingImageSet   = "listing.image_set"
+	ActionListingImageClear = "listing.image_clear"
 )
 
 // Event is the audit record persisted in the audit_events table. ActorID is

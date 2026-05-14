@@ -28,6 +28,7 @@ type Channel struct {
 	Visible     bool
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	ImageID     *uuid.UUID
 }
 
 type Deployment struct {
@@ -70,6 +71,7 @@ type Listing struct {
 	DeviceTypes       []byte
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ImageID           *uuid.UUID
 }
 
 type MenderDeployment struct {
@@ -107,6 +109,7 @@ type Organization struct {
 	Description string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	ImageID     *uuid.UUID
 }
 
 type OrganizationMember struct {
@@ -125,6 +128,18 @@ type Ownership struct {
 	UnassignedAt pgtype.Timestamptz
 	UnassignedBy *uuid.UUID
 	Notes        string
+}
+
+type UploadedImage struct {
+	ID        uuid.UUID
+	Mime      string
+	Bytes     []byte
+	SizeBytes int32
+	Width     int32
+	Height    int32
+	Sha256    []byte
+	CreatedAt pgtype.Timestamptz
+	CreatedBy *uuid.UUID
 }
 
 type User struct {

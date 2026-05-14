@@ -24,7 +24,7 @@ func (q *Queries) DeleteDevice(ctx context.Context, id uuid.UUID) error {
 const getDevice = `-- name: GetDevice :one
 SELECT id, name, status, device_type, installed_artifact, last_seen_at,
        last_inventory_sync, inventory_attrs, tags, search_text,
-       organization_id, claim_key, created_at, updated_at
+       organization_id, claim_key, created_at, updated_at, image_id
 FROM devices
 WHERE id = $1
 `
@@ -44,6 +44,7 @@ type GetDeviceRow struct {
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ImageID           *uuid.UUID
 }
 
 func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (GetDeviceRow, error) {
@@ -64,6 +65,7 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (GetDeviceRow, er
 		&i.ClaimKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -71,7 +73,7 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (GetDeviceRow, er
 const getDeviceByClaimKey = `-- name: GetDeviceByClaimKey :one
 SELECT id, name, status, device_type, installed_artifact, last_seen_at,
        last_inventory_sync, inventory_attrs, tags, search_text,
-       organization_id, claim_key, created_at, updated_at
+       organization_id, claim_key, created_at, updated_at, image_id
 FROM devices
 WHERE claim_key = $1
 `
@@ -91,6 +93,7 @@ type GetDeviceByClaimKeyRow struct {
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ImageID           *uuid.UUID
 }
 
 // Lookup for the by-key claim flow. The key is case-sensitive; the
@@ -114,6 +117,7 @@ func (q *Queries) GetDeviceByClaimKey(ctx context.Context, claimKey string) (Get
 		&i.ClaimKey,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -159,7 +163,7 @@ const listDevices = `-- name: ListDevices :many
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
        d.tags, d.search_text, d.organization_id, d.claim_key,
-       d.created_at, d.updated_at,
+       d.created_at, d.updated_at, d.image_id,
        o.owner_id AS active_owner_id
 FROM devices AS d
 LEFT JOIN ownerships AS o
@@ -224,6 +228,7 @@ type ListDevicesRow struct {
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ImageID           *uuid.UUID
 	ActiveOwnerID     *uuid.UUID
 }
 
@@ -266,6 +271,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 			&i.ClaimKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 			&i.ActiveOwnerID,
 		); err != nil {
 			return nil, err
@@ -282,7 +288,7 @@ const listMyDevices = `-- name: ListMyDevices :many
 SELECT d.id, d.name, d.status, d.device_type, d.installed_artifact,
        d.last_seen_at, d.last_inventory_sync, d.inventory_attrs,
        d.tags, d.search_text, d.organization_id, d.claim_key,
-       d.created_at, d.updated_at,
+       d.created_at, d.updated_at, d.image_id,
        o.owner_id AS active_owner_id
 FROM devices AS d
 INNER JOIN ownerships AS o
@@ -328,6 +334,7 @@ type ListMyDevicesRow struct {
 	ClaimKey          string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ImageID           *uuid.UUID
 	ActiveOwnerID     uuid.UUID
 }
 
@@ -374,6 +381,7 @@ func (q *Queries) ListMyDevices(ctx context.Context, arg ListMyDevicesParams) ([
 			&i.ClaimKey,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 			&i.ActiveOwnerID,
 		); err != nil {
 			return nil, err

@@ -36,6 +36,7 @@ type Listing struct {
 	DeviceTypes       []string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	ImageID           *uuid.UUID
 }
 
 // Channel is the named admin-curated collection. Visible doubles as
@@ -48,6 +49,7 @@ type Channel struct {
 	Visible     bool
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	ImageID     *uuid.UUID
 }
 
 // ChannelListing joins a Channel to a Listing with bookkeeping for

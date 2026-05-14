@@ -310,6 +310,7 @@ func (r *ChannelRepository) ListChannelListings(ctx context.Context, channelID u
 			DeviceTypes:       row.DeviceTypes,
 			CreatedAt:         row.CreatedAt,
 			UpdatedAt:         row.UpdatedAt,
+			ImageID:           row.ImageID,
 		})
 		if convErr != nil {
 			return nil, convErr
@@ -510,6 +511,7 @@ func listingFromRow(g gen.Listing) (channel.Listing, error) {
 		DeviceTypes:       []string{},
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
+		ImageID:           cloneUUIDPtr(g.ImageID),
 	}
 	if len(g.DeviceTypes) > 0 {
 		if err := json.Unmarshal(g.DeviceTypes, &out.DeviceTypes); err != nil {
@@ -527,6 +529,7 @@ func channelFromRow(g gen.Channel) channel.Channel {
 		Visible:     g.Visible,
 		CreatedAt:   g.CreatedAt.Time,
 		UpdatedAt:   g.UpdatedAt.Time,
+		ImageID:     cloneUUIDPtr(g.ImageID),
 	}
 }
 

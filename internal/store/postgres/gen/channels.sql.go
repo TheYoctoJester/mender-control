@@ -67,7 +67,7 @@ func (q *Queries) AttachListingToChannel(ctx context.Context, arg AttachListingT
 const createChannel = `-- name: CreateChannel :one
 INSERT INTO channels (id, name, description, visible, created_at, updated_at)
 VALUES (gen_random_uuid(), $1, $2, $3, now(), now())
-RETURNING id, name, description, visible, created_at, updated_at
+RETURNING id, name, description, visible, created_at, updated_at, image_id
 `
 
 type CreateChannelParams struct {
@@ -86,6 +86,7 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (C
 		&i.Visible,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
@@ -121,7 +122,7 @@ func (q *Queries) DetachListingFromChannel(ctx context.Context, arg DetachListin
 }
 
 const getChannel = `-- name: GetChannel :one
-SELECT id, name, description, visible, created_at, updated_at
+SELECT id, name, description, visible, created_at, updated_at, image_id
 FROM channels WHERE id = $1
 `
 
@@ -135,13 +136,14 @@ func (q *Queries) GetChannel(ctx context.Context, id uuid.UUID) (Channel, error)
 		&i.Visible,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }
 
 const listChannelListings = `-- name: ListChannelListings :many
 SELECT l.id, l.name, l.mender_release_name, l.description, l.changelog,
-       l.device_types, l.created_at, l.updated_at,
+       l.device_types, l.created_at, l.updated_at, l.image_id,
        cl.added_at, cl.added_by
 FROM channel_listings cl
 JOIN listings l ON l.id = cl.listing_id
@@ -158,6 +160,7 @@ type ListChannelListingsRow struct {
 	DeviceTypes       []byte
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ImageID           *uuid.UUID
 	AddedAt           pgtype.Timestamptz
 	AddedBy           *uuid.UUID
 }
@@ -180,6 +183,7 @@ func (q *Queries) ListChannelListings(ctx context.Context, channelID uuid.UUID) 
 			&i.DeviceTypes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 			&i.AddedAt,
 			&i.AddedBy,
 		); err != nil {
@@ -280,7 +284,7 @@ func (q *Queries) ListChannelSubscribers(ctx context.Context, channelID uuid.UUI
 }
 
 const listChannels = `-- name: ListChannels :many
-SELECT id, name, description, visible, created_at, updated_at
+SELECT id, name, description, visible, created_at, updated_at, image_id
 FROM channels
 WHERE
     $1::TEXT IS NULL
@@ -310,6 +314,7 @@ func (q *Queries) ListChannels(ctx context.Context, arg ListChannelsParams) ([]C
 			&i.Visible,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -322,7 +327,7 @@ func (q *Queries) ListChannels(ctx context.Context, arg ListChannelsParams) ([]C
 }
 
 const listChannelsForListing = `-- name: ListChannelsForListing :many
-SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at, c.image_id
 FROM channel_listings cl
 JOIN channels c ON c.id = cl.channel_id
 WHERE cl.listing_id = $1
@@ -345,6 +350,7 @@ func (q *Queries) ListChannelsForListing(ctx context.Context, listingID uuid.UUI
 			&i.Visible,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -357,7 +363,7 @@ func (q *Queries) ListChannelsForListing(ctx context.Context, listingID uuid.UUI
 }
 
 const listChannelsForUser = `-- name: ListChannelsForUser :many
-SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+SELECT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at, c.image_id
 FROM channel_subscribers cs
 JOIN channels c ON c.id = cs.channel_id
 WHERE cs.user_id = $1
@@ -380,6 +386,7 @@ func (q *Queries) ListChannelsForUser(ctx context.Context, userID uuid.UUID) ([]
 			&i.Visible,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -402,7 +409,7 @@ WITH owned_device_types AS (
       AND d.device_type <> ''
 )
 SELECT l.id, l.name, l.mender_release_name, l.description,
-       l.changelog, l.device_types, l.created_at, l.updated_at
+       l.changelog, l.device_types, l.created_at, l.updated_at, l.image_id
 FROM listings AS l
 JOIN channel_listings cl ON cl.listing_id = l.id
 WHERE cl.channel_id = $1::UUID
@@ -439,6 +446,7 @@ func (q *Queries) ListEndUserChannelListings(ctx context.Context, arg ListEndUse
 			&i.DeviceTypes,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -451,7 +459,7 @@ func (q *Queries) ListEndUserChannelListings(ctx context.Context, arg ListEndUse
 }
 
 const listEndUserChannels = `-- name: ListEndUserChannels :many
-SELECT DISTINCT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at
+SELECT DISTINCT c.id, c.name, c.description, c.visible, c.created_at, c.updated_at, c.image_id
 FROM channels c
 WHERE c.visible = TRUE
   AND (
@@ -490,6 +498,7 @@ func (q *Queries) ListEndUserChannels(ctx context.Context, userID uuid.UUID) ([]
 			&i.Visible,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ImageID,
 		); err != nil {
 			return nil, err
 		}
@@ -544,7 +553,7 @@ SET name        = $2,
     visible     = $4,
     updated_at  = now()
 WHERE id = $1
-RETURNING id, name, description, visible, created_at, updated_at
+RETURNING id, name, description, visible, created_at, updated_at, image_id
 `
 
 type UpdateChannelParams struct {
@@ -569,6 +578,7 @@ func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (C
 		&i.Visible,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ImageID,
 	)
 	return i, err
 }

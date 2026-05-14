@@ -1,12 +1,12 @@
 # Mender Control — Progress and Operations
 
 **Last updated:** 2026-05-14 (slices 1–8.1 + 11 + 12 + 12.5 + 14
-shipped, plus the slice-12.5 device-claim rework and the
-2026-05-14 image-uploads slice — branding logo + per-entity
-avatars across orgs / devices / channels / listings, served from
-Postgres via `GET /api/v1/images/{id}` with content-addressed
-ETag + immutable cache headers. See "Slice 14.5 — uploaded images
-+ entity avatars (2026-05-14)" below.).
+shipped, plus the slice-12.5 device-claim rework, the 2026-05-14
+image-uploads slice, and the 2026-05-14 role-scoped dashboards —
+org admins and regular users now land on a fleet-shaped overview
+with status / device-type counts and drill-down filters. See
+"Slice 14.5 — uploaded images + entity avatars (2026-05-14)" and
+"Slice 14.6 — role-scoped dashboards (2026-05-14)" below.).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -386,6 +386,113 @@ What's intentionally **not** in slice 12:
   the device list and the per-device banner; a full history view
   follows if real use surfaces the need.
 - **Bulk accept/reject** in the Inbox. One-at-a-time only.
+
+### Slice 14.6 — role-scoped dashboards (2026-05-14)
+
+Org admins and regular users get a dashboard landing page that
+shows a top-level picture of the collection of devices they
+manage, with drill-down into the existing list views.
+
+Before: the post-login redirect sent org admins to `/devices` (the
+admin list) and regular users to `/me/devices` (their own
+ownership list). Both surfaces are useful but they're flat tables
+— there was no at-a-glance answer to "how many of my devices are
+accepted?" without scrolling and counting.
+
+After: org admins land on `/dashboard`, regular users on
+`/me/dashboard`. Platform admins keep `/overview` (unchanged).
+
+User-locked decisions (asked before implementation):
+
+- **Scope** = devices + claims + deployments. The dashboards
+  surface device-by-status + (for org admins) device-by-type +
+  pending-claims badge + the actor's last-5 deployments.
+- **Routing** = new routes, switch the landings. `/devices` and
+  `/me/devices` stay reachable from the sidebar as drill-down
+  targets. Easy to revert by flipping `roleHome()` back.
+- **Drill-down** = URL-based filters. The two device lists keep
+  their `status` and `device_type` filter values in `?status=…&
+  device_type=…`, so a card link like `/devices?status=accepted`
+  arrives pre-filtered and the browser back button restores the
+  dashboard with one click.
+
+The "recent deployments" card is scoped to deployments the actor
+*initiated*. "Deployments to my org's devices" would need a GIN
+index on `target_device_ids` and a per-load JSONB containment
+scan; not worth the cost for a card that just shows the last 5.
+The label "Your recent deployments" makes the scope explicit.
+
+Endpoints:
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/v1/org-overview` | any auth; data scoped to caller's admin orgs. `admin_org_count = 0` is the "no admin scope" signal. |
+| `GET` | `/api/v1/me/overview` | any auth; data scoped to caller's actively-owned devices. |
+
+Both return `{ devices: {by-status counts}, pending_claims_count,
+recent_deployments: DeploymentItem[], generated_at }`; the org
+variant adds `device_types: {device_type, count}[]` and
+`admin_org_count`. The `recent_deployments` shape reuses
+`DeploymentItem` from the existing deployments DTO.
+
+Empty-state handling:
+
+- Org admin endpoint: regular user with no admin memberships gets
+  a 200 with all-zero counts and `admin_org_count = 0`. The SPA
+  reads that signal and renders an "ask a platform admin to grant
+  you admin role on an organization" card instead of zero-filled
+  metric tiles (which would look like real data with bad values).
+- `/me/overview` endpoint: new user with no owned devices and no
+  claims gets 200 with zeros; the cards render with "you haven't
+  started a deployment yet" copy.
+
+New repo methods (`internal/domain/overview.Repository`):
+
+- `SnapshotForOrgs(ctx, orgIDs) (OrgSnapshot, error)` — device
+  counts by status + top-N device-type breakdown across the orgs
+  in the set. Empty slice short-circuits to all-zeros without a
+  DB round-trip.
+- `SnapshotForOwner(ctx, userID) (OwnerSnapshot, error)` — device
+  counts by status scoped via the `ownerships` partial-unique
+  index.
+
+Frontend additions:
+
+- `frontend/src/lib/ui/useUrlFilter.ts` — generic hook binding a
+  single URL search-param to a useState-shaped getter/setter. Both
+  list pages now use it for `status` + `device_type`.
+- `DashboardPage` and `MyDashboardPage` — reuse the existing
+  Overview Card / BigNumber / StatGrid pattern. Each stat row
+  links into `/devices?status=…` or `/me/devices?status=…`.
+- `roleHome()` updated; `ADMIN_PREFIXES` + `ORG_ADMIN_PREFIXES`
+  gained `/dashboard`; `AppShell` (org-admin nav) and
+  `EndUserShell` gained Dashboard entries above Devices.
+
+Commits, in order:
+
+| sha | what |
+|---|---|
+| `19fa377` | overview repo: `SnapshotForOrgs` + `SnapshotForOwner` with sqlc queries + postgres tests |
+| `a86df65` | api: `/api/v1/me/overview` + `/api/v1/org-overview` handlers + 7 integration tests |
+| `eab1920` | refactor: URL-backed status + device_type filters on the two device lists |
+| `78e7a8c` | spa: `DashboardPage` + `MyDashboardPage` + query hooks + TS types |
+| `4a3fa00` | spa: route wiring, sidebar entries, `roleHome()` update + tests |
+
+What's intentionally **not** in this slice:
+
+- **Per-org dashboard**. Org admins of multiple orgs see an
+  aggregate across all their admin orgs. A per-org view would
+  belong under `/organizations/{id}/dashboard` and is a separate
+  product question.
+- **Deployments-targeting-my-devices view.** Recent-deployments
+  filters by `initiated_by`; "deployments hitting any device in
+  my org" needs a GIN index on `target_device_ids` and a more
+  expensive query.
+- **Time-series charts**. The cards are point-in-time aggregates.
+  Trend lines (devices added per day, deployment success rate
+  over time) are v2 — a separate `outbox_events` /
+  audit-aggregator concern.
+- **Customizable card layout**. Cards are positionally fixed.
 
 ### Slice 14.5 — uploaded images + entity avatars (2026-05-14)
 
@@ -807,6 +914,8 @@ revisit if it becomes a problem.
 | `PUT/DELETE /api/v1/devices/{id}/image` | platform admin OR org admin of device's org OR active owner | inline gate; 404 on mismatch |
 | `PUT/DELETE /api/v1/channels/{id}/image` | admin | emits `channel.image_set`/`channel.image_clear` |
 | `PUT/DELETE /api/v1/listings/{id}/image` | admin | emits `listing.image_set`/`listing.image_clear` |
+| `GET /api/v1/org-overview` | user | org-admin dashboard aggregate; `admin_org_count = 0` signals no-scope empty state |
+| `GET /api/v1/me/overview` | user | regular-user dashboard; device counts over actively-owned devices |
 | `GET /healthz` `/readyz` | public | k8s probes |
 
 **Sessions persist across API restart** — slice 1's acceptance criterion.
@@ -844,6 +953,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 12 | Device claim workflow + admin Inbox (notifications + pending actions) | ✅ done (UX reworked in 12.5) |
 | 12.5 | By-key claim flow + owner-only `/me/devices` + nullable `devices.organization_id` + claim-accept auto-place | ✅ done |
 | 14.5 | Uploaded images: branding logo + per-entity avatars (org/device/channel/listing); Postgres-backed, content-addressed `/api/v1/images/{id}` | ✅ done |
+| 14.6 | Role-scoped dashboards: org admins land on `/dashboard`, regular users on `/me/dashboard`; fleet counts by status + by type, pending-claims badge, recent deployments, URL-based drill-down filters | ✅ done |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
 > slice **4.5** delivers the admin-side SPA on top of the already-shipped
@@ -869,6 +979,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 - `04-domain-model.md` §3 (Device), §5 (Channels and Listings), §14 (Organization) (revised 2026-05-14) — each gained `ImageID *uuid.UUID`; entities surface `image_url` to the SPA.
 - `06-database-schema.md` §9 (revised 2026-05-14) — new `uploaded_image` table (bytes + sha256-deduped metadata, mime locked to `image/png`), nullable `image_id` FK on `organizations`, `devices`, `channels`, `listings`.
 - `05-api-spec.md` §14a (added 2026-05-14) — public `GET /api/v1/images/{id}` plus per-subject `PUT/DELETE` upload endpoints, multipart body, 2 MiB cap, server-side downscale + PNG re-encode, error-code mapping, audit-action catalog.
+- `05-api-spec.md` §14b (added 2026-05-14) — `GET /api/v1/org-overview` and `GET /api/v1/me/overview` aggregator endpoints backing the role-scoped dashboards. Returns device-by-status + (org-admin only) device-by-type + pending-claims count + recent deployments. `admin_org_count` distinguishes "no admin scope" from "admin but empty".
 
 The slice-4.2 commit message also documents a *non-doc* deviation: the
 device-sync uses only `/api/management/v1/inventory/devices` instead of

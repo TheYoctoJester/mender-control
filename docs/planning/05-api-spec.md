@@ -1248,6 +1248,98 @@ New audit actions (`severity=info`; metadata carries `image_id`,
 `/api/v1/images/<image_id>` when set, `null` otherwise.
 `BrandingResponse.logo_url` was already present in §9.
 
+## 14b. Role-scoped dashboards (added 2026-05-14)
+
+> Sibling to the platform-admin `/api/v1/admin/overview` in §13:
+> aggregator endpoints that back the org-admin and regular-user
+> landing pages introduced in slice 14.6.
+
+The post-login redirect sends each role to its dashboard:
+
+- `platform_admin` → `/overview` (existing `/api/v1/admin/overview`)
+- `regular` with `admin_organization_ids` non-empty → `/dashboard`
+  (new `/api/v1/org-overview`)
+- `regular` with no admin memberships → `/me/dashboard`
+  (new `/api/v1/me/overview`)
+
+Both new endpoints require authentication only — no role gate —
+and return scoped data based on the actor's session. A regular
+user calling `/api/v1/org-overview` without admin memberships
+receives a zeroed payload with `admin_org_count = 0`; the SPA
+reads that as the "no admin scope, render empty state" signal
+rather than as a 403. Mirrors the `/me/inbox` shape from §11.
+
+### 14b.1 `GET /api/v1/org-overview` — `user`
+
+```jsonc
+{
+  "devices": {
+    "total": 38, "accepted": 32, "pending": 4,
+    "rejected": 1, "preauthorized": 1, "noauth": 0
+  },
+  "device_types": [
+    { "device_type": "raspberrypi4", "count": 24 },
+    { "device_type": "nuc",          "count": 9 },
+    { "device_type": "esp32",        "count": 5 }
+  ],
+  "pending_claims_count": 3,
+  "recent_deployments": [ /* DeploymentItem[] — last 5 caller-initiated */ ],
+  "admin_org_count": 2,
+  "generated_at": "2026-05-14T12:34:56Z"
+}
+```
+
+Counts aggregate across every org the caller admins. Platform
+admins implicitly admin every org. `device_types` is bounded to
+the top 8 most populous types (deeper tail is collapsed on the
+SPA side or just omitted).
+
+### 14b.2 `GET /api/v1/me/overview` — `user`
+
+```jsonc
+{
+  "devices": {
+    "total": 3, "accepted": 3, "pending": 0,
+    "rejected": 0, "preauthorized": 0, "noauth": 0
+  },
+  "pending_claims_count": 1,
+  "recent_deployments": [ /* DeploymentItem[] — last 5 caller-initiated */ ],
+  "generated_at": "2026-05-14T12:34:56Z"
+}
+```
+
+Device counts are scoped via the `ownerships` partial-unique
+index (`owner_id = caller AND unassigned_at IS NULL`).
+`pending_claims_count` counts the caller's own outstanding
+claims. The card has no device-types section because regular
+users typically hold a handful of devices — the breakdown
+wouldn't add information.
+
+### 14b.3 Recent-deployments scope
+
+The `recent_deployments` arrays on both endpoints are scoped to
+deployments the *caller* initiated (`initiated_by_user_id =
+actor.id`). "Deployments hitting any device in my org" would
+need a GIN index on `deployments.target_device_ids` and a per-
+load JSONB containment scan; not worth the cost for a 5-row
+card. The SPA labels the card "Your recent deployments" to make
+the scope explicit.
+
+### 14b.4 Drill-down contract
+
+The dashboards link into the existing list pages with the filter
+encoded in the URL query string:
+
+- Fleet status row → `/devices?status=<status>` or
+  `/me/devices?status=<status>`
+- Device-type row → `/devices?device_type=<type>`
+- Pending-claims card → `/inbox` (org admin) or `/me/devices`
+  (regular user; the existing PendingClaimsCard panel lives there)
+
+The two device list pages honour both query parameters via the
+slice-14.6 `useUrlFilter` hook — the dashboards arrive pre-
+filtered and the browser back button restores the dashboard.
+
 ## 15. Open API questions (carried to `10`)
 
 - **WebSocket or SSE for real-time deployment progress.** v1 polls (the SPA refetches on a 5–15s interval depending on view). v1.5 candidate.

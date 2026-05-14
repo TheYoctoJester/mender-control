@@ -1167,6 +1167,87 @@ Webhook endpoint skips the CSRF and authentication middleware (it has its own au
 
 ---
 
+## 14a. Image uploads (added 2026-05-14)
+
+> Inline revision rather than a full §-by-§ rewrite because the API
+> footprint is narrow and self-similar across five subjects.
+
+A single `uploaded_image` row holds the bytes of any image displayed
+by the SPA (branding logo + per-entity avatars). All inputs are
+re-encoded server-side to PNG. Reads are public and content-addressed;
+writes are gated per-subject. See `06-database-schema.md` §9 revision
+for the table shape and `04-domain-model.md` §3 / §5 / §14 for the
+`ImageID *uuid.UUID` fields on the entities.
+
+Endpoints:
+
+| Method | Path | Auth |
+|---|---|---|
+| `GET` | `/api/v1/images/{id}` | public |
+| `PUT` / `DELETE` | `/api/v1/system/branding-logo` | platform admin |
+| `PUT` / `DELETE` | `/api/v1/organizations/{id}/image` | platform admin OR org admin of `{id}` |
+| `PUT` / `DELETE` | `/api/v1/devices/{id}/image` | platform admin OR org admin of device's org OR active owner |
+| `PUT` / `DELETE` | `/api/v1/channels/{id}/image` | platform admin |
+| `PUT` / `DELETE` | `/api/v1/listings/{id}/image` | platform admin |
+
+`GET /api/v1/images/{id}`:
+
+- `200 OK` with the bytes. `Content-Type: image/png`,
+  `Content-Length`, `ETag: "<image_id>"`, and
+  `Cache-Control: public, max-age=31536000, immutable`. The LoginPage
+  relies on the no-auth gate to render the brand logo pre-session.
+- `304 Not Modified` when `If-None-Match` matches the ETag (the id).
+- `404 Not Found` for an unknown id.
+
+`PUT` endpoints accept `multipart/form-data` with a `file` part. The
+body is bounded at **2 MiB** by `http.MaxBytesReader`; the
+`internal/imageio` pipeline sniffs MIME (allowlist:
+`image/png`, `image/jpeg`, `image/gif`, `image/webp`), decodes,
+downscales to a max edge (**512 px** for entity avatars, **1024 px**
+for the branding logo), and re-encodes as PNG. The successful
+response body is `{ id, url, mime, size_bytes, width, height }` where
+`url == "/api/v1/images/<id>"`. Identical bytes dedup by sha256 to
+the same `id`.
+
+Error mapping on `PUT`:
+
+| Status | Code | Trigger |
+|---|---|---|
+| `400 Bad Request` | `invalid_request` | multipart body without a `file` part |
+| `413 Payload Too Large` | `unprocessable_entity` | body > 2 MiB |
+| `415 Unsupported Media Type` | `unprocessable_entity` | MIME sniff fails the allowlist |
+| `422 Unprocessable Entity` | `unprocessable_entity` | decoder rejects the bytes after the sniff |
+
+`DELETE` returns `204 No Content`. Idempotent — deleting an image on
+an entity that already has none is still a 204.
+
+The branding-logo upload writes `/api/v1/images/<id>` into the
+existing `system_config.branding_logo_url` so the
+`PATCH /api/v1/system/config` external-URL path (§9) keeps working
+unchanged. Setting `logo_url` to an external URL replaces an
+upload-based one; uploading replaces an external one.
+
+Device-image authorization collapses every "not allowed" branch to
+`404 Not Found`, mirroring the claim-accept inline check; this avoids
+leaking device-id existence to unauthorised callers.
+
+New audit actions (`severity=info`; metadata carries `image_id`,
+`mime`, `size_bytes`, `width`, `height`, `sha256` on `_set` events;
+`previous_image_id` or `previous_logo_url` on `_clear`):
+
+| Action | Subject type |
+|---|---|
+| `branding.logo_set` / `branding.logo_clear` | `system` |
+| `organization.image_set` / `organization.image_clear` | `organization` |
+| `device.image_set` / `device.image_clear` | `device` |
+| `channel.image_set` / `channel.image_clear` | `channel` |
+| `listing.image_set` / `listing.image_clear` | `catalog_entry` |
+
+`OrganizationResponse`, `DeviceItem`, `ChannelResponse`, and
+`ListingResponse` (§§4–6) gain `image_url: string | null` —
+`/api/v1/images/<image_id>` when set, `null` otherwise.
+`BrandingResponse.logo_url` was already present in §9.
+
 ## 15. Open API questions (carried to `10`)
 
 - **WebSocket or SSE for real-time deployment progress.** v1 polls (the SPA refetches on a 5–15s interval depending on view). v1.5 candidate.

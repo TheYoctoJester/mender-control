@@ -252,6 +252,8 @@ type Device struct {
 > - `OrganizationID *uuid.UUID` — slice 11 introduced this as a non-null `uuid.UUID`; slice 12.5 made it optional (`*uuid.UUID`). Nil means uncategorized. Worker syncs of new devices land as nil; admins place via `PATCH /devices/{id}/organization` or implicitly via the claim-accept auto-place path. See `01-overview.md` §5 for the rationale and `06-database-schema.md` §- (devices) for the column shape.
 > - `ClaimKey string` — short token (8 hex chars by default, derived from the device UUID) that an end user types to claim ownership of a device they physically possess. Treat as a possession credential. Admins can rotate via `POST /devices/{id}/claim-key/regenerate`. Visibility is admin-only at the API layer (`/me/devices` omits it). See §15 (Claim) below for the by-key flow.
 
+> **Revised on 2026-05-14 (image uploads):** Added `ImageID *uuid.UUID` — nullable FK into the new `uploaded_image` table (see `06-database-schema.md` §9 revision). Surfaced to the SPA as a computed `image_url: "/api/v1/images/<id>" | null` on `DeviceItem`. Three roles can change it: platform admin, org admin of the device's org, and the device's active owner. The same `ImageID` field is also added to `Organization`, `Channel`, and `Listing` in their respective sections.
+
 ```go
 type InventoryAttribute struct {
     Name  string
@@ -420,6 +422,8 @@ The service layer adapts to capabilities: if the source is non-authoritative, th
 >   * **Subscriber** = a user who can see a channel's listings (unchanged)
 >
 > The schema, code, and API paths got a pure rename pass; no behavioural change. Schema lives at `06-database-schema.md` §4.6 (revised in tandem). The original CatalogEntry section is preserved below the historical-notes line at the bottom of this doc.
+>
+> **Revised on 2026-05-14 (image uploads):** Both `Listing` and `Channel` gained `ImageID *uuid.UUID` (nullable FK to `uploaded_image(id) ON DELETE SET NULL`). API responses surface `image_url`. Platform-admin only — channels and listings are admin-curated surfaces; per-org or per-user image variants are not in v1.
 
 A **Channel** is a named, admin-curated collection of **Listings**. Each Listing wraps one Mender Server release with admin display metadata. End users see listings reachable through any channel they're subscribed to, layered on top of device-type compatibility against their owned devices. The Mender release name is the cross-cutting key — uniqueness on the Listing row, scope check at the deployment-create handler, validated against the worker-owned mender_releases cache (slice 7.5).
 
@@ -886,6 +890,8 @@ type Organization struct {
     CreatedAt, UpdatedAt time.Time
 }
 ```
+
+> **Revised on 2026-05-14 (image uploads):** Added `ImageID *uuid.UUID` (nullable FK to `uploaded_image(id) ON DELETE SET NULL`). API responses surface `image_url`. Platform admins and the org's own admins can change it; members and outsiders cannot.
 
 A single bootstrap row exists at the well-known UUID
 `00000000-0000-0000-0000-000000000001` ("Default Organization"),

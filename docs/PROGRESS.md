@@ -1,9 +1,12 @@
 # Mender Control — Progress and Operations
 
-**Last updated:** 2026-05-13 (slices 1–8.1 + 11 + 12 + 12.5 + 14
-shipped; demo-readiness polish + slice-12.5 device-claim rework on
-top — see "Slice 12.5 — by-key claim + nullable device org
-(2026-05-13)" near the end of this doc).
+**Last updated:** 2026-05-14 (slices 1–8.1 + 11 + 12 + 12.5 + 14
+shipped, plus the slice-12.5 device-claim rework and the
+2026-05-14 image-uploads slice — branding logo + per-entity
+avatars across orgs / devices / channels / listings, served from
+Postgres via `GET /api/v1/images/{id}` with content-addressed
+ETag + immutable cache headers. See "Slice 14.5 — uploaded images
++ entity avatars (2026-05-14)" below.).
 **Authoritative design source:** `docs/planning/00`–`09`. Read those before
 any new slice. This file is operational state and resume notes; the
 planning set is the source of truth for what gets built.
@@ -384,6 +387,147 @@ What's intentionally **not** in slice 12:
   follows if real use surfaces the need.
 - **Bulk accept/reject** in the Inbox. One-at-a-time only.
 
+### Slice 14.5 — uploaded images + entity avatars (2026-05-14)
+
+Adds a single image-storage primitive plus per-entity avatar slots
+so the branding logo no longer has to be an external URL and so
+every Organization / Device / Channel / Listing can carry a small
+visual mark in the UI.
+
+Architecture choices (user-locked before implementation, see
+`(internal planning notes)`):
+
+- **Postgres `bytea`** stores the bytes. No filesystem volume, no
+  S3 dependency — bin/api stays self-contained, matching the
+  precedent for encrypted secrets (`mender_pat_secret`,
+  `system_config.mender_webhook_secret`).
+- **Server-side downscale + re-encode to PNG**. Inputs accepted
+  are PNG / JPEG / GIF / WebP; output mime is always `image/png`
+  so the storage row's MIME column can be a tight CHECK. Pipeline
+  is in `internal/imageio` and uses `golang.org/x/image/draw`
+  (Catmull-Rom) for the resize. Max edge is 1024 px for the
+  branding logo, 512 px for entity avatars.
+- **Content-addressed reads.** `GET /api/v1/images/{id}` is
+  public (so the LoginPage can render the brand logo pre-auth),
+  returns `Cache-Control: public, max-age=31536000, immutable`
+  with `ETag` = the image id, and honours `If-None-Match` → 304.
+  `Upsert` dedups by sha256.
+
+Permission matrix (server, authoritative):
+
+| Resource | platform_admin | org admin (of subject's org) | active owner | other |
+|---|---|---|---|---|
+| Branding logo | PUT/DEL | — | — | — |
+| Organization image | PUT/DEL | PUT/DEL | — | — |
+| Device image | PUT/DEL | PUT/DEL | PUT/DEL | — |
+| Channel image | PUT/DEL | — | — | — |
+| Listing image | PUT/DEL | — | — | — |
+| `GET /api/v1/images/{id}` | public — no auth |
+
+The device-image gate is the OR-of-conditions case that doesn't
+fit any single middleware; the handler does the check inline,
+mirroring the claim-accept pattern at
+`internal/api/claim_handlers.go:442-452`. Unauthorised callers
+collapse to 404 (not 403) so device existence is not leaked.
+
+Schema (migration `20260514120000_image_uploads`):
+
+- New table `uploaded_image (id, mime, bytes, size_bytes, width,
+  height, sha256 UNIQUE, created_at, created_by → users.id ON
+  DELETE SET NULL)`. Mime is locked to `image/png` by CHECK.
+- Nullable `image_id UUID` on `organizations`, `devices`,
+  `channels`, `listings` with `REFERENCES uploaded_image(id) ON
+  DELETE SET NULL` — image rows outlive their referrers; orphan
+  GC is a v2 concern.
+- `system_config` is unchanged. The branding upload writes
+  `/api/v1/images/<id>` into the existing `branding_logo_url`
+  column, so the external-CDN-URL path stays intact for installs
+  that prefer it.
+
+New audit actions (all `severity=info`; metadata carries
+`image_id`, `mime`, `size_bytes`, `width`, `height`, `sha256` on
+the *_set events and `previous_image_id` or `previous_logo_url`
+on *_clear):
+
+| Action | Subject |
+|---|---|
+| `branding.logo_set` / `branding.logo_clear` | `SubjectSystem` ("system") |
+| `organization.image_set` / `organization.image_clear` | `SubjectOrganization` |
+| `device.image_set` / `device.image_clear` | `SubjectDevice` |
+| `channel.image_set` / `channel.image_clear` | `SubjectChannel` |
+| `listing.image_set` / `listing.image_clear` | `SubjectListing` |
+
+API surface (all PUT bodies are `multipart/form-data` with field
+`file`; CSRF-protected like every other state-changing endpoint):
+
+- `GET /api/v1/images/{id}` (public)
+- `PUT|DELETE /api/v1/system/branding-logo` (platform admin)
+- `PUT|DELETE /api/v1/organizations/{id}/image` (OrgAdminOnly)
+- `PUT|DELETE /api/v1/devices/{id}/image` (inline gate)
+- `PUT|DELETE /api/v1/channels/{id}/image` (platform admin)
+- `PUT|DELETE /api/v1/listings/{id}/image` (platform admin)
+
+Upload error mapping (set by `acceptImageUpload`):
+
+- `413 Payload Too Large` — body > 2 MiB.
+- `415 Unsupported Media Type` — MIME sniff rejects (non-image
+  payload).
+- `422 Unprocessable Entity` — decode failure after MIME sniff
+  passed.
+- `400 Bad Request` — multipart body without a `file` part.
+
+Frontend surface:
+
+- `frontend/src/lib/ui/ImageUploader.tsx` — reusable controlled
+  picker (thumbnail + Choose/Replace/Remove + inline error). Used
+  by SystemConfigPage (logo) and every detail page
+  (Organization, Device, Channel, Listing — admin variant — and
+  MyDeviceDetailPage for the owner-side device flow).
+- `EntityThumb` (sibling export from the same file) renders a
+  24×24 thumbnail with a neutral placeholder; consumed by the
+  four list pages so the entity name has a visual anchor.
+- DTOs gained `image_url: string | null`
+  (`/api/v1/images/<id>` or `null`); same on the TS types in
+  `frontend/src/lib/api/types.ts`. `BrandingResponse.logo_url`
+  was already there.
+
+DTO + TS contract: the existing `TestResponseShapesMatchTypeScript`
+in `internal/api/response_contract_test.go` covers the four
+extended types — DeviceListItem / Listing / Channel / Organization
+— and the slice was sequenced so it stayed green every commit.
+
+Commits, in order:
+
+| sha | what |
+|---|---|
+| `272b06d` | migration: `uploaded_image` table + nullable `image_id` FK on org/device/channel/listing |
+| `1687275` | `internal/imageio.Process` — decode/resize/re-encode pipeline with PNG/JPEG/GIF/WebP input, 2 MiB cap, max-edge resize, PNG output, sha256 over output |
+| `8fadeed` | `ImageRepository` (Upsert+Get+GetMeta + per-entity setters), `internal/domain/image` package, audit action constants; entity SELECTs extended to carry `image_id` end-to-end |
+| `cfd6e52` | API handlers + routes + integration tests for every permission boundary plus the 413/415/422/400 error paths |
+| `8f46c03` | `image_url` plumbed onto OrganizationResponse / DeviceItem / ListingResponse / ChannelResponse; TS types caught up |
+| `fc107a6` | `apiUpload` + `ImageUploader` + SystemConfigPage wires the brand-logo upload; the external-URL field remains as an escape hatch |
+| `9116d8c` | uploader mounted on every entity detail surface; `EntityThumb` renders thumbnails on each list page; per-entity query keys invalidated on change |
+| `68d5d9e` | postgres-backed regression tests for `Upsert` dedup and SET → entity-read → CLEAR round-trips on all four entities |
+
+What's intentionally **not** in this slice:
+
+- **Orphan-image GC.** A row whose only referrers all cleared
+  their `image_id` (or were deleted) stays in `uploaded_image`.
+  Dedup by sha256 keeps the cost bounded, and a background
+  reaper is straightforward to add when it matters.
+- **WebP / AVIF output.** Pure-Go WebP encoders are sparse and
+  AVIF needs CGO; PNG covers the avatar/logo use case fine.
+  Photographic uploads will round-trip larger than they came in,
+  which is acceptable for v1 because branding marks and entity
+  avatars are not photographic in practice.
+- **Client-side cropping.** Server downscales to a max-edge
+  bounding box, preserving aspect; the caller picks an
+  appropriately-cropped source if they want a square avatar.
+- **Per-user profile avatars.** The slice covers entities the
+  user-facing model already enumerates (orgs, devices, channels,
+  listings) plus the brand logo. Personal avatars are out of
+  scope and would belong on `users.image_id`.
+
 ### Slice 12.5 — by-key claim + nullable device org (2026-05-13)
 
 A focused product rework on top of slices 11 + 12 that addresses
@@ -657,6 +801,12 @@ revisit if it becomes a problem.
 | `GET /api/v1/system/config` | admin | masked (no PAT plaintext, no webhook secret) |
 | `PATCH /api/v1/system/config` | admin | branding + operational fields; emits `system.config_change` |
 | `GET /api/v1/devices` | admin | cached devices; status/device_type/q filters; cursor pagination |
+| `GET /api/v1/images/{id}` | public | content-addressed; `Cache-Control: public, max-age=31536000, immutable`; ETag = id; 304 on `If-None-Match` |
+| `PUT/DELETE /api/v1/system/branding-logo` | admin | multipart `file`; rewrites `system_config.branding_logo_url`; emits `branding.logo_set`/`branding.logo_clear` |
+| `PUT/DELETE /api/v1/organizations/{id}/image` | org admin | OrgAdminOnly; emits `organization.image_set`/`organization.image_clear` |
+| `PUT/DELETE /api/v1/devices/{id}/image` | platform admin OR org admin of device's org OR active owner | inline gate; 404 on mismatch |
+| `PUT/DELETE /api/v1/channels/{id}/image` | admin | emits `channel.image_set`/`channel.image_clear` |
+| `PUT/DELETE /api/v1/listings/{id}/image` | admin | emits `listing.image_set`/`listing.image_clear` |
 | `GET /healthz` `/readyz` | public | k8s probes |
 
 **Sessions persist across API restart** — slice 1's acceptance criterion.
@@ -693,6 +843,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 11 | Organizations as a user/device scope (logical multi-tenancy inside one MC) | ✅ done |
 | 12 | Device claim workflow + admin Inbox (notifications + pending actions) | ✅ done (UX reworked in 12.5) |
 | 12.5 | By-key claim flow + owner-only `/me/devices` + nullable `devices.organization_id` + claim-accept auto-place | ✅ done |
+| 14.5 | Uploaded images: branding logo + per-entity avatars (org/device/channel/listing); Postgres-backed, content-addressed `/api/v1/images/{id}` | ✅ done |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
 > slice **4.5** delivers the admin-side SPA on top of the already-shipped
@@ -715,6 +866,9 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 - `04-domain-model.md` §3 (Device) + §15 (Claim) + §7 (audit) + §15 (Organizations invariant) (revised 2026-05-13) — slice 12.5 by-key flow, ClaimKey field, OrganizationID becomes optional, new audit actions, claim cancel moves to `DELETE /me/claims/{id}`.
 - `06-database-schema.md` (revised 2026-05-13) — `devices.organization_id` is nullable, new `devices.claim_key` column with unique index, no schema changes to `device_claims`.
 - `07-ux-flows.md` §7.1 (revised 2026-05-13) — `/me/devices` is strictly owner-only; pending-claims surfaced via a dedicated panel; claim entrypoint is the by-key dialog.
+- `04-domain-model.md` §3 (Device), §5 (Channels and Listings), §14 (Organization) (revised 2026-05-14) — each gained `ImageID *uuid.UUID`; entities surface `image_url` to the SPA.
+- `06-database-schema.md` §9 (revised 2026-05-14) — new `uploaded_image` table (bytes + sha256-deduped metadata, mime locked to `image/png`), nullable `image_id` FK on `organizations`, `devices`, `channels`, `listings`.
+- `05-api-spec.md` §14a (added 2026-05-14) — public `GET /api/v1/images/{id}` plus per-subject `PUT/DELETE` upload endpoints, multipart body, 2 MiB cap, server-side downscale + PNG re-encode, error-code mapping, audit-action catalog.
 
 The slice-4.2 commit message also documents a *non-doc* deviation: the
 device-sync uses only `/api/management/v1/inventory/devices` instead of

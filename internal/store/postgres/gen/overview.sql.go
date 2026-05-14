@@ -7,6 +7,8 @@ package gen
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 const overviewChannelCounts = `-- name: OverviewChannelCounts :one
@@ -108,4 +110,129 @@ func (q *Queries) OverviewDeviceCounts(ctx context.Context) (OverviewDeviceCount
 		&i.Noauth,
 	)
 	return i, err
+}
+
+const overviewDeviceCountsForOrgs = `-- name: OverviewDeviceCountsForOrgs :one
+SELECT
+    COUNT(*)::INTEGER                                         AS total,
+    COUNT(*) FILTER (WHERE status = 'accepted')::INTEGER      AS accepted,
+    COUNT(*) FILTER (WHERE status = 'pending')::INTEGER       AS pending,
+    COUNT(*) FILTER (WHERE status = 'rejected')::INTEGER      AS rejected,
+    COUNT(*) FILTER (WHERE status = 'preauthorized')::INTEGER AS preauthorized,
+    COUNT(*) FILTER (WHERE status = 'noauth')::INTEGER        AS noauth
+FROM devices
+WHERE organization_id = ANY($1::UUID[])
+`
+
+type OverviewDeviceCountsForOrgsRow struct {
+	Total         int32
+	Accepted      int32
+	Pending       int32
+	Rejected      int32
+	Preauthorized int32
+	Noauth        int32
+}
+
+// Org-admin dashboard counts. Scoped to devices whose
+// organization_id is in the supplied set. Empty array yields zero
+// counts via the predicate's empty-list short-circuit (= ANY of
+// an empty array is always false).
+func (q *Queries) OverviewDeviceCountsForOrgs(ctx context.Context, orgIds []uuid.UUID) (OverviewDeviceCountsForOrgsRow, error) {
+	row := q.db.QueryRow(ctx, overviewDeviceCountsForOrgs, orgIds)
+	var i OverviewDeviceCountsForOrgsRow
+	err := row.Scan(
+		&i.Total,
+		&i.Accepted,
+		&i.Pending,
+		&i.Rejected,
+		&i.Preauthorized,
+		&i.Noauth,
+	)
+	return i, err
+}
+
+const overviewDeviceCountsForOwner = `-- name: OverviewDeviceCountsForOwner :one
+SELECT
+    COUNT(*)::INTEGER                                           AS total,
+    COUNT(*) FILTER (WHERE d.status = 'accepted')::INTEGER      AS accepted,
+    COUNT(*) FILTER (WHERE d.status = 'pending')::INTEGER       AS pending,
+    COUNT(*) FILTER (WHERE d.status = 'rejected')::INTEGER      AS rejected,
+    COUNT(*) FILTER (WHERE d.status = 'preauthorized')::INTEGER AS preauthorized,
+    COUNT(*) FILTER (WHERE d.status = 'noauth')::INTEGER        AS noauth
+FROM devices AS d
+INNER JOIN ownerships AS o
+    ON o.device_id = d.id AND o.unassigned_at IS NULL
+WHERE o.owner_id = $1::UUID
+`
+
+type OverviewDeviceCountsForOwnerRow struct {
+	Total         int32
+	Accepted      int32
+	Pending       int32
+	Rejected      int32
+	Preauthorized int32
+	Noauth        int32
+}
+
+// Regular-user dashboard counts. Scoped to devices the user
+// actively owns via the ownerships partial index (unassigned_at
+// IS NULL).
+func (q *Queries) OverviewDeviceCountsForOwner(ctx context.Context, ownerID uuid.UUID) (OverviewDeviceCountsForOwnerRow, error) {
+	row := q.db.QueryRow(ctx, overviewDeviceCountsForOwner, ownerID)
+	var i OverviewDeviceCountsForOwnerRow
+	err := row.Scan(
+		&i.Total,
+		&i.Accepted,
+		&i.Pending,
+		&i.Rejected,
+		&i.Preauthorized,
+		&i.Noauth,
+	)
+	return i, err
+}
+
+const overviewDeviceTypesForOrgs = `-- name: OverviewDeviceTypesForOrgs :many
+SELECT
+    device_type,
+    COUNT(*)::INTEGER AS count
+FROM devices
+WHERE organization_id = ANY($1::UUID[])
+  AND device_type IS NOT NULL
+  AND device_type <> ''
+GROUP BY device_type
+ORDER BY count DESC, device_type ASC
+LIMIT $2::INTEGER
+`
+
+type OverviewDeviceTypesForOrgsParams struct {
+	OrgIds []uuid.UUID
+	Top    int32
+}
+
+type OverviewDeviceTypesForOrgsRow struct {
+	DeviceType string
+	Count      int32
+}
+
+// Org-admin dashboard "Device types" card. Top N most-populous
+// device types in the caller's admin orgs. Empty/null device
+// types are filtered out.
+func (q *Queries) OverviewDeviceTypesForOrgs(ctx context.Context, arg OverviewDeviceTypesForOrgsParams) ([]OverviewDeviceTypesForOrgsRow, error) {
+	rows, err := q.db.Query(ctx, overviewDeviceTypesForOrgs, arg.OrgIds, arg.Top)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OverviewDeviceTypesForOrgsRow{}
+	for rows.Next() {
+		var i OverviewDeviceTypesForOrgsRow
+		if err := rows.Scan(&i.DeviceType, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

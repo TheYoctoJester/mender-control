@@ -623,6 +623,7 @@ func listingResponse(l channel.Listing) dto.ListingResponse {
 		DeviceTypes:       dt,
 		CreatedAt:         l.CreatedAt,
 		UpdatedAt:         l.UpdatedAt,
+		ImageURL:          ImageURLFor(l.ImageID),
 	}
 }
 
@@ -642,6 +643,7 @@ func channelResponse(c channel.Channel) dto.ChannelResponse {
 		Visible:     c.Visible,
 		CreatedAt:   c.CreatedAt,
 		UpdatedAt:   c.UpdatedAt,
+		ImageURL:    ImageURLFor(c.ImageID),
 	}
 }
 

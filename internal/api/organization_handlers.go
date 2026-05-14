@@ -52,6 +52,7 @@ func organizationResponse(o organization.Organization) dto.OrganizationResponse 
 		Description: o.Description,
 		CreatedAt:   o.CreatedAt,
 		UpdatedAt:   o.UpdatedAt,
+		ImageURL:    ImageURLFor(o.ImageID),
 	}
 }
 

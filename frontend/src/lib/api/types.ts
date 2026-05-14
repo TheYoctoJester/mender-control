@@ -151,6 +151,10 @@ export type Organization = {
   description: string;
   created_at: string;
   updated_at: string;
+  // image_url is the SPA-renderable URL for the org's avatar,
+  // or null when no image is attached. Always either an absolute
+  // URL (external CDN) or a same-origin /api/v1/images/<id> path.
+  image_url: string | null;
 };
 
 export type ListOrganizationsResponse = {
@@ -375,6 +379,7 @@ export type DeviceListItem = {
   created_at?: string;
   updated_at?: string;
   active_owner_id?: string | null;
+  image_url: string | null;
 };
 
 export type CreateClaimByKeyRequest = {
@@ -436,6 +441,7 @@ export type Listing = {
   device_types: string[];
   created_at: string;
   updated_at: string;
+  image_url: string | null;
 };
 
 export type ListListingsParams = {
@@ -466,6 +472,7 @@ export type Channel = {
   visible: boolean;
   created_at: string;
   updated_at: string;
+  image_url: string | null;
 };
 
 export type ListChannelsResponse = {

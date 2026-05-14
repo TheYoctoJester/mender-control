@@ -435,6 +435,7 @@ func deviceItemFromDomain(d device.Device) dto.DeviceItem {
 		CreatedAt:         d.CreatedAt,
 		UpdatedAt:         d.UpdatedAt,
 		ActiveOwnerID:     d.ActiveOwnerID,
+		ImageURL:          ImageURLFor(d.ImageID),
 	}
 }
 

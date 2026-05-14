@@ -376,6 +376,9 @@ type DeviceItem struct {
 	CreatedAt         time.Time         `json:"created_at"`
 	UpdatedAt         time.Time         `json:"updated_at"`
 	ActiveOwnerID     *uuid.UUID        `json:"active_owner_id"`
+	// ImageURL is the self-URL for an uploaded avatar
+	// (/api/v1/images/<id>), or nil when no image is attached.
+	ImageURL          *string           `json:"image_url"`
 }
 
 type ListDevicesResponse struct {
@@ -461,6 +464,7 @@ type ListingResponse struct {
 	DeviceTypes       []string  `json:"device_types"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+	ImageURL          *string   `json:"image_url"`
 }
 
 type ListListingsResponse struct {
@@ -491,6 +495,7 @@ type ChannelResponse struct {
 	Visible     bool      `json:"visible"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	ImageURL    *string   `json:"image_url"`
 }
 
 type ListChannelsResponse struct {
@@ -705,6 +710,7 @@ type OrganizationResponse struct {
 	Description string    `json:"description"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	ImageURL    *string   `json:"image_url"`
 }
 
 type ListOrganizationsResponse struct {

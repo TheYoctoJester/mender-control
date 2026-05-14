@@ -702,6 +702,40 @@ type OverviewMenderHealth struct {
 	DeviceSyncIntervalSeconds int `json:"device_sync_interval_seconds"`
 }
 
+// --- Role-scoped dashboards (org admin, regular user) ----------------------
+
+// OverviewDeviceTypeCount is one row in a "devices grouped by
+// device_type" breakdown. Used by the org-admin dashboard.
+type OverviewDeviceTypeCount struct {
+	DeviceType string `json:"device_type"`
+	Count      int    `json:"count"`
+}
+
+// OrgOverviewResponse backs GET /api/v1/org-overview. The caller's
+// admin_organization_ids are resolved server-side from session +
+// memberships; everything below is the aggregate across those orgs.
+// AdminOrgCount lets the SPA distinguish "you have no admin scope"
+// (render empty state) from "you have scope but no devices yet".
+type OrgOverviewResponse struct {
+	Devices            OverviewDeviceCounts      `json:"devices"`
+	DeviceTypes        []OverviewDeviceTypeCount `json:"device_types"`
+	PendingClaimsCount int                       `json:"pending_claims_count"`
+	RecentDeployments  []DeploymentItem          `json:"recent_deployments"`
+	AdminOrgCount      int                       `json:"admin_org_count"`
+	GeneratedAt        time.Time                 `json:"generated_at"`
+}
+
+// MyOverviewResponse backs GET /api/v1/me/overview. Device counts
+// are over the caller's actively-owned devices; pending claims are
+// the caller's own (claimant_id = caller); recent deployments are
+// the caller's last-initiated.
+type MyOverviewResponse struct {
+	Devices            OverviewDeviceCounts `json:"devices"`
+	PendingClaimsCount int                  `json:"pending_claims_count"`
+	RecentDeployments  []DeploymentItem     `json:"recent_deployments"`
+	GeneratedAt        time.Time            `json:"generated_at"`
+}
+
 // --- Organizations (slice 11) ---------------------------------------------
 
 type OrganizationResponse struct {

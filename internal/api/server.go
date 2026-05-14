@@ -227,6 +227,13 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/me/channels", s.handleListMyChannels)
 		g.Get("/api/v1/me/deployments", s.handleListMyDeployments)
 		g.Get("/api/v1/me/organizations", s.handleListMyOrganizations)
+		g.Get("/api/v1/me/overview", s.handleGetMyOverview)
+		// Org-admin landing-page aggregator. Authenticated rather
+		// than role-gated: it returns an empty payload (admin_org_count
+		// = 0) for callers with no admin memberships, matching the
+		// /me/inbox handler's "open to everyone, scoped to your
+		// admin orgs" shape.
+		g.Get("/api/v1/org-overview", s.handleGetOrgOverview)
 
 		// Organization detail + members. The OR-of-roles permission
 		// shape (platform admin OR org member/admin) doesn't fit the

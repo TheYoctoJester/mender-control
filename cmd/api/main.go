@@ -100,6 +100,7 @@ func run(configFile string) error {
 	deploymentRepo := postgres.NewDeploymentRepository(pool)
 	releaseRepo := postgres.NewReleaseRepository(pool)
 	overviewRepo := postgres.NewOverviewRepository(pool)
+	imageRepo := postgres.NewImageRepository(pool)
 
 	workerInserter, err := worker.NewInserter(pool)
 	if err != nil {
@@ -148,6 +149,7 @@ func run(configFile string) error {
 		Deployments:    deploymentRepo,
 		Releases:       releaseRepo,
 		Overview:       overviewRepo,
+		Images:         imageRepo,
 		WorkerInserter: workerInserter,
 		Logger:         logger,
 	})

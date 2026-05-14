@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
+	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/middleware"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
@@ -22,6 +23,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	domimage "github.com/TheYoctoJester/mender-control/internal/domain/image"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
@@ -32,6 +34,19 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/spa"
 	"github.com/TheYoctoJester/mender-control/internal/worker"
 )
+
+// ImageStore is the surface the API uses to read uploaded images and
+// to attach/detach them from entities. The postgres ImageRepository
+// implements all of these; tests can supply a fake.
+type ImageStore interface {
+	Get(ctx context.Context, id uuid.UUID) (domimage.Image, error)
+	GetMeta(ctx context.Context, id uuid.UUID) (domimage.Meta, error)
+	Upsert(ctx context.Context, in domimage.NewInput) (domimage.Image, error)
+	SetOrganizationImage(ctx context.Context, orgID uuid.UUID, imageID *uuid.UUID) error
+	SetDeviceImage(ctx context.Context, deviceID uuid.UUID, imageID *uuid.UUID) error
+	SetChannelImage(ctx context.Context, channelID uuid.UUID, imageID *uuid.UUID) error
+	SetListingImage(ctx context.Context, listingID uuid.UUID, imageID *uuid.UUID) error
+}
 
 // WorkerInserter is the narrow surface the API uses to enqueue
 // background jobs. The production implementation is *worker.Inserter;
@@ -67,6 +82,7 @@ type Server struct {
 	deployments    deployment.Repository
 	releases       release.Repository
 	overview       overview.Repository
+	images         ImageStore
 	workerInserter WorkerInserter
 	validator      *validator.Validate
 	logger         *slog.Logger
@@ -95,6 +111,7 @@ type ServerDeps struct {
 	Deployments    deployment.Repository
 	Releases       release.Repository
 	Overview       overview.Repository
+	Images         ImageStore
 	WorkerInserter WorkerInserter
 	Logger         *slog.Logger
 }
@@ -139,6 +156,7 @@ func NewServer(d ServerDeps) *Server {
 		deployments:    d.Deployments,
 		releases:       d.Releases,
 		overview:       d.Overview,
+		images:         d.Images,
 		workerInserter: d.WorkerInserter,
 		validator:      validator.New(validator.WithRequiredStructEnabled()),
 		logger:         d.Logger,
@@ -171,6 +189,11 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/readyz", s.readyz)
 	r.Post("/api/v1/auth/login", s.handleLogin)
 	r.Get("/api/v1/branding", s.handleGetBranding)
+	// Public image fetch. Images are content-addressed (etag = id)
+	// and immutable, so this lives outside the auth group — the
+	// LoginPage and any unauthenticated marketing/embed surface can
+	// render the branding logo.
+	r.Get("/api/v1/images/{id}", s.handleGetImage)
 	// Mender Server is the caller; signature-authenticated below.
 	// Sits outside the auth-required group on purpose (no session
 	// cookie, no CSRF token) and outside the admin group (Mender's
@@ -219,6 +242,15 @@ func (s *Server) Routes() http.Handler {
 		g.With(orgAdmin).Post("/api/v1/organizations/{id}/members", s.handleAddOrganizationMember)
 		g.With(orgAdmin).Patch("/api/v1/organizations/{id}/members/{user_id}", s.handleUpdateOrganizationMember)
 		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
+		g.With(orgAdmin).Put("/api/v1/organizations/{id}/image", s.handlePutOrganizationImage)
+		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/image", s.handleDeleteOrganizationImage)
+
+		// Device images. Permission (platform admin / org admin /
+		// active owner) is evaluated inline in the handler so that a
+		// member of the device's org without admin role gets a 404
+		// (mirroring the claim-accept pattern at claim_handlers.go).
+		g.Put("/api/v1/devices/{id}/image", s.handlePutDeviceImage)
+		g.Delete("/api/v1/devices/{id}/image", s.handleDeleteDeviceImage)
 
 		// Slice 11: /devices is now reachable by org admins too.
 		// The handler resolves the caller's scope (platform admin
@@ -302,6 +334,14 @@ func (s *Server) Routes() http.Handler {
 			a.Post("/api/v1/organizations", s.handleCreateOrganization)
 			a.Get("/api/v1/organizations", s.handleListOrganizations)
 			a.Delete("/api/v1/organizations/{id}", s.handleDeleteOrganization)
+
+			// Branding logo + admin-curated entity images.
+			a.Put("/api/v1/system/branding-logo", s.handlePutBrandingLogo)
+			a.Delete("/api/v1/system/branding-logo", s.handleDeleteBrandingLogo)
+			a.Put("/api/v1/channels/{id}/image", s.handlePutChannelImage)
+			a.Delete("/api/v1/channels/{id}/image", s.handleDeleteChannelImage)
+			a.Put("/api/v1/listings/{id}/image", s.handlePutListingImage)
+			a.Delete("/api/v1/listings/{id}/image", s.handleDeleteListingImage)
 		})
 	})
 

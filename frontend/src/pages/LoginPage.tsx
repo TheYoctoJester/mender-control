@@ -9,6 +9,7 @@ import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useBranding } from "../lib/queries/branding";
 import { Field, Input } from "../lib/ui/Input";
+import { MenderLogo } from "../lib/ui/MenderLogo";
 import { PasswordInput } from "../lib/ui/PasswordInput";
 import { ApiError } from "../lib/api/client";
 
@@ -102,14 +103,7 @@ export function LoginPage() {
               }}
             />
           ) : useBundledMark ? (
-            <img
-              src="/mender-logo.svg"
-              alt="Mender"
-              className="h-8 w-auto"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = "none";
-              }}
-            />
+            <MenderLogo className="h-8 w-auto" />
           ) : (
             <span className="font-display text-xl font-bold tracking-tight text-ink dark:text-slate-100">
               {branding.product_name}

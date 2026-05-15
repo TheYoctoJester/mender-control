@@ -3,6 +3,7 @@ import { useAuth } from "../auth/hooks";
 import { roleHome } from "../auth/routes";
 import { useBranding } from "../queries/branding";
 import { cn } from "./cn";
+import { MenderLogo } from "./MenderLogo";
 
 // BrandLogo renders the configured logo + product name as a link
 // to the caller's role-default home (platform admin → /overview,
@@ -51,14 +52,7 @@ export function BrandLogo({ className }: { className?: string }) {
           }}
         />
       ) : useBundledMark ? (
-        <img
-          src="/mender-logo.svg"
-          alt="Mender"
-          className="h-7 w-auto"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).style.display = "none";
-          }}
-        />
+        <MenderLogo className="h-7 w-auto" />
       ) : (
         <span className="font-display text-base font-bold tracking-tight text-ink dark:text-slate-100">
           {branding.product_name}

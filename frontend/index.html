@@ -6,6 +6,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <title>Mender Control</title>
+    <script>
+      // FOUC-safe theme bootstrap. Reads the user's stored override
+      // (light / dark / auto) before the SPA bundle parses so the
+      // first paint already matches. Mirrored at runtime by
+      // src/lib/ui/theme.ts.
+      (function () {
+        try {
+          var t = localStorage.getItem("mc:theme") || "auto";
+          var dark = t === "dark" ||
+            (t === "auto" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
     <div id="root"></div>

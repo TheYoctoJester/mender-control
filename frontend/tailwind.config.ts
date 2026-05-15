@@ -13,6 +13,12 @@ const fallbackSans = [
 
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  // Dark mode is gated on a `dark` class on <html> so the user-menu
+  // theme switch (Light/Dark/Auto) can override the OS preference.
+  // The class is applied by a small inline bootstrap in index.html
+  // before React mounts (FOUC-safe), then kept in sync at runtime by
+  // useTheme().
+  darkMode: "class",
   theme: {
     extend: {
       fontFamily: {

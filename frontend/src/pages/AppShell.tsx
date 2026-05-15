@@ -17,6 +17,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../lib/ui/Menu";
+import { ThemeMenuItems } from "../lib/ui/ThemeMenuItems";
 import { cn } from "../lib/ui/cn";
 import { ApiError } from "../lib/api/client";
 
@@ -277,6 +278,8 @@ function UserMenu({
         <MenuLabel>Signed in</MenuLabel>
         <MenuItem onSelect={onViewAsEndUser}>View as end user</MenuItem>
         <MenuItem onSelect={onImpersonate}>Impersonate user…</MenuItem>
+        <MenuSeparator />
+        <ThemeMenuItems />
         <MenuSeparator />
         <MenuItem destructive onSelect={onLogout}>
           Sign out

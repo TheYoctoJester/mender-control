@@ -11,6 +11,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../lib/ui/Menu";
+import { ThemeMenuItems } from "../lib/ui/ThemeMenuItems";
 import { cn } from "../lib/ui/cn";
 
 // End-user nav. The flat /me/listings view stays routable for
@@ -188,6 +189,8 @@ function UserMenu({
             <MenuSeparator />
           </>
         ) : null}
+        <ThemeMenuItems />
+        <MenuSeparator />
         <MenuItem destructive onSelect={onLogout}>
           Sign out
         </MenuItem>

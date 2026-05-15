@@ -34,6 +34,8 @@ import { useAuth } from "./lib/auth/hooks";
 import { isAdminLike, roleHome } from "./lib/auth/routes";
 import { useBrandedTitle } from "./lib/ui/useBrandedTitle";
 import { useBrandTheme } from "./lib/ui/useBrandTheme";
+import { useEffect } from "react";
+import { installThemeSync } from "./lib/ui/theme";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, status } = useAuth();
@@ -82,6 +84,9 @@ function RoleHomeRedirect() {
 export function App() {
   useBrandedTitle();
   useBrandTheme();
+  // Subscribe to OS prefers-color-scheme changes so an "Auto"
+  // override repaints when the system flips. Idempotent.
+  useEffect(() => installThemeSync(), []);
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />

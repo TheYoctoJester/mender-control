@@ -97,6 +97,25 @@ function DeviceDetail({ device }: { device: DeviceListItem }) {
             mono
           />
         </CardBody>
+        {device.groups && device.groups.length > 0 ? (
+          <CardBody>
+            <div className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Groups
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {device.groups.map((g) => (
+                <Link
+                  key={g.id}
+                  to={`/me/devices?group_id=${encodeURIComponent(g.id)}`}
+                  className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                  title={`Filter your devices by ${g.name}`}
+                >
+                  {g.name}
+                </Link>
+              ))}
+            </div>
+          </CardBody>
+        ) : null}
         <CardBody>
           <ImageUploader
             label="Image"

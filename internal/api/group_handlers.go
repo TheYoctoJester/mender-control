@@ -11,6 +11,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/group"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
@@ -262,7 +263,7 @@ func (s *Server) handleListGroupDevices(w http.ResponseWriter, r *http.Request) 
 	for _, m := range mp.Items {
 		deviceIDs = append(deviceIDs, m.DeviceID)
 	}
-	items := make([]dto.DeviceItem, 0, len(deviceIDs))
+	devs := make([]device.Device, 0, len(deviceIDs))
 	for _, devID := range deviceIDs {
 		d, err := s.devices.Get(r.Context(), devID)
 		if err != nil {
@@ -270,7 +271,14 @@ func (s *Server) handleListGroupDevices(w http.ResponseWriter, r *http.Request) 
 			// delete. Skip silently.
 			continue
 		}
-		items = append(items, deviceItemForAdmin(d))
+		devs = append(devs, d)
+	}
+	groupsByDevice := s.lookupGroupsForDevices(r, devs)
+	items := make([]dto.DeviceItem, 0, len(devs))
+	for _, d := range devs {
+		item := deviceItemForAdmin(d)
+		item.Groups = groupsByDevice[d.ID]
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, dto.ListDevicesResponse{
 		Items:      items,

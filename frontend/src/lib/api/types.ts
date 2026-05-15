@@ -414,6 +414,10 @@ export type DeviceListItem = {
   updated_at?: string;
   active_owner_id?: string | null;
   image_url: string | null;
+  // groups is the list of device groups this row is a member of,
+  // name-sorted. Empty when the device is in no groups. The same
+  // shape ships on /devices (admin) and /me/devices (end-user).
+  groups: GroupRef[];
 };
 
 export type CreateClaimByKeyRequest = {

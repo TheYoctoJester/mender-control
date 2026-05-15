@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useListMyDevices } from "../lib/queries/myDevices";
 import { useCancelMyClaim, useCreateClaimByKey, useMyClaims } from "../lib/queries/claims";
 import { useMyOrganizations } from "../lib/queries/organizations";
+import { useMyGroups } from "../lib/queries/groups";
 import { useAuth } from "../lib/auth/hooks";
 import { isAdminLike } from "../lib/auth/routes";
 import { ApiError } from "../lib/api/client";
@@ -16,7 +17,7 @@ import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { useUrlFilter } from "../lib/ui/useUrlFilter";
-import type { DeviceClaim, DeviceStatus } from "../lib/api/types";
+import type { DeviceClaim, DeviceStatus, GroupRef } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
 
 const statusTone = {
@@ -33,14 +34,17 @@ export function MyDevicesPage() {
   // URL-backed so the dashboard's drill-down arrives pre-filtered.
   const [status, setStatus] = useUrlFilter<DeviceStatus | "">("status");
   const [deviceType, setDeviceType] = useUrlFilter<string>("device_type");
+  const [groupID, setGroupID] = useUrlFilter<string>("group_id");
   // Debounce so each keystroke doesn't fire a fetch.
   const debouncedSearch = useDebouncedValue(search);
   const debouncedDeviceType = useDebouncedValue(deviceType);
 
+  const myGroups = useMyGroups();
   const { data, isLoading, isError, error } = useListMyDevices({
     q: debouncedSearch || undefined,
     status: status || undefined,
     device_type: debouncedDeviceType || undefined,
+    group_id: groupID || undefined,
     page_size: 50,
   });
 
@@ -110,6 +114,22 @@ export function MyDevicesPage() {
                 />
               </Field>
             </div>
+            <div className="w-56">
+              <Field label="Group" htmlFor="md-group">
+                <Select
+                  id="md-group"
+                  value={groupID}
+                  onChange={(e) => setGroupID(e.target.value)}
+                >
+                  <option value="">Any</option>
+                  {(myGroups.data?.items ?? []).map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
           </div>
         </CardBody>
       </Card>
@@ -156,6 +176,7 @@ export function MyDevicesPage() {
                     <Th>Device</Th>
                     <Th>Status</Th>
                     <Th>Type</Th>
+                    <Th>Groups</Th>
                     <Th>Artifact</Th>
                     <Th>Last seen</Th>
                   </tr>
@@ -179,6 +200,9 @@ export function MyDevicesPage() {
                         <Pill tone={statusTone[d.status] ?? "neutral"}>{d.status}</Pill>
                       </Td>
                       <Td>{d.device_type || "—"}</Td>
+                      <Td>
+                        <DeviceGroupPills groups={d.groups} />
+                      </Td>
                       <Td>{d.installed_artifact || "—"}</Td>
                       <Td>
                         <span className="font-mono text-xs">{formatTimestamp(d.last_seen_at)}</span>
@@ -346,6 +370,29 @@ function ClaimByKeyDialog({ open, onClose }: { open: boolean; onClose: () => voi
 // be invisible until the admin accepts. Card is hidden when
 // there are no pending rows so it doesn't add chrome to the
 // common case.
+// DeviceGroupPills renders the device's group memberships as a
+// horizontal row of neutral pills. Empty list collapses to an em
+// dash so the column reads cleanly when the device isn't in any
+// group. The pills are read-only — end users navigate to /groups
+// or filter via the Group dropdown rather than mutating from here.
+function DeviceGroupPills({ groups }: { groups: GroupRef[] }) {
+  if (!groups || groups.length === 0) {
+    return <span className="text-xs text-slate-400">—</span>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1">
+      {groups.map((g) => (
+        <span
+          key={g.id}
+          className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+        >
+          {g.name}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function PendingClaimsCard() {
   const myClaims = useMyClaims({});
   const pending = (myClaims.data?.items ?? []).filter((c) => c.status === "pending");

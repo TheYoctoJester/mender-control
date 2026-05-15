@@ -379,6 +379,13 @@ type DeviceItem struct {
 	// ImageURL is the self-URL for an uploaded avatar
 	// (/api/v1/images/<id>), or nil when no image is attached.
 	ImageURL *string `json:"image_url"`
+	// Groups is the list of device groups this device currently
+	// belongs to, in name-sorted order. Populated by handlers
+	// that list or fetch devices; empty (not nil) when the
+	// device is in no groups. Same shape on admin and /me
+	// surfaces — regular members were granted read visibility
+	// of their owned devices' group memberships.
+	Groups []GroupRef `json:"groups"`
 }
 
 type ListDevicesResponse struct {

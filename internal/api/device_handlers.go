@@ -422,14 +422,49 @@ func (s *Server) respondDeviceList(w http.ResponseWriter, r *http.Request, filte
 		return
 	}
 	items := make([]dto.DeviceItem, 0, len(page.Items))
+	groupsByDevice := s.lookupGroupsForDevices(r, page.Items)
 	for _, d := range page.Items {
-		items = append(items, deviceItemForAdmin(d))
+		item := deviceItemForAdmin(d)
+		item.Groups = groupsByDevice[d.ID]
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, dto.ListDevicesResponse{
 		Items:      items,
 		NextCursor: page.NextCursor,
 		Total:      page.Total,
 	})
+}
+
+// lookupGroupsForDevices batches a (device id → []GroupRef) lookup
+// for a list response. Errors are logged-and-swallowed: a group-
+// repo hiccup must not 500 the whole device list. Every returned
+// map entry is non-nil (empty slice when there are no groups) so
+// the JSON shape stays consistent.
+func (s *Server) lookupGroupsForDevices(r *http.Request, items []device.Device) map[uuid.UUID][]dto.GroupRef {
+	out := make(map[uuid.UUID][]dto.GroupRef, len(items))
+	for _, d := range items {
+		out[d.ID] = []dto.GroupRef{}
+	}
+	if len(items) == 0 || s.groups == nil {
+		return out
+	}
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, d := range items {
+		ids = append(ids, d.ID)
+	}
+	resolved, err := s.groups.ListGroupsForDevices(r.Context(), ids)
+	if err != nil {
+		s.logger.WarnContext(r.Context(), "list groups for devices failed", "err", err)
+		return out
+	}
+	for id, gs := range resolved {
+		refs := make([]dto.GroupRef, 0, len(gs))
+		for _, g := range gs {
+			refs = append(refs, dto.GroupRef{ID: g.ID, Name: g.Name})
+		}
+		out[id] = refs
+	}
+	return out
 }
 
 // deviceItemFromDomain produces the end-user-safe projection of a

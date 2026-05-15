@@ -257,8 +257,11 @@ func (s *Server) handleListMyDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]dto.DeviceItem, 0, len(page.Items))
+	groupsByDevice := s.lookupGroupsForDevices(r, page.Items)
 	for _, d := range page.Items {
-		items = append(items, deviceItemFromDomain(d))
+		item := deviceItemFromDomain(d)
+		item.Groups = groupsByDevice[d.ID]
+		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, dto.ListDevicesResponse{
 		Items:      items,

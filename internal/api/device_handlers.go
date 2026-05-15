@@ -270,6 +270,21 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 	d.OrganizationID = req.OrganizationID
 	s.recordDeviceOrgSet(r, id, previousOrgID, req.OrganizationID, "admin_patch")
 
+	// Wipe any group memberships that no longer match the device's
+	// current org (groups are org-scoped; cross-org membership is
+	// invalid at the API edge). A nil target org wipes all
+	// memberships — uncategorized devices cannot be in any group.
+	// Not wrapped in a transaction with SetOrganization: in the
+	// crash window between the two writes the worst case is a
+	// brief degraded state where stale rows surface until the
+	// next move; AddMember refuses to re-add them in the
+	// meantime via ErrDeviceOrgMismatch.
+	if affected, gErr := s.groups.RemoveDeviceFromGroupsNotInOrg(r.Context(), id, req.OrganizationID); gErr == nil {
+		for _, gid := range affected {
+			s.recordGroupMemberAutoRemove(r, gid, id, previousOrgID, req.OrganizationID, "device_org_changed")
+		}
+	}
+
 	// If we moved into a concrete org and an active ownership
 	// exists whose owner isn't a member, unassign so the cross-
 	// org invariant holds. PATCHing to uncategorized doesn't

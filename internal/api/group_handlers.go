@@ -438,6 +438,31 @@ func writeGroupError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// recordGroupMemberAutoRemove emits a group.member.auto_remove
+// event when the device-org-change cascade kicks a device out of
+// a group. Metadata carries device_id, previous_org_id,
+// new_org_id (both nullable), and a stable reason string.
+func (s *Server) recordGroupMemberAutoRemove(r *http.Request, groupID, deviceID uuid.UUID, prev, next *uuid.UUID, reason string) {
+	if s.auditSvc == nil {
+		return
+	}
+	actorID, actorEmail, impMD := auditActor(r.Context())
+	md := map[string]any{
+		"device_id":       deviceID.String(),
+		"previous_org_id": uuidPtrString(prev),
+		"new_org_id":      uuidPtrString(next),
+		"reason":          reason,
+	}
+	s.auditSvc.Record(r.Context(), audit.Input{
+		ActorID:    actorID,
+		ActorEmail: actorEmail,
+		Action:     audit.ActionGroupMemberAutoRemove,
+		Subject:    audit.Subject{Type: audit.SubjectGroup, ID: groupID.String()},
+		Severity:   audit.SeverityInfo,
+		Metadata:   mergeImpersonationMD(md, impMD),
+	})
+}
+
 // recordGroupEvent emits a group.* audit event. The label slot
 // carries the group's name (for create/update/delete); membership
 // events leave it empty and surface the device id via metadata.

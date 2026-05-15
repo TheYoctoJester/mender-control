@@ -436,6 +436,11 @@ export type ListDevicesParams = {
   device_type?: string;
   q?: string;
   has_owner?: boolean;
+  organization_id?: string;
+  // group_id narrows the list to devices that are members of the
+  // named group. The server validates UUID-shape and 400s on a
+  // malformed value, so the SPA can always pass a raw param.
+  group_id?: string;
   page_size?: number;
   cursor?: string;
   sort_by?: "created_at" | "last_seen_at" | "name";

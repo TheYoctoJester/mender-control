@@ -19,6 +19,7 @@ const ADMIN_PREFIXES = [
   "/listings",
   "/deployments",
   "/organizations",
+  "/groups",
   "/inbox",
 ];
 
@@ -32,6 +33,7 @@ const ORG_ADMIN_PREFIXES = [
   "/dashboard",
   "/devices",
   "/organizations",
+  "/groups",
   "/inbox",
 ];
 

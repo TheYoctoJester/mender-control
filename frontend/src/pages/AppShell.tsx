@@ -46,6 +46,7 @@ const platformAdminSections: NavSection[] = [
       { to: "/devices", label: "Devices" },
       { to: "/users", label: "Users" },
       { to: "/organizations", label: "Organizations" },
+      { to: "/groups", label: "Groups" },
       { to: "/audit", label: "Audit log" },
     ],
   },
@@ -78,6 +79,7 @@ const orgAdminSections: NavSection[] = [
       { to: "/dashboard", label: "Dashboard" },
       { to: "/inbox", label: "Inbox", badgeKey: "inbox" },
       { to: "/devices", label: "Devices" },
+      { to: "/groups", label: "Groups" },
     ],
   },
 ];

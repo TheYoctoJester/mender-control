@@ -19,6 +19,8 @@ import { ChannelsPage } from "./pages/ChannelsPage";
 import { ChannelDetailPage } from "./pages/ChannelDetailPage";
 import { OrganizationsPage } from "./pages/OrganizationsPage";
 import { OrganizationDetailPage } from "./pages/OrganizationDetailPage";
+import { GroupsPage } from "./pages/GroupsPage";
+import { GroupDetailPage } from "./pages/GroupDetailPage";
 import { InboxPage } from "./pages/InboxPage";
 import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { DeploymentDetailPage } from "./pages/DeploymentDetailPage";
@@ -119,6 +121,8 @@ export function App() {
         <Route path="channels/:id" element={<ChannelDetailPage />} />
         <Route path="organizations" element={<OrganizationsPage />} />
         <Route path="organizations/:id" element={<OrganizationDetailPage />} />
+        <Route path="groups" element={<GroupsPage />} />
+        <Route path="groups/:id" element={<GroupDetailPage />} />
         <Route path="inbox" element={<InboxPage />} />
         <Route path="deployments" element={<DeploymentsPage />} />
         <Route path="deployments/:id" element={<DeploymentDetailPage mode="admin" />} />

@@ -55,9 +55,9 @@ export function EndUserShell() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex h-screen flex-col overflow-hidden">
       <ImpersonationBanner />
-      <div className="flex flex-1">
+      <div className="flex flex-1 min-h-0">
         {/* Desktop sidebar — same shape as the admin shell. */}
         <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
@@ -92,7 +92,7 @@ export function EndUserShell() {
         {/* Main column. Mobile gets a top bar with brand + dropdown
             above a flat wrapping nav strip — same fallback as the
             admin shell's md- breakpoint. */}
-        <div className="flex flex-1 flex-col">
+        <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
           <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
             <BrandLogo />
             <UserMenu

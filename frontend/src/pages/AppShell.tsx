@@ -128,7 +128,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <ImpersonationBanner />
       <div className="flex flex-1 min-h-0">
         {/* Desktop sidebar. Hidden on small viewports; the top bar

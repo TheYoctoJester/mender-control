@@ -107,6 +107,23 @@ func testServerWithDevices(
 		}
 		return d.OrganizationID, true
 	})
+	// Mirror the production EXISTS subquery: the device fake's
+	// GroupIDs filter consults the group fake to decide whether a
+	// device is in any of the requested groups.
+	deviceFake.SetGroupMembershipLookup(func(deviceID uuid.UUID, groupIDs []uuid.UUID) bool {
+		gs, err := groupFake.ListGroupsForDevice(context.Background(), deviceID)
+		if err != nil {
+			return false
+		}
+		for _, want := range groupIDs {
+			for _, g := range gs {
+				if g.ID == want {
+					return true
+				}
+			}
+		}
+		return false
+	})
 	claimFake := claim.NewFake()
 	deploymentFake := deployment.NewFake()
 	releaseFake := release.NewFake()

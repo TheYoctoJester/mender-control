@@ -204,6 +204,9 @@ func (r *DeviceRepository) List(ctx context.Context, filter device.ListFilter) (
 	if len(filter.OrganizationIDs) > 0 {
 		params.OrganizationIds = append(params.OrganizationIds, filter.OrganizationIDs...)
 	}
+	if len(filter.GroupIDs) > 0 {
+		params.GroupIds = append(params.GroupIds, filter.GroupIDs...)
+	}
 	if !cursor.K.IsZero() {
 		params.CursorCreatedAt = toTimestamptz(cursor.K)
 		id := cursor.I
@@ -260,6 +263,9 @@ func (r *DeviceRepository) ListMine(ctx context.Context, userID uuid.UUID, filte
 	if filter.Search != "" {
 		s := filter.Search
 		params.Search = &s
+	}
+	if len(filter.GroupIDs) > 0 {
+		params.GroupIds = append(params.GroupIds, filter.GroupIDs...)
 	}
 	if !cursor.K.IsZero() {
 		params.CursorCreatedAt = toTimestamptz(cursor.K)

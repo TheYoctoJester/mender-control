@@ -101,6 +101,14 @@ WHERE
         OR d.organization_id = ANY(sqlc.narg(organization_ids)::UUID[])
     )
     AND (
+        sqlc.narg(group_ids)::UUID[] IS NULL
+        OR EXISTS (
+            SELECT 1 FROM device_group_members m
+            WHERE m.device_id = d.id
+              AND m.group_id = ANY(sqlc.narg(group_ids)::UUID[])
+        )
+    )
+    AND (
         sqlc.narg(cursor_created_at)::TIMESTAMPTZ IS NULL
         OR (d.created_at, d.id) < (sqlc.narg(cursor_created_at)::TIMESTAMPTZ, sqlc.narg(cursor_id)::UUID)
     )
@@ -150,6 +158,14 @@ WHERE
     AND (
         sqlc.narg(search)::TEXT IS NULL
         OR d.search_text ILIKE '%' || sqlc.narg(search)::TEXT || '%'
+    )
+    AND (
+        sqlc.narg(group_ids)::UUID[] IS NULL
+        OR EXISTS (
+            SELECT 1 FROM device_group_members m
+            WHERE m.device_id = d.id
+              AND m.group_id = ANY(sqlc.narg(group_ids)::UUID[])
+        )
     )
     AND (
         sqlc.narg(cursor_created_at)::TIMESTAMPTZ IS NULL

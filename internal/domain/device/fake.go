@@ -17,16 +17,31 @@ import (
 // table is held inline (rather than via an injected ownership repo) so
 // the fake stays a single, dependency-free type.
 type Fake struct {
-	mu      sync.Mutex
-	devices map[uuid.UUID]Device
-	owners  map[uuid.UUID]uuid.UUID // device_id -> active owner_id
+	mu        sync.Mutex
+	devices   map[uuid.UUID]Device
+	owners    map[uuid.UUID]uuid.UUID // device_id -> active owner_id
+	groupLook func(deviceID uuid.UUID, groupIDs []uuid.UUID) bool
 }
 
 func NewFake() *Fake {
 	return &Fake{
 		devices: map[uuid.UUID]Device{},
 		owners:  map[uuid.UUID]uuid.UUID{},
+		groupLook: func(_ uuid.UUID, _ []uuid.UUID) bool {
+			return false
+		},
 	}
+}
+
+// SetGroupMembershipLookup wires a (device id, group ids) → bool
+// function the fake uses to apply the GroupIDs filter. Tests that
+// don't exercise group filtering can leave the default in place;
+// the default rejects every match so List with non-empty GroupIDs
+// returns an empty result instead of leaking unfiltered rows.
+func (f *Fake) SetGroupMembershipLookup(fn func(deviceID uuid.UUID, groupIDs []uuid.UUID) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.groupLook = fn
 }
 
 // SetActiveOwner records the active owner of a device for List filter
@@ -176,6 +191,9 @@ func (f *Fake) ListMine(_ context.Context, userID uuid.UUID, filter ListFilter) 
 				continue
 			}
 		}
+		if len(filter.GroupIDs) > 0 && !f.groupLook(d.ID, filter.GroupIDs) {
+			continue
+		}
 		o := ownerID
 		d.ActiveOwnerID = &o
 		out = append(out, d)
@@ -238,6 +256,9 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Devic
 			if !match {
 				continue
 			}
+		}
+		if len(filter.GroupIDs) > 0 && !f.groupLook(d.ID, filter.GroupIDs) {
+			continue
 		}
 		if hasOwner {
 			o := ownerID

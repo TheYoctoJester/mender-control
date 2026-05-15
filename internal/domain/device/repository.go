@@ -66,6 +66,11 @@ type ListFilter struct {
 	HasOwner        *bool
 	OwnerID         *uuid.UUID
 	OrganizationIDs []uuid.UUID
+	// GroupIDs restricts results to devices that are members of at
+	// least one of the supplied groups. Empty/nil means "no group
+	// restriction". A non-empty value composes with the other
+	// filter knobs (status, owner, etc.) by intersection.
+	GroupIDs []uuid.UUID
 	pagination.PageRequest
 }
 

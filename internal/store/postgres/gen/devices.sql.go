@@ -193,11 +193,19 @@ WHERE
         OR d.organization_id = ANY($7::UUID[])
     )
     AND (
-        $8::TIMESTAMPTZ IS NULL
-        OR (d.created_at, d.id) < ($8::TIMESTAMPTZ, $9::UUID)
+        $8::UUID[] IS NULL
+        OR EXISTS (
+            SELECT 1 FROM device_group_members m
+            WHERE m.device_id = d.id
+              AND m.group_id = ANY($8::UUID[])
+        )
+    )
+    AND (
+        $9::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < ($9::TIMESTAMPTZ, $10::UUID)
     )
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT $10::INTEGER
+LIMIT $11::INTEGER
 `
 
 type ListDevicesParams struct {
@@ -208,6 +216,7 @@ type ListDevicesParams struct {
 	OwnerID         *uuid.UUID
 	OrganizationID  *uuid.UUID
 	OrganizationIds []uuid.UUID
+	GroupIds        []uuid.UUID
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
@@ -245,6 +254,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 		arg.OwnerID,
 		arg.OrganizationID,
 		arg.OrganizationIds,
+		arg.GroupIds,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -302,11 +312,19 @@ WHERE
         OR d.search_text ILIKE '%' || $4::TEXT || '%'
     )
     AND (
-        $5::TIMESTAMPTZ IS NULL
-        OR (d.created_at, d.id) < ($5::TIMESTAMPTZ, $6::UUID)
+        $5::UUID[] IS NULL
+        OR EXISTS (
+            SELECT 1 FROM device_group_members m
+            WHERE m.device_id = d.id
+              AND m.group_id = ANY($5::UUID[])
+        )
+    )
+    AND (
+        $6::TIMESTAMPTZ IS NULL
+        OR (d.created_at, d.id) < ($6::TIMESTAMPTZ, $7::UUID)
     )
 ORDER BY d.created_at DESC, d.id DESC
-LIMIT $7::INTEGER
+LIMIT $8::INTEGER
 `
 
 type ListMyDevicesParams struct {
@@ -314,6 +332,7 @@ type ListMyDevicesParams struct {
 	Status          *string
 	DeviceType      *string
 	Search          *string
+	GroupIds        []uuid.UUID
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
@@ -355,6 +374,7 @@ func (q *Queries) ListMyDevices(ctx context.Context, arg ListMyDevicesParams) ([
 		arg.Status,
 		arg.DeviceType,
 		arg.Search,
+		arg.GroupIds,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.PageSize,

@@ -403,6 +403,15 @@ func parseDeviceFilter(w http.ResponseWriter, r *http.Request) (device.ListFilte
 		}
 		filter.PageSize = n
 	}
+	if v := q.Get("group_id"); v != "" {
+		gid, err := uuid.Parse(v)
+		if err != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed,
+				"group_id: must be a UUID")
+			return device.ListFilter{}, false
+		}
+		filter.GroupIDs = []uuid.UUID{gid}
+	}
 	return filter, true
 }
 

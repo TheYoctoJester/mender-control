@@ -1469,6 +1469,38 @@ func TestPatchSystemConfig_RejectsTooSmallInterval(t *testing.T) {
 	}
 }
 
+// Empty product_name is intentionally allowed so admins can clear
+// the brand name and let the bundled Mender logo stand alone. Lock
+// that contract in — a future PR retightening the validator to
+// `min=1` would silently break the "logo-only" branding flow.
+func TestPatchSystemConfig_AcceptsEmptyProductName(t *testing.T) {
+	srv, repo, _, sysconfigFake, _, _ := testServerFull(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	empty := ""
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPatch, srv.URL+"/api/v1/system/config", session, csrf,
+		dto.PatchSystemConfigRequest{Branding: &dto.PatchBranding{ProductName: &empty}}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var got dto.SystemConfigResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Branding.ProductName != "" {
+		t.Errorf("response product_name = %q, want empty string", got.Branding.ProductName)
+	}
+	stored := sysconfigFake.Snapshot()
+	if stored.BrandingProductName != "" {
+		t.Errorf("persisted product_name = %q, want empty string", stored.BrandingProductName)
+	}
+}
+
 func TestSystemMenderTest_RequiresBody(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)

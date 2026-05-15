@@ -341,7 +341,7 @@ type PatchBranding struct {
 	PrimaryColor   *string `json:"primary_color"   validate:"omitempty,hexcolor"`
 	SecondaryColor *string `json:"secondary_color" validate:"omitempty,hexcolor"`
 	LogoURL        *string `json:"logo_url"        validate:"omitempty,url|len=0"`
-	ProductName    *string `json:"product_name"    validate:"omitempty,min=1,max=128"`
+	ProductName    *string `json:"product_name"    validate:"omitempty,max=128"`
 }
 
 type PatchOperational struct {

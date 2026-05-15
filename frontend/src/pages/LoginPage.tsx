@@ -84,7 +84,7 @@ export function LoginPage() {
     }
   }
 
-  const isDefaultName = branding.product_name === "Mender Control";
+  const useBundledMark = !branding.logo_url && branding.product_name === "";
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
@@ -101,11 +101,14 @@ export function LoginPage() {
                 (e.currentTarget as HTMLImageElement).style.display = "none";
               }}
             />
-          ) : isDefaultName ? (
+          ) : useBundledMark ? (
             <img
-              src="/mender-control-wordmark.svg"
-              alt={branding.product_name}
+              src="/mender-logo.svg"
+              alt="Mender"
               className="h-8 w-auto"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = "none";
+              }}
             />
           ) : (
             <span className="font-display text-xl font-bold tracking-tight text-ink dark:text-slate-100">

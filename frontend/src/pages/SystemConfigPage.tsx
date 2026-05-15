@@ -22,7 +22,7 @@ const schema = z.object({
     primary_color: hexColor,
     secondary_color: hexColor,
     logo_url: z.string().url("Must be a URL").or(z.literal("")),
-    product_name: z.string().min(1, "Required").max(128, "Max 128 characters"),
+    product_name: z.string().max(128, "Max 128 characters"),
   }),
   operational: z.object({
     poll_base_interval_seconds: z.coerce.number().int().positive(),

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useListDeployments } from "../lib/queries/deployments";
+import { useBranding } from "../lib/queries/branding";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -20,10 +21,15 @@ const statusTone: Record<DeploymentStatus, "neutral" | "success" | "warning" | "
 
 export function DeploymentsPage() {
   const [status, setStatus] = useState<DeploymentStatus | "">("");
+  const { branding } = useBranding();
   const list = useListDeployments({
     status: status || undefined,
     page_size: 50,
   });
+  // Admin can rename or clear the product name; the description copy
+  // tracks branding so a renamed deployment doesn't claim to be from
+  // "Mender Control" when the admin called it something else.
+  const productName = branding.product_name || "Mender";
 
   return (
     <div className="flex flex-col gap-4">
@@ -31,7 +37,7 @@ export function DeploymentsPage() {
         <CardHeader>
           <CardTitle>Deployments</CardTitle>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Rollouts initiated through Mender Control. Status updates polled from Mender Server.
+            Rollouts initiated through {productName}. Status updates polled from Mender Server.
           </p>
         </CardHeader>
         <CardBody>

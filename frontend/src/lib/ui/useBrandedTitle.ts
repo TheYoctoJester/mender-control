@@ -37,6 +37,9 @@ export function useBrandedTitle() {
   useEffect(() => {
     if (typeof document === "undefined") return;
     const page = pageTitleFor(location.pathname);
-    document.title = page ? `${page} — ${branding.product_name}` : branding.product_name;
+    // Admin can clear the product name; fall back to "Mender" so the
+    // browser tab never reads "Devices — " or sits empty.
+    const product = branding.product_name || "Mender";
+    document.title = page ? `${page} — ${product}` : product;
   }, [branding.product_name, location.pathname]);
 }

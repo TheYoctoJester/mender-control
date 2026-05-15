@@ -10,7 +10,11 @@ import {
   useUpdateGroup,
 } from "../lib/queries/groups";
 import { useListDevices } from "../lib/queries/devices";
+import { useListListings } from "../lib/queries/channels";
+import { useListMyListings } from "../lib/queries/myListings";
+import { useAuth } from "../lib/auth/hooks";
 import { useMyOrganizations } from "../lib/queries/organizations";
+import { DeployDialog } from "../lib/ui/DeployDialog";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
@@ -20,7 +24,7 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp } from "../lib/format";
-import type { DeviceListItem } from "../lib/api/types";
+import type { DeviceListItem, Listing } from "../lib/api/types";
 
 // GroupDetailPage shows one group's metadata + its device list,
 // with add/remove controls visible only to admins of the group's
@@ -114,7 +118,112 @@ export function GroupDetailPage() {
       </Card>
 
       <DevicesCard groupID={g.id} orgID={g.organization_id} canManage={isAdminOfOrg} />
+
+      {isAdminOfOrg ? <DeployCard groupID={g.id} /> : null}
     </div>
+  );
+}
+
+// DeployCard is the slice's deploy-from-group shortcut. It fetches
+// the group's current device set and the listings the caller can
+// see, intersects on device_types so the admin only sees real
+// candidates, and hands off to DeployDialog with the group's
+// devices pre-selected. The actual deployment uses the existing
+// /api/v1/deployments endpoint — no new backend surface.
+function DeployCard({ groupID }: { groupID: string }) {
+  const devices = useListGroupDevices(groupID);
+  const { user } = useAuth();
+  const isPlatformAdmin = user?.role === "platform_admin";
+  // Platform admins read /listings; org admins read /me/listings
+  // (which is gated by the channels their orgs are subscribed to).
+  // A handful of org admins won't have any visible listings if
+  // their orgs haven't been subscribed to a channel; the empty
+  // state copy spells that out.
+  const adminListings = useListListings({ page_size: 200 });
+  const myListings = useListMyListings({ page_size: 200 });
+  const listingsQuery = isPlatformAdmin ? adminListings : myListings;
+  const allListings = listingsQuery.data?.items ?? [];
+
+  const groupDeviceTypes = useMemo(() => {
+    const out = new Set<string>();
+    for (const d of devices.data?.items ?? []) {
+      if (d.device_type) out.add(d.device_type);
+    }
+    return out;
+  }, [devices.data?.items]);
+
+  const compatibleListings = useMemo(() => {
+    if (groupDeviceTypes.size === 0) return [];
+    return allListings.filter((l) => l.device_types.some((t) => groupDeviceTypes.has(t)));
+  }, [allListings, groupDeviceTypes]);
+
+  const [deployTarget, setDeployTarget] = useState<Listing | null>(null);
+  const preselected = useMemo(
+    () => (devices.data?.items ?? []).map((d) => d.id),
+    [devices.data?.items],
+  );
+
+  const deviceCount = devices.data?.items.length ?? 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Deploy a listing to this group</CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Picks the current {deviceCount} device{deviceCount === 1 ? "" : "s"} as
+          the rollout target. You can still adjust the selection in the next
+          dialog.
+        </p>
+      </CardHeader>
+      <CardBody className="p-0">
+        {listingsQuery.isLoading ? (
+          <StatePanel kind="loading" />
+        ) : deviceCount === 0 ? (
+          <StatePanel
+            kind="empty"
+            message="Add at least one device to the group before deploying."
+          />
+        ) : compatibleListings.length === 0 ? (
+          <StatePanel
+            kind="empty"
+            message={
+              isPlatformAdmin
+                ? "No listings match any device type in this group. Create one under Listings first."
+                : "No subscribed listings match any device type in this group. Ask a platform admin to subscribe your organization to a relevant channel."
+            }
+          />
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {compatibleListings.map((l) => (
+              <li
+                key={l.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                    {l.name}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <code className="font-mono">{l.mender_release_name}</code>
+                    {" · "}
+                    {l.device_types.join(", ")}
+                  </div>
+                </div>
+                <Button size="sm" onClick={() => setDeployTarget(l)}>
+                  Deploy
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardBody>
+      <DeployDialog
+        open={!!deployTarget}
+        onClose={() => setDeployTarget(null)}
+        release={deployTarget}
+        preselectedDeviceIDs={preselected}
+      />
+    </Card>
   );
 }
 

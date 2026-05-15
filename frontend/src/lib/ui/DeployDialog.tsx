@@ -22,6 +22,12 @@ type Props = {
   open: boolean;
   onClose: () => void;
   release: Listing | null;
+  // preselectedDeviceIDs seeds the picker selection when the
+  // dialog opens. Used by the "deploy from group" shortcut, which
+  // pre-fills the group's current device set. Intersected with the
+  // compatible-device subset on each open; mismatched ids are
+  // silently dropped because the API would reject them anyway.
+  preselectedDeviceIDs?: string[];
 };
 
 // DeployDialog runs the "create a deployment" flow for both admins
@@ -32,7 +38,7 @@ type Props = {
 // prefix), so an admin previewing /me/* deploys against the
 // end-user device list, and an org admin in /listings deploys
 // against the admin device list scoped server-side to their orgs.
-export function DeployDialog({ open, onClose, release }: Props) {
+export function DeployDialog({ open, onClose, release, preselectedDeviceIDs }: Props) {
   const navigate = useNavigate();
   const location = useLocation();
   // The picker source uses the *current shell* rather than the
@@ -75,11 +81,45 @@ export function DeployDialog({ open, onClose, release }: Props) {
   useEffect(() => {
     if (open && release) {
       form.reset({ name: defaultName(release) });
-      setSelected(new Set());
+      // Seed the picker from preselectedDeviceIDs, intersected with
+      // the compatible-device set so a mixed-type group doesn't
+      // try to deploy to a device the listing can't target. The
+      // intersection is recomputed once the devices query lands
+      // (see the second effect below).
+      const want = new Set(preselectedDeviceIDs ?? []);
+      if (want.size === 0) {
+        setSelected(new Set());
+      } else {
+        const compatibleIDs = new Set(compatibleDevices.map((d) => d.id));
+        const initial = new Set<string>();
+        for (const id of want) {
+          if (compatibleIDs.has(id)) initial.add(id);
+        }
+        setSelected(initial);
+      }
       setServerError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, release?.id]);
+
+  // When the devices query lands after the dialog already opened,
+  // re-apply the preselected ∩ compatible intersection so the
+  // picker reflects the freshly arrived rows. Idempotent for
+  // already-selected ids the user might have toggled.
+  useEffect(() => {
+    if (!open || !preselectedDeviceIDs?.length) return;
+    if (devicesQuery.isLoading) return;
+    const want = new Set(preselectedDeviceIDs);
+    const compatibleIDs = new Set(compatibleDevices.map((d) => d.id));
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of want) {
+        if (compatibleIDs.has(id)) next.add(id);
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, devicesQuery.isLoading, release?.id]);
 
   function toggle(id: string) {
     setSelected((prev) => {

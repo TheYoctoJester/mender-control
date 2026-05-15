@@ -96,14 +96,24 @@ func HandlerFS(root fs.FS, next http.Handler) http.Handler {
 		}
 
 		// Any other top-level static file (favicon.svg, robots.txt,
-		// etc.) — serve it if it exists, otherwise fall through to
-		// the SPA shell.
+		// etc.) — serve it if it exists. If the path looks like a
+		// file (last segment has an extension) but doesn't exist,
+		// 404 it; falling back to the SPA shell for a stale .svg or
+		// .png URL would respond 200 with text/html, which lies to
+		// callers and masks the build/asset problem. React-router
+		// paths don't contain dots in any segment.
 		if p != "/" {
 			rel := strings.TrimPrefix(path.Clean(p), "/")
-			if rel != "" && rel != "." && exists(root, rel) {
-				w.Header().Set("Cache-Control", cacheNoStore)
-				fileServer.ServeHTTP(w, r)
-				return
+			if rel != "" && rel != "." {
+				if exists(root, rel) {
+					w.Header().Set("Cache-Control", cacheNoStore)
+					fileServer.ServeHTTP(w, r)
+					return
+				}
+				if looksLikeStaticFile(rel) {
+					http.NotFound(w, r)
+					return
+				}
 			}
 		}
 
@@ -113,6 +123,19 @@ func HandlerFS(root fs.FS, next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+// looksLikeStaticFile reports whether the last segment of a request
+// path has an extension. SPA history routes are all dotless segments
+// (/devices, /users/abc, /me/profile, …), so a dot signals "the
+// caller wanted a real file" — 404 is the honest response when it is
+// missing.
+func looksLikeStaticFile(rel string) bool {
+	last := rel
+	if i := strings.LastIndex(rel, "/"); i >= 0 {
+		last = rel[i+1:]
+	}
+	return strings.Contains(last, ".")
 }
 
 func exists(root fs.FS, name string) bool {

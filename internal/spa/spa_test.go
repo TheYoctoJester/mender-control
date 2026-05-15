@@ -148,6 +148,42 @@ func TestHandler_TopLevelStaticFileServed(t *testing.T) {
 	}
 }
 
+func TestHandler_404sMissingFileLikePaths(t *testing.T) {
+	stub := &stubNext{}
+	h := HandlerFS(newTestFS(), stub)
+
+	// Stale references to deleted top-level assets must not silently
+	// resolve to the SPA shell — that would mask broken builds and
+	// dead URLs by returning 200 text/html for an .svg request.
+	for _, path := range []string{
+		"/old-logo.svg",
+		"/robots.txt",
+		"/mender-wordmark.svg",
+		"/nested/missing.png",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: expected 404, got %d", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "SPA-OK") {
+			t.Errorf("%s: response should not contain SPA shell body", path)
+		}
+	}
+
+	// SPA history routes (dotless paths) must still fall through to
+	// index.html.
+	for _, path := range []string{"/devices", "/users/abc", "/me/profile"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: expected SPA shell 200, got %d", path, rec.Code)
+		}
+	}
+}
+
 func TestHandler_PlaceholderWhenIndexMissing(t *testing.T) {
 	stub := &stubNext{}
 	emptyFS := fstest.MapFS{} // no index.html

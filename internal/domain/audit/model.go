@@ -55,8 +55,13 @@ const (
 	// (organization.member.add / remove / role_change) the affected
 	// user id rides in metadata.user_id.
 	SubjectOrganization SubjectType = "organization"
-	SubjectPAT          SubjectType = "pat"
-	SubjectSystem       SubjectType = "system"
+	// SubjectGroup covers device-group entities. group.* events
+	// stamp subject_type="group" with the group UUID in subject.id;
+	// device-membership events (group.member.add/remove/
+	// auto_remove) carry the device id in metadata.device_id.
+	SubjectGroup  SubjectType = "group"
+	SubjectPAT    SubjectType = "pat"
+	SubjectSystem SubjectType = "system"
 )
 
 type Subject struct {
@@ -120,6 +125,19 @@ const (
 	ActionChannelImageClear = "channel.image_clear"
 	ActionListingImageSet   = "listing.image_set"
 	ActionListingImageClear = "listing.image_clear"
+
+	// Device groups. Subject is the group; metadata carries
+	// device_id for member events. group.member.auto_remove is
+	// emitted by the device-org-change cascade with
+	// reason="device_org_changed".
+	ActionGroupCreate           = "group.create"
+	ActionGroupUpdate           = "group.update"
+	ActionGroupDelete           = "group.delete"
+	ActionGroupMemberAdd        = "group.member.add"
+	ActionGroupMemberRemove     = "group.member.remove"
+	ActionGroupMemberAutoRemove = "group.member.auto_remove"
+	ActionGroupImageSet         = "group.image_set"
+	ActionGroupImageClear       = "group.image_clear"
 )
 
 // Event is the audit record persisted in the audit_events table. ActorID is

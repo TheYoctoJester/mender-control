@@ -62,6 +62,24 @@ type DeviceClaim struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type DeviceGroup struct {
+	ID             uuid.UUID
+	OrganizationID uuid.UUID
+	Name           string
+	Description    string
+	ImageID        *uuid.UUID
+	CreatedBy      *uuid.UUID
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type DeviceGroupMember struct {
+	GroupID  uuid.UUID
+	DeviceID uuid.UUID
+	AddedAt  pgtype.Timestamptz
+	AddedBy  *uuid.UUID
+}
+
 type Listing struct {
 	ID                uuid.UUID
 	Name              string

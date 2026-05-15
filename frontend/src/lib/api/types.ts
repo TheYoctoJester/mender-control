@@ -202,6 +202,40 @@ export type MyOrganizationsResponse = {
   items: MyOrganizationItem[];
 };
 
+// --- Device groups -----------------------------------------------------
+
+export type Group = {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string;
+  device_count: number;
+  created_at: string;
+  updated_at: string;
+  image_url: string | null;
+};
+
+export type ListGroupsResponse = {
+  items: Group[];
+};
+
+export type CreateGroupRequest = {
+  name: string;
+  description?: string;
+};
+
+export type UpdateGroupRequest = {
+  name?: string;
+  description?: string;
+};
+
+// GroupRef is the compact shape used on device rows to render
+// group pills without pulling the full Group payload.
+export type GroupRef = {
+  id: string;
+  name: string;
+};
+
 export type MoveDeviceRequest = {
   // null uncategorizes the device (clears its organization_id).
   organization_id: string | null;

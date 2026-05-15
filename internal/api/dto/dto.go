@@ -792,6 +792,40 @@ type MyOrganizationsResponse struct {
 	Items []MyOrganizationItem `json:"items"`
 }
 
+// --- Device groups --------------------------------------------------------
+
+type GroupResponse struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	DeviceCount    int       `json:"device_count"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	ImageURL       *string   `json:"image_url"`
+}
+
+type ListGroupsResponse struct {
+	Items []GroupResponse `json:"items"`
+}
+
+type CreateGroupRequest struct {
+	Name        string `json:"name"        validate:"required,min=1,max=256"`
+	Description string `json:"description" validate:"omitempty,max=8192"`
+}
+
+type UpdateGroupRequest struct {
+	Name        *string `json:"name"        validate:"omitempty,min=1,max=256"`
+	Description *string `json:"description" validate:"omitempty,max=8192"`
+}
+
+// GroupRef is the compact shape used on device-item rows to render
+// group pills. The detail page fetches GroupResponse instead.
+type GroupRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
 // --- Claims (slice 12) ----------------------------------------------------
 
 type ClaimResponse struct {

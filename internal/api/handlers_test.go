@@ -23,6 +23,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/group"
 	domimage "github.com/TheYoctoJester/mender-control/internal/domain/image"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
@@ -96,6 +97,16 @@ func testServerWithDevices(
 	// that want a different org can either CreateOrganization or
 	// just ignore the seeded one.
 	organizationFake.SeedDefault()
+	groupFake := group.NewFake()
+	// Wire the group fake to the device fake so the cross-org
+	// AddMember branch fires correctly when tests seed devices.
+	groupFake.SetDeviceOrgLookup(func(ctx context.Context, deviceID uuid.UUID) (*uuid.UUID, bool) {
+		d, err := deviceFake.Get(ctx, deviceID)
+		if err != nil {
+			return nil, false
+		}
+		return d.OrganizationID, true
+	})
 	claimFake := claim.NewFake()
 	deploymentFake := deployment.NewFake()
 	releaseFake := release.NewFake()
@@ -130,6 +141,7 @@ func testServerWithDevices(
 		Ownerships:     ownershipFake,
 		Channels:       channelFake,
 		Organizations:  organizationFake,
+		Groups:         groupFake,
 		Claims:         claimFake,
 		Deployments:    deploymentFake,
 		Releases:       releaseFake,

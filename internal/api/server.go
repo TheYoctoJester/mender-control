@@ -23,6 +23,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
+	"github.com/TheYoctoJester/mender-control/internal/domain/group"
 	domimage "github.com/TheYoctoJester/mender-control/internal/domain/image"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
@@ -77,6 +78,7 @@ type Server struct {
 	ownerships      ownership.Repository
 	channels        channel.Repository
 	organizations   organization.Repository
+	groups          group.Repository
 	claims          claim.Repository
 	claimAcceptTx   ClaimAcceptTxRunner
 	deployments     deployment.Repository
@@ -106,6 +108,7 @@ type ServerDeps struct {
 	Ownerships      ownership.Repository
 	Channels        channel.Repository
 	Organizations   organization.Repository
+	Groups          group.Repository
 	Claims          claim.Repository
 	ClaimAcceptTx   ClaimAcceptTxRunner
 	Deployments     deployment.Repository
@@ -151,6 +154,7 @@ func NewServer(d ServerDeps) *Server {
 		ownerships:      d.Ownerships,
 		channels:        d.Channels,
 		organizations:   d.Organizations,
+		groups:          d.Groups,
 		claims:          d.Claims,
 		claimAcceptTx:   d.ClaimAcceptTx,
 		deployments:     d.Deployments,
@@ -251,6 +255,26 @@ func (s *Server) Routes() http.Handler {
 		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
 		g.With(orgAdmin).Put("/api/v1/organizations/{id}/image", s.handlePutOrganizationImage)
 		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/image", s.handleDeleteOrganizationImage)
+
+		// Device groups — slice "device groups". The list/create
+		// routes use the {org_id} path so the existing org-
+		// scoped middleware drops in unchanged; the {id} routes
+		// resolve their underlying org via groupOrgIDFromURL.
+		orgMemberByGroup := middleware.OrgMemberOnly(
+			middleware.MembershipFromRepo(s.organizations), s.groupOrgIDFromURL, s.write403)
+		orgAdminByGroup := middleware.OrgAdminOnly(
+			middleware.MembershipFromRepo(s.organizations), s.groupOrgIDFromURL, s.write403)
+		g.With(orgMember).Get("/api/v1/organizations/{org_id}/groups", s.handleListOrganizationGroups)
+		g.With(orgAdmin).Post("/api/v1/organizations/{org_id}/groups", s.handleCreateOrganizationGroup)
+		g.With(orgMemberByGroup).Get("/api/v1/groups/{id}", s.handleGetGroup)
+		g.With(orgAdminByGroup).Patch("/api/v1/groups/{id}", s.handleUpdateGroup)
+		g.With(orgAdminByGroup).Delete("/api/v1/groups/{id}", s.handleDeleteGroup)
+		g.With(orgMemberByGroup).Get("/api/v1/groups/{id}/devices", s.handleListGroupDevices)
+		g.With(orgAdminByGroup).Post("/api/v1/groups/{id}/devices/{device_id}", s.handleAddGroupMember)
+		g.With(orgAdminByGroup).Delete("/api/v1/groups/{id}/devices/{device_id}", s.handleRemoveGroupMember)
+		g.With(orgAdminByGroup).Put("/api/v1/groups/{id}/image", s.handlePutGroupImage)
+		g.With(orgAdminByGroup).Delete("/api/v1/groups/{id}/image", s.handleDeleteGroupImage)
+		g.Get("/api/v1/me/groups", s.handleListMyGroups)
 
 		// Device images. Permission (platform admin / org admin /
 		// active owner) is evaluated inline in the handler so that a

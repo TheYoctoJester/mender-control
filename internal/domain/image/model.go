@@ -15,9 +15,7 @@ import (
 	"github.com/google/uuid"
 )
 
-var (
-	ErrNotFound = errors.New("image: not found")
-)
+var ErrNotFound = errors.New("image: not found")
 
 // Image is a single uploaded asset.
 type Image struct {

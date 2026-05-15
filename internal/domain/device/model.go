@@ -12,12 +12,12 @@ import (
 type Status string
 
 const (
-	StatusAccepted        Status = "accepted"
-	StatusPending         Status = "pending"
-	StatusRejected        Status = "rejected"
-	StatusPreauthorized   Status = "preauthorized"
-	StatusNoAuth          Status = "noauth"
-	StatusDecommissioned  Status = "decommissioned"
+	StatusAccepted       Status = "accepted"
+	StatusPending        Status = "pending"
+	StatusRejected       Status = "rejected"
+	StatusPreauthorized  Status = "preauthorized"
+	StatusNoAuth         Status = "noauth"
+	StatusDecommissioned Status = "decommissioned"
 )
 
 func (s Status) Valid() bool {
@@ -61,11 +61,11 @@ type Device struct {
 	// admin-only at the API layer — physical possession of the
 	// device (where the manufacturer printed/displayed the key) is
 	// the auth signal for end users.
-	ClaimKey          string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	ActiveOwnerID     *uuid.UUID
-	ImageID           *uuid.UUID
+	ClaimKey      string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ActiveOwnerID *uuid.UUID
+	ImageID       *uuid.UUID
 }
 
 const (

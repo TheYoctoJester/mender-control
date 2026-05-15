@@ -38,7 +38,7 @@ func makeDeployment(initiator, channelID uuid.UUID, deviceIDs []uuid.UUID) (depl
 	parent := deployment.Deployment{
 		Name:              "test-rollout",
 		InitiatedByUserID: initiator,
-		ReleaseID:    channelID,
+		ReleaseID:         channelID,
 		TargetDeviceIDs:   deviceIDs,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,

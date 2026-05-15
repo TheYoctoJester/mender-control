@@ -11,9 +11,9 @@ import (
 )
 
 type PoolConfig struct {
-	URL         string
-	MaxConns    int32
-	AppName     string
+	URL      string
+	MaxConns int32
+	AppName  string
 }
 
 func NewPool(ctx context.Context, cfg PoolConfig) (*pgxpool.Pool, error) {

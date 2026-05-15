@@ -17,8 +17,8 @@ import (
 // cache: name, modified, and the artifacts' compatible device types.
 // Everything else is ignored.
 type ReleaseResponse struct {
-	Name      string                  `json:"Name"`
-	Modified  time.Time               `json:"Modified"`
+	Name      string                   `json:"Name"`
+	Modified  time.Time                `json:"Modified"`
 	Artifacts []ReleaseArtifactSummary `json:"Artifacts"`
 }
 

@@ -18,19 +18,17 @@ import (
 // the primary key — Mender Server enforces uniqueness, and there's no
 // stable surrogate id we can rely on across API versions.
 type Release struct {
-	Name           string
-	DeviceTypes    []string
-	ArtifactCount  int
-	ModifiedAt     *time.Time
-	LastSyncedAt   time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	Name          string
+	DeviceTypes   []string
+	ArtifactCount int
+	ModifiedAt    *time.Time
+	LastSyncedAt  time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 const (
 	MaxNameLength = 256
 )
 
-var (
-	ErrNotFound = errors.New("mender release not found in cache")
-)
+var ErrNotFound = errors.New("mender release not found in cache")

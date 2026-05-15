@@ -10,8 +10,8 @@ import (
 // In-memory the Token is plaintext; the Postgres-backed PATSecretStore
 // encrypts it at the BYTEA column boundary.
 type PATSecret struct {
-	Token     string    // plaintext PAT JWT
-	PATID     string    // JWT 'jti' claim, used by the rotation flow to revoke
+	Token     string // plaintext PAT JWT
+	PATID     string // JWT 'jti' claim, used by the rotation flow to revoke
 	CreatedAt time.Time
 }
 

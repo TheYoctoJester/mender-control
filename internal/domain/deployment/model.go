@@ -82,7 +82,7 @@ type Deployment struct {
 	ID                uuid.UUID
 	Name              string
 	InitiatedByUserID uuid.UUID
-	ReleaseID    uuid.UUID
+	ReleaseID         uuid.UUID
 	TargetDeviceIDs   []uuid.UUID
 	Status            Status
 	ChunkSize         int
@@ -142,8 +142,8 @@ const (
 )
 
 var (
-	ErrNotFound      = errors.New("deployment not found")
-	ErrTargetEmpty   = errors.New("deployment must target at least one device")
+	ErrNotFound       = errors.New("deployment not found")
+	ErrTargetEmpty    = errors.New("deployment must target at least one device")
 	ErrTooManyDevices = errors.New("deployment exceeds the maximum target size")
 	ErrNotOwner       = errors.New("end user can only target devices they own")
 )

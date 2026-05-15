@@ -52,13 +52,13 @@ func TestService_Record_RejectsInvalid(t *testing.T) {
 	ctx := context.Background()
 
 	cases := map[string]Input{
-		"empty action":      {Subject: Subject{Type: SubjectUser, ID: "x"}},
-		"empty subject id":  {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: ""}},
-		"empty subject":     {Action: ActionUserLogin, Subject: Subject{Type: "", ID: "x"}},
-		"long action":       {Action: strings.Repeat("a", MaxActionLength+1), Subject: Subject{Type: SubjectUser, ID: "x"}},
-		"long subject id":   {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: strings.Repeat("a", MaxSubjectIDLength+1)}},
-		"invalid severity":  {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: "x"}, Severity: "boom"},
-		"long actor email":  {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: "x"}, ActorEmail: strings.Repeat("a", MaxActorEmailLength+1)},
+		"empty action":     {Subject: Subject{Type: SubjectUser, ID: "x"}},
+		"empty subject id": {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: ""}},
+		"empty subject":    {Action: ActionUserLogin, Subject: Subject{Type: "", ID: "x"}},
+		"long action":      {Action: strings.Repeat("a", MaxActionLength+1), Subject: Subject{Type: SubjectUser, ID: "x"}},
+		"long subject id":  {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: strings.Repeat("a", MaxSubjectIDLength+1)}},
+		"invalid severity": {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: "x"}, Severity: "boom"},
+		"long actor email": {Action: ActionUserLogin, Subject: Subject{Type: SubjectUser, ID: "x"}, ActorEmail: strings.Repeat("a", MaxActorEmailLength+1)},
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -96,9 +96,11 @@ func (f failingRepo) Append(_ context.Context, _ Event) error { return f.err }
 func (f failingRepo) List(_ context.Context, _ ListFilter) (pagination.Page[Event], error) {
 	return pagination.Page[Event]{}, f.err
 }
+
 func (f failingRepo) ListForEndUser(_ context.Context, _ uuid.UUID, _ ListFilter) (pagination.Page[Event], error) {
 	return pagination.Page[Event]{}, f.err
 }
+
 func (f failingRepo) DeleteOlderThan(_ context.Context, _ time.Time) (int64, error) {
 	return 0, f.err
 }

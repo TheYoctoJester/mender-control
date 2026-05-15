@@ -16,10 +16,10 @@ import (
 // scoped snapshots are seeded by org-id / user-id key; missing
 // keys yield a zero snapshot.
 type Fake struct {
-	mu      sync.Mutex
-	snap    Snapshot
-	orgs    map[uuid.UUID]OrgSnapshot
-	owners  map[uuid.UUID]OwnerSnapshot
+	mu     sync.Mutex
+	snap   Snapshot
+	orgs   map[uuid.UUID]OrgSnapshot
+	owners map[uuid.UUID]OwnerSnapshot
 }
 
 func NewFake() *Fake {

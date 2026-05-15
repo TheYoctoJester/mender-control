@@ -616,4 +616,3 @@ func classifyMenderProbeError(err error) string {
 		return "Mender Server probe failed: " + err.Error()
 	}
 }
-

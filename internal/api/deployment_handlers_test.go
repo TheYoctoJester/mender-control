@@ -96,9 +96,9 @@ func TestCreateDeployment_AdminHappyPath(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
-		Name:           "rollout-1",
+		Name:      "rollout-1",
 		ReleaseID: cat.ID,
-		DeviceIDs:      []uuid.UUID{dev.ID},
+		DeviceIDs: []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
 	resp, err := httpSrv.Client().Do(r)
@@ -137,9 +137,9 @@ func TestCreateDeployment_EndUserCannotTargetUnownedDevice(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
-		Name:           "rollout-1",
+		Name:      "rollout-1",
 		ReleaseID: cat.ID,
-		DeviceIDs:      []uuid.UUID{other.ID},
+		DeviceIDs: []uuid.UUID{other.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
 	resp, err := httpSrv.Client().Do(r)
@@ -166,9 +166,9 @@ func TestCreateDeployment_EndUserOwnsDevice(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
-		Name:           "self-rollout",
+		Name:      "self-rollout",
 		ReleaseID: cat.ID,
-		DeviceIDs:      []uuid.UUID{dev.ID},
+		DeviceIDs: []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
 	resp, err := httpSrv.Client().Do(r)
@@ -203,9 +203,9 @@ func TestCreateDeployment_EndUserBlockedWithoutSubscription(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, alice.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
-		Name:           "rollout",
+		Name:      "rollout",
 		ReleaseID: cat.ID,
-		DeviceIDs:      []uuid.UUID{dev.ID},
+		DeviceIDs: []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
 	resp, err := httpSrv.Client().Do(r)
@@ -226,9 +226,9 @@ func TestCreateDeployment_UnknownListing(t *testing.T) {
 
 	sess, csrf, _ := login(t, httpSrv, admin.Email, "pw-pwwwwwwww")
 	req := dto.CreateDeploymentRequest{
-		Name:           "rollout",
+		Name:      "rollout",
 		ReleaseID: uuid.New(),
-		DeviceIDs:      []uuid.UUID{dev.ID},
+		DeviceIDs: []uuid.UUID{dev.ID},
 	}
 	r := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/deployments", sess, csrf, req)
 	resp, err := httpSrv.Client().Do(r)
@@ -250,7 +250,7 @@ func TestListMyDeployments_OnlyReturnsOwn(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		ReleaseID:    cat.ID,
+		ReleaseID:         cat.ID,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -286,7 +286,7 @@ func TestGetDeployment_EndUserSeesOnlyOwn(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		ReleaseID:    cat.ID,
+		ReleaseID:         cat.ID,
 		Status:            deployment.StatusPending,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -330,7 +330,7 @@ func TestAbortDeployment_AdminAbortsAny(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		ReleaseID:    cat.ID,
+		ReleaseID:         cat.ID,
 		Status:            deployment.StatusInProgress,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -363,7 +363,7 @@ func TestAbortDeployment_TerminalReturns422(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "rollout",
 		InitiatedByUserID: admin.ID,
-		ReleaseID:    cat.ID,
+		ReleaseID:         cat.ID,
 		Status:            deployment.StatusFinished,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}
@@ -394,7 +394,7 @@ func TestAbortDeployment_EndUserCannotAbortOthers(t *testing.T) {
 	dep := deployment.Deployment{
 		Name:              "alice-rollout",
 		InitiatedByUserID: alice.ID,
-		ReleaseID:    cat.ID,
+		ReleaseID:         cat.ID,
 		Status:            deployment.StatusInProgress,
 		ChunkSize:         deployment.DefaultChunkSize,
 	}

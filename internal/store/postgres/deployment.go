@@ -57,7 +57,7 @@ func (r *DeploymentRepository) Create(ctx context.Context, d deployment.Deployme
 	}
 
 	var (
-		out      deployment.Deployment
+		out       deployment.Deployment
 		outChunks []deployment.MenderDeployment
 	)
 	err = WithTx(ctx, r.pool, func(tx pgx.Tx) error {
@@ -65,7 +65,7 @@ func (r *DeploymentRepository) Create(ctx context.Context, d deployment.Deployme
 		row, txErr := q.CreateDeployment(ctx, gen.CreateDeploymentParams{
 			Name:              d.Name,
 			InitiatedByUserID: d.InitiatedByUserID,
-			ReleaseID:    d.ReleaseID,
+			ReleaseID:         d.ReleaseID,
 			TargetDeviceIds:   targetJSON,
 			Status:            string(d.Status),
 			// Bounded by domain validation; safe int->int32 cast.
@@ -133,9 +133,9 @@ func (r *DeploymentRepository) Abort(ctx context.Context, id uuid.UUID, by uuid.
 	now := time.Now().UTC()
 	byCopy := by
 	return r.q().UpdateDeploymentAbort(ctx, gen.UpdateDeploymentAbortParams{
-		ID:         id,
-		AbortedAt:  toTimestamptz(now),
-		AbortedBy:  &byCopy,
+		ID:        id,
+		AbortedAt: toTimestamptz(now),
+		AbortedBy: &byCopy,
 	})
 }
 
@@ -305,9 +305,9 @@ func (r *DeploymentRepository) MarkChunkCreated(ctx context.Context, chunkID uui
 
 func (r *DeploymentRepository) MarkChunkCreateFailed(ctx context.Context, chunkID uuid.UUID, errMsg string) error {
 	return r.q().UpdateMenderChunkCreationFailure(ctx, gen.UpdateMenderChunkCreationFailureParams{
-		ID:             chunkID,
-		CreationError:  errMsg,
-		UpdatedAt:      toTimestamptz(time.Now().UTC()),
+		ID:            chunkID,
+		CreationError: errMsg,
+		UpdatedAt:     toTimestamptz(time.Now().UTC()),
 	})
 }
 
@@ -353,7 +353,7 @@ func deploymentFromRow(g gen.Deployment) (deployment.Deployment, error) {
 		ID:                g.ID,
 		Name:              g.Name,
 		InitiatedByUserID: g.InitiatedByUserID,
-		ReleaseID:    g.ReleaseID,
+		ReleaseID:         g.ReleaseID,
 		Status:            deployment.Status(g.Status),
 		ChunkSize:         int(g.ChunkSize),
 		StartedAt:         fromTimestamptzPtr(g.StartedAt),

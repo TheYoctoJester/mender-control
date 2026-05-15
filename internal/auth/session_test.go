@@ -72,7 +72,7 @@ func TestSessionStore_RememberMeExtendsTTL(t *testing.T) {
 	short, _ := store.Issue(ctx, u.ID, IssueOptions{})
 	long, _ := store.Issue(ctx, u.ID, IssueOptions{RememberMe: true})
 
-	if !long.ExpiresAt.After(short.ExpiresAt.Add(23*time.Hour)) {
+	if !long.ExpiresAt.After(short.ExpiresAt.Add(23 * time.Hour)) {
 		t.Errorf("remember-me did not extend TTL: short=%v long=%v", short.ExpiresAt, long.ExpiresAt)
 	}
 }

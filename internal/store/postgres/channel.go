@@ -87,12 +87,12 @@ func (r *ChannelRepository) UpdateListing(ctx context.Context, l channel.Listing
 		return channel.Listing{}, fmt.Errorf("marshalling device_types: %w", err)
 	}
 	row, err := r.q().UpdateListing(ctx, gen.UpdateListingParams{
-		ID:           l.ID,
-		Name:         l.Name,
-		Description:  l.Description,
-		Changelog:    l.Changelog,
-		DeviceTypes:  dt,
-		UpdatedAt:    toTimestamptz(time.Now().UTC()),
+		ID:          l.ID,
+		Name:        l.Name,
+		Description: l.Description,
+		Changelog:   l.Changelog,
+		DeviceTypes: dt,
+		UpdatedAt:   toTimestamptz(time.Now().UTC()),
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

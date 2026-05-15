@@ -114,7 +114,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	parent := deployment.Deployment{
 		Name:              req.Name,
 		InitiatedByUserID: actor.ID,
-		ReleaseID:    req.ReleaseID,
+		ReleaseID:         req.ReleaseID,
 		TargetDeviceIDs:   req.DeviceIDs,
 		Status:            deployment.StatusPending,
 		ChunkSize:         chunkSize,
@@ -396,7 +396,7 @@ func deploymentItem(d deployment.Deployment) dto.DeploymentItem {
 		ID:                d.ID,
 		Name:              d.Name,
 		InitiatedByUserID: d.InitiatedByUserID,
-		ReleaseID:    d.ReleaseID,
+		ReleaseID:         d.ReleaseID,
 		Status:            string(d.Status),
 		ChunkSize:         d.ChunkSize,
 		DeviceCount:       len(d.TargetDeviceIDs),

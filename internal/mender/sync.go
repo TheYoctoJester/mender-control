@@ -12,9 +12,9 @@ import (
 // SyncResult summarises what a Sync run did. Counts are cumulative across
 // all pages.
 type SyncResult struct {
-	DevicesFetched int
+	DevicesFetched  int
 	DevicesUpserted int
-	Pages          int
+	Pages           int
 }
 
 // SyncDevices pulls every page of /inventory/devices from Mender Server

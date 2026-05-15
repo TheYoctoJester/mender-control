@@ -117,9 +117,9 @@ func (r *UserRepository) List(ctx context.Context, filter user.ListFilter) (pagi
 	}
 
 	params := gen.ListUsersParams{
-		Role:     stringPtr(filter.Role),
-		Status:   stringPtr(filter.Status),
-		Search:   nonEmptyPtr(filter.Search),
+		Role:   stringPtr(filter.Role),
+		Status: stringPtr(filter.Status),
+		Search: nonEmptyPtr(filter.Search),
 		// pr.PageSize is bounded to pagination.MaxPageSize (1000) by Normalized(),
 		// well below int32's range; G115 is a false positive here.
 		PageSize: int32(pr.PageSize) + 1, //nolint:gosec // fetch one extra to detect more pages

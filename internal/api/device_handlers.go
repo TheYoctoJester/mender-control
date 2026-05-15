@@ -325,8 +325,8 @@ func (s *Server) recordDeviceOrgSet(r *http.Request, deviceID uuid.UUID, prev, n
 	actorID, actorEmail, impMD := auditActor(r.Context())
 	md := map[string]any{
 		"previous_org_id": uuidPtrString(prev),
-		"new_org_id":     uuidPtrString(next),
-		"reason":         reason,
+		"new_org_id":      uuidPtrString(next),
+		"reason":          reason,
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
 		ActorID:    actorID,

@@ -39,11 +39,11 @@ func (s PATState) Valid() bool {
 // the system_config table, except WebhookSecret which is the decrypted form
 // of the BYTEA column.
 type SystemConfig struct {
-	MenderServerURL          string
-	MenderPATState           PATState
-	MenderPATExpiresAt       *time.Time
-	MenderPATLastVerifiedAt  *time.Time
-	WebhookSecret            string
+	MenderServerURL         string
+	MenderPATState          PATState
+	MenderPATExpiresAt      *time.Time
+	MenderPATLastVerifiedAt *time.Time
+	WebhookSecret           string
 
 	BrandingPrimaryColor   string
 	BrandingSecondaryColor string
@@ -67,14 +67,14 @@ const (
 	DefaultPrimaryColor = "#921267"
 	// Secondary / link color. Teal, paired with the primary
 	// magenta in mender.io's identity.
-	DefaultSecondaryColor             = "#01869E"
-	DefaultProductName                = "Mender Control"
-	DefaultPollBaseIntervalSeconds    = 30
-	DefaultDeviceSyncIntervalSeconds  = 900
-	DefaultAuditRetentionDays         = 365
-	DefaultSessionDurationSeconds     = 86400
+	DefaultSecondaryColor            = "#01869E"
+	DefaultProductName               = "Mender Control"
+	DefaultPollBaseIntervalSeconds   = 30
+	DefaultDeviceSyncIntervalSeconds = 900
+	DefaultAuditRetentionDays        = 365
+	DefaultSessionDurationSeconds    = 86400
 
-	MaxLogoURLLength    = 512
-	MaxServerURLLength  = 512
-	MaxProductNameLen   = 128
+	MaxLogoURLLength   = 512
+	MaxServerURLLength = 512
+	MaxProductNameLen  = 128
 )

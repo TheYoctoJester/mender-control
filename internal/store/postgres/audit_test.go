@@ -212,4 +212,3 @@ func TestAuditRepository_Pagination(t *testing.T) {
 		t.Errorf("page3 should have empty next_cursor, got %q", page3.NextCursor)
 	}
 }
-

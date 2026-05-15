@@ -366,19 +366,19 @@ type DeviceItem struct {
 	// OrganizationID is nullable. A nil value renders as `null`
 	// in JSON and indicates an uncategorized device. The admin
 	// SPA shows it as an "Uncategorized" pill.
-	OrganizationID    *uuid.UUID        `json:"organization_id"`
+	OrganizationID *uuid.UUID `json:"organization_id"`
 	// ClaimKey is omitted from /me/devices responses — physical
 	// possession of the device (and visibility of the key the
 	// manufacturer printed/displayed) is the auth signal for end
 	// users. Admin-side responses populate this; regular org
 	// members do not see other devices' keys.
-	ClaimKey          string            `json:"claim_key,omitempty"`
-	CreatedAt         time.Time         `json:"created_at"`
-	UpdatedAt         time.Time         `json:"updated_at"`
-	ActiveOwnerID     *uuid.UUID        `json:"active_owner_id"`
+	ClaimKey      string     `json:"claim_key,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	ActiveOwnerID *uuid.UUID `json:"active_owner_id"`
 	// ImageURL is the self-URL for an uploaded avatar
 	// (/api/v1/images/<id>), or nil when no image is attached.
-	ImageURL          *string           `json:"image_url"`
+	ImageURL *string `json:"image_url"`
 }
 
 type ListDevicesResponse struct {
@@ -515,10 +515,10 @@ type UpdateChannelRequest struct {
 }
 
 type ChannelDetailResponse struct {
-	Channel        ChannelResponse              `json:"channel"`
-	Listings       []ListingResponse            `json:"listings"`
-	Subscribers    []ChannelSubscriberItem      `json:"subscribers"`
-	OrgSubscribers []ChannelOrgSubscriberItem   `json:"org_subscribers"`
+	Channel        ChannelResponse            `json:"channel"`
+	Listings       []ListingResponse          `json:"listings"`
+	Subscribers    []ChannelSubscriberItem    `json:"subscribers"`
+	OrgSubscribers []ChannelOrgSubscriberItem `json:"org_subscribers"`
 }
 
 type ChannelSubscriberItem struct {
@@ -570,9 +570,9 @@ type ListMyChannelsResponse struct {
 // --- Deployments (slice 7) -------------------------------------------------
 
 type CreateDeploymentRequest struct {
-	Name           string      `json:"name"             validate:"required,min=1,max=256"`
+	Name      string      `json:"name"             validate:"required,min=1,max=256"`
 	ReleaseID uuid.UUID   `json:"release_id" validate:"required"`
-	DeviceIDs      []uuid.UUID `json:"device_ids"       validate:"required,min=1,max=1000000,dive,required"`
+	DeviceIDs []uuid.UUID `json:"device_ids"       validate:"required,min=1,max=1000000,dive,required"`
 	// ChunkSize is optional; the handler defaults to the v1
 	// constant from 03-mender-server-integration.md §11.
 	ChunkSize int `json:"chunk_size" validate:"omitempty,min=1,max=5000"`
@@ -596,7 +596,7 @@ type DeploymentItem struct {
 	ID                uuid.UUID            `json:"id"`
 	Name              string               `json:"name"`
 	InitiatedByUserID uuid.UUID            `json:"initiated_by_user_id"`
-	ReleaseID    uuid.UUID            `json:"release_id"`
+	ReleaseID         uuid.UUID            `json:"release_id"`
 	Status            string               `json:"status"`
 	ChunkSize         int                  `json:"chunk_size"`
 	DeviceCount       int                  `json:"device_count"`

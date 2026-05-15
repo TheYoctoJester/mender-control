@@ -18,13 +18,13 @@ import (
 // deployment failed, etc.) can land beside it without redesign.
 //
 // Visibility rules:
-// - Platform admins see pending claims across every organization.
-// - Org admins (regular users with admin membership) see pending
-//   claims for the orgs they admin only.
-// - Anyone else (regular member, no admin memberships) gets an
-//   empty list. Surfacing 200-with-empty rather than 403 keeps
-//   the SPA's polling logic uniform — the badge counter just
-//   reads zero.
+//   - Platform admins see pending claims across every organization.
+//   - Org admins (regular users with admin membership) see pending
+//     claims for the orgs they admin only.
+//   - Anyone else (regular member, no admin memberships) gets an
+//     empty list. Surfacing 200-with-empty rather than 403 keeps
+//     the SPA's polling logic uniform — the badge counter just
+//     reads zero.
 //
 // summary=true returns just the counter without the items list,
 // so the AppShell sidebar badge can poll cheaply.

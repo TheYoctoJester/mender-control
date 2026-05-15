@@ -36,12 +36,12 @@ type Config struct {
 }
 
 type ListenConfig struct {
-	Addr        string        `yaml:"addr"            env:"MENDER_CONTROL_LISTEN_ADDR"           envDefault:":8080"`
-	MetricsAddr string        `yaml:"metrics_addr"    env:"MENDER_CONTROL_METRICS_ADDR"          envDefault:":9090"`
-	ReadTimeout time.Duration `yaml:"read_timeout"    env:"MENDER_CONTROL_LISTEN_READ_TIMEOUT"   envDefault:"30s"`
+	Addr         string        `yaml:"addr"            env:"MENDER_CONTROL_LISTEN_ADDR"           envDefault:":8080"`
+	MetricsAddr  string        `yaml:"metrics_addr"    env:"MENDER_CONTROL_METRICS_ADDR"          envDefault:":9090"`
+	ReadTimeout  time.Duration `yaml:"read_timeout"    env:"MENDER_CONTROL_LISTEN_READ_TIMEOUT"   envDefault:"30s"`
 	WriteTimeout time.Duration `yaml:"write_timeout"   env:"MENDER_CONTROL_LISTEN_WRITE_TIMEOUT"  envDefault:"30s"`
-	IdleTimeout time.Duration `yaml:"idle_timeout"    env:"MENDER_CONTROL_LISTEN_IDLE_TIMEOUT"   envDefault:"60s"`
-	MaxBodyBytes int64        `yaml:"max_body_bytes"  env:"MENDER_CONTROL_LISTEN_MAX_BODY_BYTES" envDefault:"1048576"`
+	IdleTimeout  time.Duration `yaml:"idle_timeout"    env:"MENDER_CONTROL_LISTEN_IDLE_TIMEOUT"   envDefault:"60s"`
+	MaxBodyBytes int64         `yaml:"max_body_bytes"  env:"MENDER_CONTROL_LISTEN_MAX_BODY_BYTES" envDefault:"1048576"`
 }
 
 type DatabaseConfig struct {
@@ -51,19 +51,19 @@ type DatabaseConfig struct {
 }
 
 type AuthConfig struct {
-	BcryptCost            int           `yaml:"bcrypt_cost"             env:"MENDER_CONTROL_BCRYPT_COST"                envDefault:"12"`
-	SessionDuration       time.Duration `yaml:"session_duration"        env:"MENDER_CONTROL_SESSION_DURATION"           envDefault:"24h"`
-	RememberMeDuration    time.Duration `yaml:"remember_me_duration"    env:"MENDER_CONTROL_REMEMBER_ME_DURATION"       envDefault:"720h"`
-	SessionSigningKeyB64  string        `yaml:"-"                       env:"MENDER_CONTROL_SESSION_SIGNING_KEY"`
-	MasterKeyB64          string        `yaml:"-"                       env:"MENDER_CONTROL_MASTER_KEY"`
-	CookieSecure          bool          `yaml:"cookie_secure"           env:"MENDER_CONTROL_COOKIE_SECURE"              envDefault:"true"`
-	CookieDomain          string        `yaml:"cookie_domain"           env:"MENDER_CONTROL_COOKIE_DOMAIN"`
-	SessionCleanupPeriod  time.Duration `yaml:"session_cleanup_period"  env:"MENDER_CONTROL_SESSION_CLEANUP_PERIOD"     envDefault:"5m"`
+	BcryptCost           int           `yaml:"bcrypt_cost"             env:"MENDER_CONTROL_BCRYPT_COST"                envDefault:"12"`
+	SessionDuration      time.Duration `yaml:"session_duration"        env:"MENDER_CONTROL_SESSION_DURATION"           envDefault:"24h"`
+	RememberMeDuration   time.Duration `yaml:"remember_me_duration"    env:"MENDER_CONTROL_REMEMBER_ME_DURATION"       envDefault:"720h"`
+	SessionSigningKeyB64 string        `yaml:"-"                       env:"MENDER_CONTROL_SESSION_SIGNING_KEY"`
+	MasterKeyB64         string        `yaml:"-"                       env:"MENDER_CONTROL_MASTER_KEY"`
+	CookieSecure         bool          `yaml:"cookie_secure"           env:"MENDER_CONTROL_COOKIE_SECURE"              envDefault:"true"`
+	CookieDomain         string        `yaml:"cookie_domain"           env:"MENDER_CONTROL_COOKIE_DOMAIN"`
+	SessionCleanupPeriod time.Duration `yaml:"session_cleanup_period"  env:"MENDER_CONTROL_SESSION_CLEANUP_PERIOD"     envDefault:"5m"`
 }
 
 type ObservabilityConfig struct {
-	OTLPEndpoint     string `yaml:"otlp_endpoint"      env:"MENDER_CONTROL_OTEL_EXPORTER_OTLP_ENDPOINT"`
-	ServiceName      string `yaml:"service_name"       env:"MENDER_CONTROL_OTEL_SERVICE_NAME"     envDefault:"mender-control"`
+	OTLPEndpoint string `yaml:"otlp_endpoint"      env:"MENDER_CONTROL_OTEL_EXPORTER_OTLP_ENDPOINT"`
+	ServiceName  string `yaml:"service_name"       env:"MENDER_CONTROL_OTEL_SERVICE_NAME"     envDefault:"mender-control"`
 }
 
 type SMTPConfig struct {

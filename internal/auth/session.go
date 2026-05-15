@@ -123,7 +123,7 @@ func (s *SessionStore) Issue(ctx context.Context, userID uuid.UUID, opts IssueOp
 // the session row itself, the effective user the request acts as,
 // and (when impersonation is active) the original session owner.
 type ResolvedSession struct {
-	Session      user.Session
+	Session       user.Session
 	EffectiveUser user.User
 	// Impersonator is non-nil when Session.ImpersonatedUserID is set;
 	// it holds the session-owner user (the admin). The middleware

@@ -12,6 +12,7 @@
 //     subscribed to, layered on top of device-type compatibility.
 //
 //   - ChannelListing joins Channel ↔ Listing.
+//
 //   - Subscription joins Channel ↔ User (end-user assignment).
 //
 // See docs/planning/04-domain-model.md §5 (revised on 2026-05-02).
@@ -91,9 +92,9 @@ const (
 )
 
 var (
-	ErrNotFound      = errors.New("channel/listing not found")
-	ErrAlreadyExists = errors.New("channel/listing already exists with that key")
-	ErrInUse         = errors.New("channel has dependents and cannot be deleted")
+	ErrNotFound         = errors.New("channel/listing not found")
+	ErrAlreadyExists    = errors.New("channel/listing already exists with that key")
+	ErrInUse            = errors.New("channel has dependents and cannot be deleted")
 	ErrNotSubscribed    = errors.New("user is not a subscriber to this channel")
 	ErrNotAttached      = errors.New("listing is not attached to this channel")
 	ErrOrgNotSubscribed = errors.New("organization is not a subscriber to this channel")

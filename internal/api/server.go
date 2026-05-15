@@ -62,58 +62,58 @@ type WorkerInserter interface {
 
 // Server bundles the dependencies needed by the HTTP handlers.
 type Server struct {
-	cfg            *config.Config
-	users          user.Repository
-	sessions       *auth.SessionStore
-	identity       user.IdentitySource
-	hasher         auth.BcryptHasher
-	userSvc        *user.Service
-	auditSvc       *audit.Service
-	menderProber   MenderProber
+	cfg             *config.Config
+	users           user.Repository
+	sessions        *auth.SessionStore
+	identity        user.IdentitySource
+	hasher          auth.BcryptHasher
+	userSvc         *user.Service
+	auditSvc        *audit.Service
+	menderProber    MenderProber
 	menderArtifacts MenderArtifactClient
-	sysconfigRepo  sysconfig.Repository
-	menderPATs     mender.PATSecretStore
-	devices        device.Repository
-	ownerships     ownership.Repository
-	channels       channel.Repository
-	organizations  organization.Repository
-	claims         claim.Repository
-	claimAcceptTx  ClaimAcceptTxRunner
-	deployments    deployment.Repository
-	releases       release.Repository
-	overview       overview.Repository
-	images         ImageStore
-	workerInserter WorkerInserter
-	validator      *validator.Validate
-	logger         *slog.Logger
+	sysconfigRepo   sysconfig.Repository
+	menderPATs      mender.PATSecretStore
+	devices         device.Repository
+	ownerships      ownership.Repository
+	channels        channel.Repository
+	organizations   organization.Repository
+	claims          claim.Repository
+	claimAcceptTx   ClaimAcceptTxRunner
+	deployments     deployment.Repository
+	releases        release.Repository
+	overview        overview.Repository
+	images          ImageStore
+	workerInserter  WorkerInserter
+	validator       *validator.Validate
+	logger          *slog.Logger
 }
 
 // ServerDeps groups Server dependencies. Keyword-style construction keeps
 // NewServer calls readable as the dependency count grows past slice 3.
 type ServerDeps struct {
-	Config         *config.Config
-	Users          user.Repository
-	Sessions       *auth.SessionStore
-	Identity       user.IdentitySource
-	Hasher         auth.BcryptHasher
-	UserSvc        *user.Service
-	AuditSvc       *audit.Service
-	MenderProber   MenderProber
+	Config          *config.Config
+	Users           user.Repository
+	Sessions        *auth.SessionStore
+	Identity        user.IdentitySource
+	Hasher          auth.BcryptHasher
+	UserSvc         *user.Service
+	AuditSvc        *audit.Service
+	MenderProber    MenderProber
 	MenderArtifacts MenderArtifactClient
-	SysConfig      sysconfig.Repository
-	MenderPATStore mender.PATSecretStore
-	Devices        device.Repository
-	Ownerships     ownership.Repository
-	Channels       channel.Repository
-	Organizations  organization.Repository
-	Claims         claim.Repository
-	ClaimAcceptTx  ClaimAcceptTxRunner
-	Deployments    deployment.Repository
-	Releases       release.Repository
-	Overview       overview.Repository
-	Images         ImageStore
-	WorkerInserter WorkerInserter
-	Logger         *slog.Logger
+	SysConfig       sysconfig.Repository
+	MenderPATStore  mender.PATSecretStore
+	Devices         device.Repository
+	Ownerships      ownership.Repository
+	Channels        channel.Repository
+	Organizations   organization.Repository
+	Claims          claim.Repository
+	ClaimAcceptTx   ClaimAcceptTxRunner
+	Deployments     deployment.Repository
+	Releases        release.Repository
+	Overview        overview.Repository
+	Images          ImageStore
+	WorkerInserter  WorkerInserter
+	Logger          *slog.Logger
 }
 
 func NewServer(d ServerDeps) *Server {
@@ -136,30 +136,30 @@ func NewServer(d ServerDeps) *Server {
 		d.ClaimAcceptTx = NewDirectClaimAcceptTxRunner(d.Claims, d.Ownerships, d.Devices)
 	}
 	return &Server{
-		cfg:            d.Config,
-		users:          d.Users,
-		sessions:       d.Sessions,
-		identity:       d.Identity,
-		hasher:         d.Hasher,
-		userSvc:        d.UserSvc,
-		auditSvc:       d.AuditSvc,
-		menderProber:   d.MenderProber,
+		cfg:             d.Config,
+		users:           d.Users,
+		sessions:        d.Sessions,
+		identity:        d.Identity,
+		hasher:          d.Hasher,
+		userSvc:         d.UserSvc,
+		auditSvc:        d.AuditSvc,
+		menderProber:    d.MenderProber,
 		menderArtifacts: d.MenderArtifacts,
-		sysconfigRepo:  d.SysConfig,
-		menderPATs:     d.MenderPATStore,
-		devices:        d.Devices,
-		ownerships:     d.Ownerships,
-		channels:       d.Channels,
-		organizations:  d.Organizations,
-		claims:         d.Claims,
-		claimAcceptTx:  d.ClaimAcceptTx,
-		deployments:    d.Deployments,
-		releases:       d.Releases,
-		overview:       d.Overview,
-		images:         d.Images,
-		workerInserter: d.WorkerInserter,
-		validator:      validator.New(validator.WithRequiredStructEnabled()),
-		logger:         d.Logger,
+		sysconfigRepo:   d.SysConfig,
+		menderPATs:      d.MenderPATStore,
+		devices:         d.Devices,
+		ownerships:      d.Ownerships,
+		channels:        d.Channels,
+		organizations:   d.Organizations,
+		claims:          d.Claims,
+		claimAcceptTx:   d.ClaimAcceptTx,
+		deployments:     d.Deployments,
+		releases:        d.Releases,
+		overview:        d.Overview,
+		images:          d.Images,
+		workerInserter:  d.WorkerInserter,
+		validator:       validator.New(validator.WithRequiredStructEnabled()),
+		logger:          d.Logger,
 	}
 }
 

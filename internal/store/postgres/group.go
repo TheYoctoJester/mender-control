@@ -362,4 +362,3 @@ func mapGroupNameErr(err error) error {
 	}
 	return fmt.Errorf("group name conflict: %w", err)
 }
-

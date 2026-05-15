@@ -103,12 +103,12 @@ func (c *Client) GetDeploymentStatistics(ctx context.Context, deploymentID strin
 // Only fields the worker actually consumes are listed; extra fields
 // are ignored by the JSON decoder.
 type MenderDeploymentResponse struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Status     string    `json:"status"`
-	Created    time.Time `json:"created"`
-	Finished   time.Time `json:"finished,omitempty"`
-	DeviceCount int      `json:"device_count"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Status      string    `json:"status"`
+	Created     time.Time `json:"created"`
+	Finished    time.Time `json:"finished,omitempty"`
+	DeviceCount int       `json:"device_count"`
 }
 
 // GetDeployment fetches the deployment-level metadata. Slice 7

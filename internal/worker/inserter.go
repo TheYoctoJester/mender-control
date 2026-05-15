@@ -42,8 +42,12 @@ func NewInserter(pool *pgxpool.Pool) (*Inserter, error) {
 	workers := river.NewWorkers()
 	for _, register := range []func(*river.Workers) error{
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeviceEventArgs]{}) },
-		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[MenderChunkCreateArgs]{}) },
-		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeploymentAbortArgs]{}) },
+		func(w *river.Workers) error {
+			return river.AddWorkerSafely(w, &insertOnlyWorker[MenderChunkCreateArgs]{})
+		},
+		func(w *river.Workers) error {
+			return river.AddWorkerSafely(w, &insertOnlyWorker[DeploymentAbortArgs]{})
+		},
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[ReleaseSyncArgs]{}) },
 		func(w *river.Workers) error { return river.AddWorkerSafely(w, &insertOnlyWorker[DeviceSyncArgs]{}) },
 	} {

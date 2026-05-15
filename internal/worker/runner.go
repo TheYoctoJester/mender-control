@@ -123,7 +123,7 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 		if err := river.AddWorkerSafely(workers, &MenderChunkCreateWorker{
 			SysConfig:   d.SysConfig,
 			PATs:        d.PATs,
-			Channels: d.Channels,
+			Channels:    d.Channels,
 			Deployments: d.Deployments,
 			UserAgent:   d.UserAgent,
 			NewClient:   d.NewMenderClient,
@@ -167,7 +167,7 @@ func Setup(d Deps) (*river.Client[pgx.Tx], error) {
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: maxWorkers},
 		},
-		Workers: workers,
+		Workers:      workers,
 		PeriodicJobs: buildPeriodicJobs(d, runOnStart),
 	}
 

@@ -88,15 +88,15 @@ func (r *SystemConfigRepository) Update(ctx context.Context, cfg sysconfig.Syste
 	}
 
 	return r.q().UpdateSystemConfig(ctx, gen.UpdateSystemConfigParams{
-		MenderServerUrl:           cfg.MenderServerURL,
-		MenderPatState:            string(cfg.MenderPATState),
-		MenderPatExpiresAt:        toTimestamptzPtr(cfg.MenderPATExpiresAt),
-		MenderPatLastVerifiedAt:   toTimestamptzPtr(cfg.MenderPATLastVerifiedAt),
-		MenderWebhookSecret:       encryptedSecret,
-		BrandingPrimaryColor:      cfg.BrandingPrimaryColor,
-		BrandingSecondaryColor:    cfg.BrandingSecondaryColor,
-		BrandingLogoUrl:           cfg.BrandingLogoURL,
-		BrandingProductName:       cfg.BrandingProductName,
+		MenderServerUrl:         cfg.MenderServerURL,
+		MenderPatState:          string(cfg.MenderPATState),
+		MenderPatExpiresAt:      toTimestamptzPtr(cfg.MenderPATExpiresAt),
+		MenderPatLastVerifiedAt: toTimestamptzPtr(cfg.MenderPATLastVerifiedAt),
+		MenderWebhookSecret:     encryptedSecret,
+		BrandingPrimaryColor:    cfg.BrandingPrimaryColor,
+		BrandingSecondaryColor:  cfg.BrandingSecondaryColor,
+		BrandingLogoUrl:         cfg.BrandingLogoURL,
+		BrandingProductName:     cfg.BrandingProductName,
 		// G115: configured intervals are bounded to plausible day-counts in the
 		// CHECK constraint and validated in domain code; the int->int32 cast is safe.
 		PollBaseIntervalSeconds:   int32(cfg.PollBaseIntervalSeconds),   //nolint:gosec

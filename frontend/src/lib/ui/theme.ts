@@ -66,22 +66,38 @@ export function useTheme(): { theme: Theme; resolved: ResolvedTheme } {
   return { theme, resolved: resolve(theme) };
 }
 
-// installThemeSync wires up the matchMedia listener so the SPA
-// repaints when the OS preference changes *while* the theme is set
-// to "auto". Idempotent — calling it twice is harmless. Invoked
-// once from App.
+// installThemeSync wires up the listeners that keep the SPA's
+// theme in sync with the world while it's running:
+//
+//   - matchMedia change → repaint when the OS preference flips
+//     under an "Auto" override.
+//   - storage event → another tab wrote to mc:theme, follow it.
+//
+// Idempotent — calling it twice is harmless. Invoked once from App.
 let installed = false;
 export function installThemeSync(): () => void {
   if (installed || typeof window === "undefined") return () => {};
   installed = true;
+
   const mq = window.matchMedia("(prefers-color-scheme: dark)");
-  const onChange = () => {
+  const onMediaChange = () => {
     if (readStored() === "auto") {
       applyDOM(resolve("auto"));
       subscribers.forEach((fn) => fn());
     }
   };
-  mq.addEventListener("change", onChange);
+  mq.addEventListener("change", onMediaChange);
+
+  const onStorage = (e: StorageEvent) => {
+    // The `storage` event only fires in *other* tabs, so this is
+    // strictly the cross-tab path; the originating tab already
+    // re-rendered via setTheme().
+    if (e.key !== STORAGE_KEY) return;
+    applyDOM(resolve(readStored()));
+    subscribers.forEach((fn) => fn());
+  };
+  window.addEventListener("storage", onStorage);
+
   // Reconcile the DOM once on install: the inline bootstrap in
   // index.html runs before any storage write, so if the user
   // overrode "auto" with "light" in a previous session and the
@@ -89,7 +105,8 @@ export function installThemeSync(): () => void {
   // different tab updated the preference, this brings us in sync.
   applyDOM(resolve(readStored()));
   return () => {
-    mq.removeEventListener("change", onChange);
+    mq.removeEventListener("change", onMediaChange);
+    window.removeEventListener("storage", onStorage);
     installed = false;
   };
 }

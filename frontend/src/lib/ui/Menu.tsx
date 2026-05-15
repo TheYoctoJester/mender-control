@@ -89,3 +89,38 @@ export function MenuLabel({ children }: { children: ReactNode }) {
     </RadixMenu.Label>
   );
 }
+
+// MenuRadioGroup + MenuRadioItem expose Radix's radio-group
+// primitives so a "pick one of N" submenu (e.g. the theme switch)
+// emits role="menuitemradio" + aria-checked, gives the group its
+// own arrow-key navigation, and reads as a radio group to screen
+// readers — instead of N disconnected menu items.
+export const MenuRadioGroup = RadixMenu.RadioGroup;
+
+export function MenuRadioItem({
+  value,
+  children,
+}: {
+  value: string;
+  children: ReactNode;
+}) {
+  return (
+    <RadixMenu.RadioItem
+      value={value}
+      className={cn(
+        "flex cursor-pointer items-center gap-2 rounded px-3 py-1.5 text-sm outline-none",
+        "data-[highlighted]:bg-slate-100 dark:data-[highlighted]:bg-slate-800",
+        "text-slate-700 dark:text-slate-200",
+      )}
+    >
+      <span className="flex w-full items-center justify-between gap-3">
+        <span>{children}</span>
+        {/* ItemIndicator only renders for the selected row; reserve
+            the column width so unchecked rows still line up. */}
+        <span className="inline-flex w-3 justify-end text-slate-600 dark:text-slate-200">
+          <RadixMenu.ItemIndicator>✓</RadixMenu.ItemIndicator>
+        </span>
+      </span>
+    </RadixMenu.RadioItem>
+  );
+}

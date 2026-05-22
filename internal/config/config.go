@@ -26,7 +26,7 @@ const (
 )
 
 type Config struct {
-	Env           Env                 `yaml:"env"             env:"MENDER_CONTROL_ENV"            envDefault:"production"`
+	Env           Env                 `yaml:"env"             env:"MENDER_CONTROL_ENV"            envDefault:"development"`
 	LogLevel      string              `yaml:"log_level"       env:"MENDER_CONTROL_LOG_LEVEL"      envDefault:"info"`
 	Listen        ListenConfig        `yaml:"listen"`
 	Database      DatabaseConfig      `yaml:"database"`

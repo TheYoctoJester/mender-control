@@ -1,0 +1,27 @@
+# Keep build contexts small and prevent host-only secrets from leaking
+# into image layers. Applied to every `docker build` invocation in the
+# tree (see deploy/docker/*.Dockerfile and deploy/eval/Dockerfile).
+
+# VCS
+.git/
+.gitignore
+
+# Local secrets and per-developer state
+.env
+.env.local
+.master-key
+.claude/
+CLAUDE.md
+
+# Built outputs (rebuilt inside the image)
+bin/
+build/
+coverage.out
+coverage.html
+
+# Frontend node_modules (huge); SPA dist is intentionally NOT ignored —
+# the api Dockerfile expects internal/spa/dist/ populated by
+# `make build-frontend` before docker build.
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo

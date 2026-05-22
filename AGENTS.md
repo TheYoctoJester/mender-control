@@ -59,9 +59,10 @@ For a fresh agent, read in this order before writing code:
 10. `docs/planning/09-conventions.md` — code layout, errors,
     logging, configuration, testing, CI
 
-`07-ux-flows.md`, `08-observability.md`, and
-`10-deferred-and-open-questions.md` are referenced in passing but
-not yet written. Don't write them preemptively.
+`08-observability.md` and `10-deferred-and-open-questions.md`
+are referenced in passing but not yet written. Don't write them
+preemptively. `07-ux-flows.md` exists and has been revised
+in-place; read it alongside `05-api-spec.md` when touching the SPA.
 
 ## Build / test / run
 

@@ -27,15 +27,19 @@ The repository follows the layout in [`docs/planning/09-conventions.md`](docs/pl
 - `cmd/{api,worker,admin}/` — three binary entry points.
 - `internal/` — all real logic.
 - `migrations/` — `golang-migrate` SQL files.
-- `openapi/` — hand-edited OpenAPI 3 spec.
-- `deploy/{docker,helm}/` — container Dockerfiles and Helm chart.
+- `openapi/` — hand-edited OpenAPI 3 spec. **Out of date**: captures only
+  the slice-1 surface (auth + admin users). The live HTTP contract is the
+  handlers under `internal/api/`.
+- `deploy/docker/` — container Dockerfiles. `deploy/helm/` is reserved for
+  the Helm chart and is currently empty (slice 10, pending).
 - `docs/planning/` — the design document set; the source of truth for v1.
 
 ## Toolchain
 
-- Go 1.25+
+- Go 1.25+ (the module declares `go 1.25.0` in `go.mod`)
 - PostgreSQL 16+
-- Node 22+ and pnpm (for the React SPA)
+- Node 22+ and pnpm 10 (pinned in `frontend/package.json` via
+  `packageManager`; let corepack handle it, or install pnpm 10 directly)
 - Docker (for `make dev-up` and Testcontainers integration tests)
 
 Optional but recommended: `golangci-lint`, `gofumpt`, `goimports`, `sqlc`,
@@ -50,9 +54,18 @@ make build         # Compile binaries to bin/
 make ci            # Lint + vet + tests (unit + integration)
 ```
 
-Full step-by-step instructions for running the API on the LAN (master key
-generation, admin creation, curl flows for every working endpoint) are in
-**[`docs/PROGRESS.md`](docs/PROGRESS.md) §Quick start**.
+Before running `bin/api`, generate a master key and put it in `.env.local`
+— `bin/api` refuses to start without one:
+
+```sh
+head -c 32 /dev/urandom | base64 > .master-key
+chmod 600 .master-key
+echo "MENDER_CONTROL_MASTER_KEY=$(cat .master-key)" >> .env.local
+```
+
+Full step-by-step instructions for running the API on the LAN (admin
+creation, the rest of the env-var set, curl flows for every working
+endpoint) are in **[`docs/PROGRESS.md`](docs/PROGRESS.md) §Quick start**.
 
 Required environment variables for running the API server are documented in
 [`.env.example`](.env.example).

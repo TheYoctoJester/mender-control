@@ -2,16 +2,20 @@ openapi: 3.1.0
 info:
   title: Mender Control API
   version: 0.1.0
-  summary: Slice 1 — authentication, sessions, user management.
+  summary: Slice 1 — authentication, sessions, user management (out of date).
   description: |
-    The HTTP API consumed by the Mender Control SPA. Slice 1 covers
-    authentication (login, logout, /me, /csrf) and admin-side user management.
-    Subsequent slices add devices, ownerships, releases, deployments, and
-    audit log endpoints.
+    **STATUS: out of date.** This file captures only the slice-1 HTTP
+    surface (auth + admin users). Many slices have shipped since
+    (devices, ownerships, organizations, channels, listings,
+    deployments, claim-by-key, audit, dashboards, groups, …) and are
+    *not* reflected here. The authoritative HTTP contract is the
+    handlers under `internal/api/`; consult them when integrating
+    against the API.
 
-    See `docs/planning/05-api-spec.md` for the full design intent. This
-    spec is the wire contract; if the two disagree, this file wins until
-    the design doc is corrected.
+    `docs/planning/05-api-spec.md` carries the design intent. This
+    spec file is retained for the parts it still describes and as a
+    starting point for a future regeneration pass; it should not be
+    treated as the wire contract until that work happens.
 
 servers:
   - url: /api/v1

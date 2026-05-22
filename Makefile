@@ -171,6 +171,39 @@ image-admin:
 
 images: image-api image-worker image-admin
 
+# ---- Evaluation bundle ------------------------------------------------------
+#
+# Produces a self-contained tarball an external evaluator can run with
+# nothing but Docker installed. See deploy/eval/README.md for the
+# evaluator-facing flow.
+
+EVAL_BUNDLE_DIR := build/mender-control-eval
+EVAL_BUNDLE_TARBALL := build/mender-control-eval-$(VERSION).tar.gz
+
+.PHONY: eval-image eval-bundle eval-clean
+eval-image: build-frontend
+	docker build --platform linux/amd64 -f deploy/eval/Dockerfile \
+	  --build-arg VERSION=$(VERSION) \
+	  -t mender-control-eval:$(VERSION) \
+	  -t mender-control-eval:latest .
+
+eval-bundle: eval-image
+	@rm -rf $(EVAL_BUNDLE_DIR) $(EVAL_BUNDLE_TARBALL)
+	@mkdir -p $(EVAL_BUNDLE_DIR)
+	docker save mender-control-eval:latest -o $(EVAL_BUNDLE_DIR)/image.tar
+	cp deploy/eval/docker-compose.yml $(EVAL_BUNDLE_DIR)/docker-compose.yml
+	cp deploy/eval/run.sh             $(EVAL_BUNDLE_DIR)/run.sh
+	cp deploy/eval/README.md          $(EVAL_BUNDLE_DIR)/README.md
+	chmod +x $(EVAL_BUNDLE_DIR)/run.sh
+	tar -czf $(EVAL_BUNDLE_TARBALL) -C build mender-control-eval
+	@echo
+	@echo "==> $(EVAL_BUNDLE_TARBALL) ($$(du -h $(EVAL_BUNDLE_TARBALL) | cut -f1))"
+	@echo "    Evaluator: tar xf <file>, cd mender-control-eval, ./run.sh"
+
+eval-clean:
+	rm -rf $(EVAL_BUNDLE_DIR) $(EVAL_BUNDLE_TARBALL)
+	-docker image rm mender-control-eval:$(VERSION) mender-control-eval:latest 2>/dev/null || true
+
 # ---- Cleaning ---------------------------------------------------------------
 
 .PHONY: clean

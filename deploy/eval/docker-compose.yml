@@ -1,0 +1,76 @@
+# Mender Control — evaluation stack.
+#
+# Three services run on top of a private postgres container:
+#   init    Runs once: generates master key, creates platform admin.
+#   api     Long-running HTTP server (port 8080 by default).
+#   worker  Long-running Mender Server poller.
+#
+# All three share a bind-mounted ./state directory (master key + the
+# generated admin credentials). Postgres uses a docker-named volume —
+# `docker compose down -v` wipes it.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mender_control
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: mender_control
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mender_control -d mender_control"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  init:
+    image: mender-control-eval:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MENDER_CONTROL_DATABASE_URL: postgres://mender_control:dev@postgres:5432/mender_control?sslmode=disable
+      MENDER_CONTROL_ENV: development
+      MENDER_CONTROL_BCRYPT_COST: "12"
+      MC_ADMIN_EMAIL: ${MC_ADMIN_EMAIL:-admin@example.local}
+      MC_ADMIN_DISPLAY: ${MC_ADMIN_DISPLAY:-Administrator}
+      MC_ADMIN_PASSWORD: ${MC_ADMIN_PASSWORD:-}
+    volumes:
+      - ./state:/state
+    command: ["init"]
+    restart: "no"
+
+  api:
+    image: mender-control-eval:latest
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      MENDER_CONTROL_DATABASE_URL: postgres://mender_control:dev@postgres:5432/mender_control?sslmode=disable
+      MENDER_CONTROL_ENV: development
+      MENDER_CONTROL_LISTEN_ADDR: ":8080"
+      MENDER_CONTROL_COOKIE_SECURE: "false"
+    volumes:
+      - ./state:/state:ro
+    ports:
+      - "${MC_EVAL_PORT:-8080}:8080"
+    command: ["api"]
+    restart: unless-stopped
+
+  worker:
+    image: mender-control-eval:latest
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      MENDER_CONTROL_DATABASE_URL: postgres://mender_control:dev@postgres:5432/mender_control?sslmode=disable
+      MENDER_CONTROL_ENV: development
+    volumes:
+      - ./state:/state:ro
+    command: ["worker"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:

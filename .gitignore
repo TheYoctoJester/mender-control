@@ -6,6 +6,7 @@ CLAUDE.md
 
 # Build output
 /bin/
+/build/
 /dist/
 /coverage.out
 /coverage.html

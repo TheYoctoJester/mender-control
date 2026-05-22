@@ -276,7 +276,10 @@ func (s *Server) handleListGroupDevices(w http.ResponseWriter, r *http.Request) 
 	groupsByDevice := s.lookupGroupsForDevices(r, devs)
 	items := make([]dto.DeviceItem, 0, len(devs))
 	for _, d := range devs {
-		item := deviceItemForAdmin(d)
+		// OrgMember-gated route: use the end-user-safe projection so
+		// claim_key never leaks to non-admins. Admin-only handlers use
+		// deviceItemForAdmin.
+		item := deviceItemFromDomain(d)
 		item.Groups = groupsByDevice[d.ID]
 		items = append(items, item)
 	}

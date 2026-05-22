@@ -369,6 +369,12 @@ func TestListGroupDevices_ReturnsDeviceItems(t *testing.T) {
 		OrganizationID: org.ID, Name: "QA",
 	})
 	dev := seedDeviceInOrg(t, srv, org.ID, "rpi4"); devID := dev.ID
+	// Stamp a non-empty claim_key so the projection assertion below
+	// is meaningful: an OrgMember-gated handler must never echo it.
+	dev.ClaimKey = "secret-claim-key"
+	if err := srv.devices.Upsert(t.Context(), dev); err != nil {
+		t.Fatalf("re-seed with claim key: %v", err)
+	}
 	if _, err := groupFakeFromServer(t, srv).AddMember(t.Context(), g.ID, devID, &alice.ID); err != nil {
 		t.Fatalf("seed member: %v", err)
 	}
@@ -386,6 +392,9 @@ func TestListGroupDevices_ReturnsDeviceItems(t *testing.T) {
 	}
 	if len(got.Items) != 1 || got.Items[0].ID != devID {
 		t.Errorf("items = %+v, want 1 with id %v", got.Items, devID)
+	}
+	if got.Items[0].ClaimKey != "" {
+		t.Errorf("claim_key leaked to OrgMember caller: %q", got.Items[0].ClaimKey)
 	}
 }
 

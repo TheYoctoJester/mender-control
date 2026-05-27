@@ -29,11 +29,18 @@ runs reuse the loaded image and existing data.
 Then open the printed URL, log in with the printed credentials, and
 go to **System → Mender bootstrap** to paste your PAT.
 
+If you want to verify everything is in order *before* starting
+anything, run `./run.sh --check` first — it reports docker/compose
+versions, daemon reachability, host architecture, port availability,
+image presence, and free disk, without touching state. The script
+does **not** attempt to install Docker for you.
+
 ## Other commands
 
 | Command            | Effect                                                     |
 | ------------------ | ---------------------------------------------------------- |
 | `./run.sh`         | Start (or restart) the stack.                              |
+| `./run.sh --check` | Preflight: verify prerequisites; changes nothing.          |
 | `./run.sh --stop`  | Stop containers. PostgreSQL and `state/` are preserved.    |
 | `./run.sh --logs`  | Tail container logs.                                       |
 | `./run.sh --wipe`  | Stop **and** drop the postgres volume **and** the master   |

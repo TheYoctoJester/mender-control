@@ -1,5 +1,11 @@
 # Mender Control
 
+> **⚠️ Experimental.** This project is provided **"AS IS", without
+> warranties or conditions of any kind**, and **without any support**.
+> It is an experiment, not a supported product — do not deploy it in
+> production or rely on it for anything critical. See
+> [`LICENSE`](LICENSE) (Apache-2.0), sections 7 and 8.
+
 A self-hosted multi-stakeholder portal that turns the Mender Server's
 manufacturer-oriented model into a customer-end-user-oriented model, on top of
 the existing Mender APIs. See [`docs/planning/01-overview.md`](docs/planning/01-overview.md)
@@ -87,4 +93,8 @@ decision. Reading order:
 
 ## License
 
-TBD.
+Licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE)
+for the full text and [`NOTICE`](NOTICE) for attribution.
+
+The software is distributed on an "AS IS" basis, **without warranties or
+conditions of any kind**, and **without support**.

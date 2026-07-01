@@ -994,23 +994,17 @@ is enough.
 
 ## Operational facts to keep around
 
-### PATs minted on the user's Hosted Mender tenant during this session
+### Personal access tokens (PATs)
 
-| Name | Created | Expiry | Stored | Status |
-|---|---|---|---|---|
-| `mender-control-claude-test` | 2026-04-30 ~20:53 | 2026-05-30 | nowhere (was for one-off recording) | **revoke when convenient** |
-| `mender-control-claude-test-2` | 2026-04-30 ~20:53 | 2026-05-30 | `.env.local` (gitignored) | active |
+The API and worker authenticate to the upstream Mender Server with a
+Personal Access Token. Mint one from the Mender UI (Settings → Personal
+access tokens), drop it into `.env.local`, and re-record fixtures if
+needed. Revoke tokens you no longer use from the same screen.
 
-Both can be revoked from the Mender UI at hosted.mender.io → Settings →
-Personal access tokens. New PATs can be minted any time via the same
-UI; drop the new value into `.env.local` and re-record fixtures.
+### Upstream Mender tenant facts (from the VCR fixtures)
 
-### Hosted Mender tenant facts (observed during recording)
-
-- Tenant: `nt_Example` (`000000000000000000000000`)
 - Plan: `enterprise`
 - Add-ons enabled: troubleshoot, configure, monitor
-- User: `00000000-0000-0000-0000-000000000000` / `user@example.com`
 - Server version observed: `7.5.7-2437221786+1`
 - v1 devauth `GET /devices` is gone; v2 devauth works but is Enterprise-only
 

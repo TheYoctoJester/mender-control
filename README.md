@@ -18,6 +18,22 @@ artifact download, organizations as a logical-multi-tenancy scope,
 the device-claim workflow, and an admin Inbox. The remaining major
 roadmap item is a Helm chart (slice 10).
 
+## Try it
+
+The easiest way to evaluate Mender Control is the self-contained bundle
+attached to each [release](https://github.com/TheYoctoJester/mender-control/releases).
+You need Docker with Compose v2 on a `linux/amd64` host:
+
+```sh
+tar xzf mender-control-eval-*.tar.gz
+cd mender-control-eval
+./run.sh --check     # preflight
+./run.sh             # loads the image and brings up the stack
+```
+
+Then open <http://localhost:8080> and sign in with the credentials
+`run.sh` prints. `./run.sh --wipe` removes everything.
+
 Current operational state, end-to-end test recipe, and resume notes for the
 next session live in **[`docs/PROGRESS.md`](docs/PROGRESS.md)**. Read that
 first if you're picking up after a break.

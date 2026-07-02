@@ -1,5 +1,6 @@
 # Mender Control
 
+[![CI](https://github.com/TheYoctoJester/mender-control/actions/workflows/ci.yml/badge.svg)](https://github.com/TheYoctoJester/mender-control/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/TheYoctoJester/mender-control?include_prereleases&sort=semver&label=release)](https://github.com/TheYoctoJester/mender-control/releases)
 
 > **⚠️ Experimental.** This project is provided **"AS IS", without

@@ -1,5 +1,7 @@
 # Mender Control
 
+[![Release](https://img.shields.io/github/v/release/TheYoctoJester/mender-control?include_prereleases&sort=semver&label=release)](https://github.com/TheYoctoJester/mender-control/releases)
+
 > **⚠️ Experimental.** This project is provided **"AS IS", without
 > warranties or conditions of any kind**, and **without any support**.
 > It is an experiment, not a supported product — do not deploy it in

@@ -22,8 +22,7 @@ type Fake struct {
 	orgs            map[uuid.UUID]Organization
 	members         map[memberKey]Member
 	users           map[uuid.UUID]userRow
-	deviceCount     func(ctx context.Context, orgID uuid.UUID) int
-	nextOrgIDOffset int
+	deviceCount func(ctx context.Context, orgID uuid.UUID) int
 }
 
 type memberKey struct {

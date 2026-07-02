@@ -63,10 +63,6 @@ func groupResponse(g group.Group, count int) dto.GroupResponse {
 	}
 }
 
-func groupRef(g group.Group) dto.GroupRef {
-	return dto.GroupRef{ID: g.ID, Name: g.Name}
-}
-
 // --- /api/v1/organizations/{org_id}/groups (org member / org admin) --------
 
 // GET /api/v1/organizations/{org_id}/groups (OrgMemberOnly)

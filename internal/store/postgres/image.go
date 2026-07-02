@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -36,12 +37,22 @@ func (r *ImageRepository) Upsert(ctx context.Context, in domimage.NewInput) (dom
 		return domimage.Image{}, fmt.Errorf("lookup image by sha256: %w", err)
 	}
 
+	// The columns are int32; reject anything that would overflow on the
+	// conversion. Uploaded images are bounded well below these limits by
+	// imageio, so this only fires on corrupt/hostile input.
+	if in.SizeBytes < 0 || in.SizeBytes > math.MaxInt32 ||
+		in.Width < 0 || in.Width > math.MaxInt32 ||
+		in.Height < 0 || in.Height > math.MaxInt32 {
+		return domimage.Image{}, fmt.Errorf("image metadata out of range: size=%d width=%d height=%d",
+			in.SizeBytes, in.Width, in.Height)
+	}
+
 	row, err := r.q().InsertUploadedImage(ctx, gen.InsertUploadedImageParams{
 		Mime:      in.MIME,
 		Bytes:     in.Bytes,
-		SizeBytes: int32(in.SizeBytes),
-		Width:     int32(in.Width),
-		Height:    int32(in.Height),
+		SizeBytes: int32(in.SizeBytes), //nolint:gosec // bounds-checked above
+		Width:     int32(in.Width),     //nolint:gosec // bounds-checked above
+		Height:    int32(in.Height),    //nolint:gosec // bounds-checked above
 		Sha256:    in.SHA256,
 		CreatedBy: in.CreatedBy,
 	})

@@ -92,7 +92,7 @@ func Process(r io.Reader, maxEdge int) (Result, error) {
 
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: %v", ErrDecode, err)
+		return Result{}, fmt.Errorf("%w: %w", ErrDecode, err)
 	}
 
 	dst := scaleToMaxEdge(src, maxEdge)
@@ -102,7 +102,7 @@ func Process(r io.Reader, maxEdge int) (Result, error) {
 		// Encoding a successfully-decoded image to PNG should not fail
 		// under normal circumstances; surface as decode-class so the
 		// caller still maps to 422.
-		return Result{}, fmt.Errorf("%w: encode: %v", ErrDecode, err)
+		return Result{}, fmt.Errorf("%w: encode: %w", ErrDecode, err)
 	}
 
 	out := buf.Bytes()

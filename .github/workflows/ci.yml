@@ -24,9 +24,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.64.8
+      # Build golangci-lint from source with the repo's Go toolchain so its
+      # embedded build-version matches the go.mod target (the prebuilt v1
+      # binaries are built with an older Go and refuse a newer target).
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
+      - name: Run golangci-lint
+        run: golangci-lint run --timeout=5m
 
   build:
     runs-on: ubuntu-latest
@@ -36,6 +40,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Enable corepack (honors the pnpm version pinned in package.json)
+        run: corepack enable
       - run: make build
 
   test-unit:
@@ -90,10 +99,11 @@ jobs:
         run: make migrate-up
       - name: Roll all migrations back
         run: |
-          # Roll back enough to revert to empty.
-          # `migrate down -all` would be cleaner; we'll set a high N for now.
-          if [ -d migrations ] && [ -n "$(ls -A migrations 2>/dev/null)" ]; then
-            make migrate-down N=1000
+          # Roll back exactly as many migrations as exist; passing a larger N
+          # makes golang-migrate error ("limit N short").
+          n=$(ls migrations/*.up.sql 2>/dev/null | wc -l)
+          if [ "$n" -gt 0 ]; then
+            make migrate-down N="$n"
           fi
 
   images:

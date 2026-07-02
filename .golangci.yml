@@ -35,6 +35,9 @@ linters-settings:
     enable-all: true
     disable:
       - fieldalignment
+      # `shadow` flags the idiomatic `if err := f(); err != nil` pattern and
+      # is deliberately not part of the standard `go vet` suite.
+      - shadow
   gosec:
     excludes:
       # G404: pseudo-random number generators are fine for non-cryptographic uses;
@@ -55,6 +58,12 @@ issues:
       linters:
         - gosec
         - errcheck
+        # Tests are held to a looser standard: response-body hygiene and
+        # request-context plumbing don't carry their production weight in
+        # short-lived test HTTP calls.
+        - govet
+        - bodyclose
+        - noctx
     - path: cmd/
       linters:
         - revive

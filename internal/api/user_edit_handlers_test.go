@@ -223,10 +223,8 @@ func TestResetUserPassword_HappyPath(t *testing.T) {
 	if _, ok := auditFake.Find(func(e audit.Event) bool { return e.Action == audit.ActionUserPasswordReset }); !ok {
 		t.Errorf("expected user.password_reset audit event")
 	}
-	// New password actually works.
-	if _, _, _ = login(t, httpSrv, target.Email, "freshpass-123!"); true {
-		// login() t.Fatals on failure; reaching here means success.
-	}
+	// New password actually works: login() t.Fatals on failure.
+	login(t, httpSrv, target.Email, "freshpass-123!")
 }
 
 func TestResetUserPassword_RejectsShortPassword(t *testing.T) {
@@ -471,10 +469,9 @@ func TestSelfPassword_HappyPath(t *testing.T) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204", resp.StatusCode)
 	}
-	// Caller's session was revoked — login under the new password.
-	if _, _, _ = login(t, httpSrv, alice.Email, "freshpassword123!"); true {
-		// login() t.Fatals on failure; reaching here is success.
-	}
+	// Caller's session was revoked — login under the new password
+	// (login() t.Fatals on failure).
+	login(t, httpSrv, alice.Email, "freshpassword123!")
 	if _, err := repo.GetSession(t.Context(), sess); err == nil {
 		t.Errorf("self-password-change did not revoke caller's own session")
 	}

@@ -44,14 +44,6 @@ func seedClaimContext(t *testing.T, srv *Server, repo *user.Fake, orgName, devic
 	return org.ID, d.ID, member
 }
 
-func keysOf(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
-}
-
 func TestCancelMyClaim_HappyPath(t *testing.T) {
 	httpSrv, repo, auditFake, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	orgID, deviceID, alice := seedClaimContext(t, srv, repo, "Acme", "raspberrypi4")

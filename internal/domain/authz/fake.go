@@ -248,8 +248,13 @@ func (f *Fake) Unassign(_ context.Context, userID, orgID, roleID uuid.UUID) erro
 		return nil
 	}
 	r := f.roles[roleID]
+	if r == nil || !r.meta.IsAdminGrant {
+		delete(f.assigns, key)
+		return nil
+	}
+	before := f.orgsMissingAdminLocked(orgID)
 	delete(f.assigns, key)
-	if r != nil && r.meta.IsAdminGrant && len(f.orgsMissingAdminLocked(orgID)) > 0 {
+	if newlyMissingAdmin(before, f.orgsMissingAdminLocked(orgID)) {
 		f.assigns[key] = a // restore
 		return ErrLastAdmin
 	}
@@ -380,8 +385,9 @@ func (f *Fake) RemoveEdge(_ context.Context, parentID, childID uuid.UUID) error 
 	if f.edges[parentID] == nil || !f.edges[parentID][childID] {
 		return nil
 	}
+	before := f.orgsMissingAdminLocked(childID)
 	delete(f.edges[parentID], childID)
-	if len(f.orgsMissingAdminLocked(childID)) > 0 {
+	if newlyMissingAdmin(before, f.orgsMissingAdminLocked(childID)) {
 		f.edges[parentID][childID] = true // restore
 		return ErrLastAdmin
 	}

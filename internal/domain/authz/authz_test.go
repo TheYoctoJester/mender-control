@@ -208,6 +208,39 @@ func TestRemoveEdge_StrandsSubtreeGuard(t *testing.T) {
 	}
 }
 
+func TestRemoveEdge_AllowsAlreadyAdminlessSubtree(t *testing.T) {
+	ctx := context.Background()
+	f := authz.NewFake()
+	a, b := uuid.New(), uuid.New()
+	if err := f.AddEdge(ctx, a, b, nil); err != nil {
+		t.Fatalf("edge: %v", err)
+	}
+	// Neither org has any admin. Removing the edge must not be blocked
+	// by the last-admin guard: it strands nothing that had an admin.
+	if err := f.RemoveEdge(ctx, a, b); err != nil {
+		t.Fatalf("removing an edge in an already-adminless subtree should succeed, got %v", err)
+	}
+}
+
+func TestRemoveOrgMember_AllowsNonAdminFromAdminlessOrg(t *testing.T) {
+	ctx := context.Background()
+	f := authz.NewFake()
+	org := uuid.New()
+	u := uuid.New()
+	if err := f.SeedOrgClosure(ctx, org); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	// A viewer (no admin-grant) in an org that has no admin at all.
+	if err := f.Assign(ctx, u, org, authz.RoleViewerID, nil); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	// Removing them must succeed — the org was already adminless, so
+	// the removal does not *newly* strand it.
+	if err := f.RemoveOrgMember(ctx, u, org); err != nil {
+		t.Fatalf("removing a non-admin from an adminless org should succeed, got %v", err)
+	}
+}
+
 func TestDeleteCustomRole_InUse(t *testing.T) {
 	ctx := context.Background()
 	f := authz.NewFake()

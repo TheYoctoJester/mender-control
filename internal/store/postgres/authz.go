@@ -248,6 +248,13 @@ func (r *AuthzRepository) Unassign(ctx context.Context, userID, orgID, roleID uu
 		return err
 	}
 	return r.withTx(ctx, func(q *gen.Queries) error {
+		var before []uuid.UUID
+		if role.IsAdminGrant {
+			var berr error
+			if before, berr = q.OrgsMissingEffectiveAdmin(ctx, orgID); berr != nil {
+				return fmt.Errorf("check effective admins: %w", berr)
+			}
+		}
 		rows, derr := q.DeleteAssignment(ctx, gen.DeleteAssignmentParams{
 			UserID: userID,
 			OrgID:  orgID,
@@ -259,12 +266,13 @@ func (r *AuthzRepository) Unassign(ctx context.Context, userID, orgID, roleID uu
 		if rows == 0 || !role.IsAdminGrant {
 			return nil
 		}
-		// Removing an admin-grant can strand orgID and its descendants.
-		missing, merr := q.OrgsMissingEffectiveAdmin(ctx, orgID)
+		// Removing an admin-grant can strand orgID and its descendants;
+		// fail only if the removal *newly* strands an org.
+		after, merr := q.OrgsMissingEffectiveAdmin(ctx, orgID)
 		if merr != nil {
 			return fmt.Errorf("check effective admins: %w", merr)
 		}
-		if len(missing) > 0 {
+		if newlyMissingAdmin(before, after) {
 			return authz.ErrLastAdmin
 		}
 		return nil
@@ -413,6 +421,12 @@ func (r *AuthzRepository) RemoveEdge(ctx context.Context, parentID, childID uuid
 		if err := q.LockOrgGraph(ctx); err != nil {
 			return fmt.Errorf("lock org graph: %w", err)
 		}
+		// Capture the pre-removal admin state (old closure) so the
+		// guard only rejects edges whose removal *newly* strands orgs.
+		before, berr := q.OrgsMissingEffectiveAdmin(ctx, childID)
+		if berr != nil {
+			return fmt.Errorf("check effective admins: %w", berr)
+		}
 		if _, err := q.DeleteOrgEdge(ctx, gen.DeleteOrgEdgeParams{
 			ParentID: parentID,
 			ChildID:  childID,
@@ -428,11 +442,11 @@ func (r *AuthzRepository) RemoveEdge(ctx context.Context, parentID, childID uuid
 		if err := q.RebuildOrgClosure(ctx); err != nil {
 			return fmt.Errorf("rebuild closure: %w", err)
 		}
-		missing, err := q.OrgsMissingEffectiveAdmin(ctx, childID)
+		after, err := q.OrgsMissingEffectiveAdmin(ctx, childID)
 		if err != nil {
 			return fmt.Errorf("check effective admins: %w", err)
 		}
-		if len(missing) > 0 {
+		if newlyMissingAdmin(before, after) {
 			return authz.ErrLastAdmin
 		}
 		return nil

@@ -273,59 +273,23 @@ func TestAuthzRepository_ListRolesIncludesDefaults(t *testing.T) {
 	}
 }
 
-func TestOrganizationRepository_ProjectsAuthz(t *testing.T) {
+func TestOrganizationRepository_SeedsClosureOnCreate(t *testing.T) {
 	pool := startContainer(t)
 	truncateAll(t, pool)
 	orgs := NewOrganizationRepository(pool)
 	az := NewAuthzRepository(pool)
 	ctx := context.Background()
 
-	// Creating an org seeds its reflexive closure row.
+	// Creating an org seeds its reflexive closure row, so capability
+	// checks and the visible-orgs query treat it as reachable from
+	// itself. (Membership no longer projects into authz — assignments
+	// are written directly via the authz store.)
 	org, err := orgs.CreateOrganization(ctx, organizationForTest("Acme"))
 	if err != nil {
 		t.Fatalf("create org: %v", err)
 	}
 	if ok, _ := az.IsAncestor(ctx, org.ID, org.ID); !ok {
 		t.Fatal("org closure reflexive row missing after create")
-	}
-
-	admin := authzInsertUser(t, pool, "adm@x.io")
-	member := authzInsertUser(t, pool, "mem@x.io")
-	if err := orgs.AddMember(ctx, admin, org.ID, organization.RoleAdmin); err != nil {
-		t.Fatalf("add admin: %v", err)
-	}
-	if err := orgs.AddMember(ctx, member, org.ID, organization.RoleMember); err != nil {
-		t.Fatalf("add member: %v", err)
-	}
-
-	// Admin projects to an admin-grant role: can manage members.
-	if ok, _ := az.HasCapabilityAt(ctx, admin, org.ID, authz.CapMemberAdd); !ok {
-		t.Error("admin member should project member:add capability")
-	}
-	if n, _ := az.CountEffectiveAdmins(ctx, org.ID); n != 1 {
-		t.Errorf("effective admins = %d, want 1", n)
-	}
-	// Member projects to Operator: can deploy but not manage members.
-	if ok, _ := az.HasCapabilityAt(ctx, member, org.ID, authz.CapDeviceDeploy); !ok {
-		t.Error("member should project device:deploy (operator)")
-	}
-	if ok, _ := az.HasCapabilityAt(ctx, member, org.ID, authz.CapMemberAdd); ok {
-		t.Error("member must not have member:add")
-	}
-
-	// Promote member to admin, then the projection follows.
-	if err := orgs.UpdateMemberRole(ctx, member, org.ID, organization.RoleAdmin); err != nil {
-		t.Fatalf("promote: %v", err)
-	}
-	if ok, _ := az.HasCapabilityAt(ctx, member, org.ID, authz.CapMemberAdd); !ok {
-		t.Error("promoted member should now have member:add")
-	}
-	// Remove the original admin; projection drops the assignment.
-	if err := orgs.RemoveMember(ctx, admin, org.ID); err != nil {
-		t.Fatalf("remove: %v", err)
-	}
-	if ok, _ := az.HasCapabilityAt(ctx, admin, org.ID, authz.CapMemberAdd); ok {
-		t.Error("removed admin should no longer have member:add")
 	}
 }
 

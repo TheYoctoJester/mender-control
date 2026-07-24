@@ -57,7 +57,22 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.HasOwner = &b
 	}
-	if !scope.PlatformAdmin {
+	// Optional single-org narrowing (the SPA's org switcher). A
+	// platform admin may name any org; anyone else may only name an
+	// org already in their visible scope — asking for one outside it
+	// is a 403 rather than a silent full-scope fallback.
+	if v := r.URL.Query().Get("organization_id"); v != "" {
+		orgID, perr := uuid.Parse(v)
+		if perr != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "organization_id: must be a UUID")
+			return
+		}
+		if !scope.PlatformAdmin && !scope.containsOrg(&orgID) {
+			s.write403(w, r)
+			return
+		}
+		filter.OrganizationIDs = []uuid.UUID{orgID}
+	} else if !scope.PlatformAdmin {
 		filter.OrganizationIDs = scope.OrganizationIDs
 	}
 	s.respondDeviceList(w, r, filter)

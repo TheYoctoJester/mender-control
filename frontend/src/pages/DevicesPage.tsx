@@ -19,6 +19,7 @@ import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
 import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
 import { useUrlFilter } from "../lib/ui/useUrlFilter";
+import { useCurrentOrg } from "../lib/org/context";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
 import { ApiError } from "../lib/api/client";
 import type { DeviceListItem, DeviceStatus } from "../lib/api/types";
@@ -51,10 +52,12 @@ export function DevicesPage() {
   const debouncedSearch = useDebouncedValue(search);
   const debouncedDeviceType = useDebouncedValue(deviceType);
 
+  const { currentOrgID } = useCurrentOrg();
   const devicesQ = useListDevices({
     q: debouncedSearch || undefined,
     status: status || undefined,
     device_type: debouncedDeviceType || undefined,
+    organization_id: currentOrgID || undefined,
     page_size: 50,
   });
 

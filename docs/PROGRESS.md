@@ -126,8 +126,9 @@ unit + integration + lint; frontend typecheck + vitest + build):
   auto-join.
 - **F** SPA: `effective_access`/`can()` auth context, custom-role
   editor, invitations UI + public accept page, react-flow/elkjs
-  hierarchy graph, and the membership `role_id` migration (member list
-  + `/me/organizations` + aggregations now read `role_assignments`).
+  hierarchy graph, the membership `role_id` migration (member list
+  + `/me/organizations` + aggregations now read `role_assignments`),
+  and a header org switcher that narrows the Devices list to one org.
 
 **Locked product decisions:** full DAG (multi-parent) from day one;
 roles cascade down / resources roll up; hybrid RBAC (immutable platform
@@ -150,7 +151,12 @@ not built.
    same `newlyMissingAdmin` before/after diff as `SetMemberRole`/
    `RemoveOrgMember`, so they reject only changes that *newly* strand
    an org.
-3. A global org switcher was scoped but deferred.
+3. *(done)* A global org switcher landed in the admin-shell header: a
+   dropdown of the caller's accessible orgs (all orgs for platform
+   admins) that narrows the Devices list via `organization_id`
+   (persisted per browser; backend intersects the requested org with
+   the caller's scope and 403s an out-of-scope request). Other list
+   pages can opt in via `useCurrentOrg()`.
 
 ### Demo-readiness polish (2026-05-05)
 

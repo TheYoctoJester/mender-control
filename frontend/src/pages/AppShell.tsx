@@ -5,6 +5,7 @@ import { useInboxSummary } from "../lib/queries/inbox";
 import { useListUsers } from "../lib/queries/users";
 import { roleHome } from "../lib/auth/routes";
 import { BrandLogo } from "../lib/ui/Branding";
+import { OrgSwitcher } from "./OrgSwitcher";
 import { Button } from "../lib/ui/Button";
 import { Dialog } from "../lib/ui/Dialog";
 import { Field, Select } from "../lib/ui/Input";
@@ -138,6 +139,9 @@ export function AppShell() {
         <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-200 px-4 py-4 dark:border-slate-800">
             <BrandLogo />
+            <div className="mt-3">
+              <OrgSwitcher />
+            </div>
           </div>
           <nav className="flex-1 overflow-y-auto px-3 py-4">
             {sections.map((section) => (
@@ -176,6 +180,7 @@ export function AppShell() {
         <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
           <header className="flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 md:hidden dark:border-slate-800 dark:bg-slate-900">
             <BrandLogo />
+            <OrgSwitcher />
             <UserMenu
               email={user?.email}
               onViewAsEndUser={() => navigate("/me/devices")}

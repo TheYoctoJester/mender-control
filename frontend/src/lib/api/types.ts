@@ -769,3 +769,71 @@ export type MyOverviewResponse = {
   recent_deployments: DeploymentItem[];
   generated_at: string;
 };
+
+// --- RBAC: capabilities, roles, hierarchy, invitations, access ------------
+
+// GET /api/v1/capabilities
+export type Capability = {
+  key: string;
+  resource: string;
+  action: string;
+  description: string;
+};
+export type ListCapabilitiesResponse = { items: Capability[] };
+
+// A default (platform) or custom (org-owned) role and its capability keys.
+export type Role = {
+  id: string;
+  organization_id: string | null;
+  key: string;
+  name: string;
+  description: string;
+  is_default: boolean;
+  is_admin_grant: boolean;
+  capabilities: string[];
+};
+export type ListRolesResponse = { items: Role[] };
+export type CreateRoleRequest = {
+  key: string;
+  name: string;
+  description: string;
+  capabilities: string[];
+};
+export type UpdateRoleRequest = {
+  name: string;
+  description: string;
+  capabilities: string[];
+};
+
+// Org hierarchy (DAG) reads.
+export type OrgRef = { id: string; name: string };
+export type OrgRelativesResponse = { items: OrgRef[] };
+export type AddParentRequest = { parent_id: string };
+
+// Invitations.
+export type Invitation = {
+  id: string;
+  organization_id: string;
+  email: string;
+  role: "admin" | "member";
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expires_at: string;
+  created_at: string;
+  token?: string;
+};
+export type ListInvitationsResponse = { items: Invitation[] };
+export type CreateInvitationRequest = { email: string; role: "admin" | "member" };
+export type MyInvitationItem = {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  role: "admin" | "member";
+  expires_at: string;
+};
+export type MyInvitationsResponse = { items: MyInvitationItem[] };
+export type AcceptInvitationRequest = { password?: string; display_name?: string };
+export type AcceptInvitationResponse = {
+  organization_id: string;
+  organization_name: string;
+  account_created: boolean;
+};

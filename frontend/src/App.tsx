@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { LoginPage } from "./pages/LoginPage";
+import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { AppShell } from "./pages/AppShell";
 import { EndUserShell } from "./pages/EndUserShell";
 import { DeviceDetailPage } from "./pages/DeviceDetailPage";
@@ -92,6 +93,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      {/* Public, token-authenticated invitation acceptance. */}
+      <Route path="/invite/:token" element={<AcceptInvitePage />} />
 
       {/* Admin shell + admin-only pages. */}
       <Route

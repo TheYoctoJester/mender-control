@@ -22,6 +22,7 @@ import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp, humanizeUserRole } from "../lib/format";
 import { RolesCard } from "./OrganizationRolesCard";
+import { InvitationsCard } from "./OrganizationInvitationsCard";
 
 // OrganizationDetailPage shows one org's metadata + members, with
 // add/remove/role-change controls. The ≥1-admin invariant is
@@ -101,6 +102,7 @@ export function OrganizationDetailPage() {
       </Card>
 
       <MembersCard orgID={o.id} />
+      <InvitationsCard orgID={o.id} />
       <RolesCard orgID={o.id} />
     </div>
   );

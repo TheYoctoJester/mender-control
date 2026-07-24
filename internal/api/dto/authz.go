@@ -53,6 +53,11 @@ type UpdateRoleRequest struct {
 	Capabilities []string `json:"capabilities" validate:"required,min=1,dive,required"`
 }
 
+// AddParentRequest adds a parent edge (parent_id -> the URL org).
+type AddParentRequest struct {
+	ParentID uuid.UUID `json:"parent_id" validate:"required"`
+}
+
 // OrgRefItem is a lightweight org reference used by hierarchy listings.
 type OrgRefItem struct {
 	ID   uuid.UUID `json:"id"`

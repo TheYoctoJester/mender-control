@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 )
 
@@ -75,6 +76,99 @@ func (s *Server) handleListOrganizationRoles(w http.ResponseWriter, r *http.Requ
 		resp.Items = append(resp.Items, roleToDTO(role))
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// POST /api/v1/organizations/{id}/roles (role:manage)
+func (s *Server) handleCreateOrganizationRole(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := orgIDFromURL(r)
+	if !ok {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "organization not found")
+		return
+	}
+	if _, err := s.organizations.GetOrganization(r.Context(), orgID); err != nil {
+		writeOrganizationError(w, r, err)
+		return
+	}
+	var req dto.CreateRoleRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	role, err := s.authz.CreateCustomRole(r.Context(), orgID, req.Key, req.Name, req.Description, req.Capabilities)
+	if err != nil {
+		writeAuthzError(w, r, err)
+		return
+	}
+	s.recordOrganizationEvent(r, audit.ActionOrgRoleCreate, orgID, role.Name, map[string]any{"role_id": role.ID.String()})
+	writeJSON(w, http.StatusCreated, roleToDTO(role))
+}
+
+// PATCH /api/v1/organizations/{id}/roles/{role_id} (role:manage)
+func (s *Server) handleUpdateOrganizationRole(w http.ResponseWriter, r *http.Request) {
+	orgID, roleID, ok := s.resolveOrgRole(w, r)
+	if !ok {
+		return
+	}
+	var req dto.UpdateRoleRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, r, err)
+		return
+	}
+	if err := s.validator.Struct(req); err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
+		return
+	}
+	role, err := s.authz.UpdateCustomRole(r.Context(), roleID, req.Name, req.Description, req.Capabilities)
+	if err != nil {
+		writeAuthzError(w, r, err)
+		return
+	}
+	s.recordOrganizationEvent(r, audit.ActionOrgRoleUpdate, orgID, role.Name, map[string]any{"role_id": role.ID.String()})
+	writeJSON(w, http.StatusOK, roleToDTO(role))
+}
+
+// DELETE /api/v1/organizations/{id}/roles/{role_id} (role:manage)
+func (s *Server) handleDeleteOrganizationRole(w http.ResponseWriter, r *http.Request) {
+	orgID, roleID, ok := s.resolveOrgRole(w, r)
+	if !ok {
+		return
+	}
+	if err := s.authz.DeleteCustomRole(r.Context(), roleID); err != nil {
+		writeAuthzError(w, r, err)
+		return
+	}
+	s.recordOrganizationEvent(r, audit.ActionOrgRoleDelete, orgID, "", map[string]any{"role_id": roleID.String()})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// resolveOrgRole parses {id} and {role_id}, verifies the role belongs
+// to that org (a custom role of another org, or a default role, is
+// reported as not-found so one org can't reach into another's roles).
+func (s *Server) resolveOrgRole(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID, bool) {
+	orgID, ok := orgIDFromURL(r)
+	if !ok {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "organization not found")
+		return uuid.Nil, uuid.Nil, false
+	}
+	roleID, ok := userIDFromURL(r, "role_id")
+	if !ok {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "role not found")
+		return uuid.Nil, uuid.Nil, false
+	}
+	role, err := s.authz.GetRole(r.Context(), roleID)
+	if err != nil {
+		writeAuthzError(w, r, err)
+		return uuid.Nil, uuid.Nil, false
+	}
+	if role.OrgID == nil || *role.OrgID != orgID {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "role not found")
+		return uuid.Nil, uuid.Nil, false
+	}
+	return orgID, roleID, true
 }
 
 // GET /api/v1/me/access (any authenticated)

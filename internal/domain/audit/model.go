@@ -90,6 +90,14 @@ const (
 	ActionOrgMemberRemove     = "organization.member.remove"
 	ActionOrgMemberRoleChange = "organization.member.role_change"
 
+	// Org DAG (org_dag_rbac). Edge changes are stamped on the child
+	// org with parent_id in metadata; role changes on the owning org.
+	ActionOrgEdgeAdd    = "organization.edge.add"
+	ActionOrgEdgeRemove = "organization.edge.remove"
+	ActionOrgRoleCreate = "organization.role.create"
+	ActionOrgRoleUpdate = "organization.role.update"
+	ActionOrgRoleDelete = "organization.role.delete"
+
 	// Slice 12 claim workflow. All stamped subject_type=device
 	// with claim_id (and other relevant ids) in metadata.
 	ActionClaimCreate        = "claim.create"

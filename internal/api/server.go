@@ -269,10 +269,18 @@ func (s *Server) Routes() http.Handler {
 
 		// Org roles + hierarchy reads, gated on the URL's org.
 		g.With(s.requireCap(authz.CapRoleRead, orgIDFromURL)).Get("/api/v1/organizations/{id}/roles", s.handleListOrganizationRoles)
+		g.With(s.requireCap(authz.CapRoleManage, orgIDFromURL)).Post("/api/v1/organizations/{id}/roles", s.handleCreateOrganizationRole)
+		g.With(s.requireCap(authz.CapRoleManage, orgIDFromURL)).Patch("/api/v1/organizations/{id}/roles/{role_id}", s.handleUpdateOrganizationRole)
+		g.With(s.requireCap(authz.CapRoleManage, orgIDFromURL)).Delete("/api/v1/organizations/{id}/roles/{role_id}", s.handleDeleteOrganizationRole)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/ancestors", s.handleListOrgAncestors)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/descendants", s.handleListOrgDescendants)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/parents", s.handleListOrgParents)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/children", s.handleListOrgChildren)
+
+		// Org hierarchy mutations.
+		g.With(s.requireCap(authz.CapOrgCreateSubOrg, orgIDFromURL)).Post("/api/v1/organizations/{id}/suborgs", s.handleCreateSubOrg)
+		g.With(s.requireCap(authz.CapOrgReparent, orgIDFromURL)).Post("/api/v1/organizations/{id}/parents", s.handleAddOrgParent)
+		g.With(s.requireCap(authz.CapOrgReparent, orgIDFromURL)).Delete("/api/v1/organizations/{id}/parents/{parent_id}", s.handleRemoveOrgParent)
 
 		// Device groups. List/create resolve the org from the {org_id}
 		// path; the {id} routes resolve the underlying org via

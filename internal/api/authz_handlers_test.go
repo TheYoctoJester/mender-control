@@ -140,6 +140,111 @@ func TestOrgHierarchyReads(t *testing.T) {
 	}
 }
 
+func TestCreateSubOrg(t *testing.T) {
+	srv, repo, _, _, _, _, server := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+
+	parent, _ := server.organizations.CreateOrganization(context.Background(), organization.Organization{Name: "Parent"})
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
+		srv.URL+"/api/v1/organizations/"+parent.ID.String()+"/suborgs", session, csrf,
+		dto.CreateOrganizationRequest{Name: "Child"}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", resp.StatusCode)
+	}
+	var child dto.OrganizationResponse
+	if err := json.NewDecoder(resp.Body).Decode(&child); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	children := hierarchyIDs(t, srv, session, csrf, "/api/v1/organizations/"+parent.ID.String()+"/children")
+	if !children[child.ID.String()] {
+		t.Errorf("new sub-org should be a child of parent, got %v", children)
+	}
+	parents := hierarchyIDs(t, srv, session, csrf, "/api/v1/organizations/"+child.ID.String()+"/parents")
+	if !parents[parent.ID.String()] {
+		t.Errorf("parent should be listed for the sub-org, got %v", parents)
+	}
+}
+
+func TestAddParent_RejectsCycle(t *testing.T) {
+	srv, repo, _, _, _, _, server := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+	ctx := context.Background()
+
+	a, _ := server.organizations.CreateOrganization(ctx, organization.Organization{Name: "A"})
+	b, _ := server.organizations.CreateOrganization(ctx, organization.Organization{Name: "B"})
+	c, _ := server.organizations.CreateOrganization(ctx, organization.Organization{Name: "C"})
+	_ = server.authz.AddEdge(ctx, a.ID, b.ID, nil)
+	_ = server.authz.AddEdge(ctx, b.ID, c.ID, nil)
+
+	// Adding A as a parent of C would close a cycle.
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
+		srv.URL+"/api/v1/organizations/"+a.ID.String()+"/parents", session, csrf,
+		dto.AddParentRequest{ParentID: c.ID}))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422 for cycle", resp.StatusCode)
+	}
+	expectErrorCode(t, resp, CodeUnprocessableEntity)
+}
+
+func TestCustomRoleCRUD(t *testing.T) {
+	srv, repo, _, _, _, _, server := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
+	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
+	org, _ := server.organizations.CreateOrganization(context.Background(), organization.Organization{Name: "Acme"})
+	base := srv.URL + "/api/v1/organizations/" + org.ID.String() + "/roles"
+
+	// Create.
+	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost, base, session, csrf,
+		dto.CreateRoleRequest{Key: "deployer", Name: "Deployer", Capabilities: []string{authz.CapDeviceRead, authz.CapDeviceDeploy}}))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create status = %d", resp.StatusCode)
+	}
+	var role dto.RoleResponse
+	if err := json.NewDecoder(resp.Body).Decode(&role); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if role.IsDefault || len(role.Capabilities) != 2 {
+		t.Fatalf("unexpected role: %+v", role)
+	}
+
+	// Unknown capability -> 422.
+	badResp, _ := srv.Client().Do(authedRequest(t, http.MethodPost, base, session, csrf,
+		dto.CreateRoleRequest{Key: "bad", Name: "Bad", Capabilities: []string{"does:notexist"}}))
+	if badResp.StatusCode != http.StatusUnprocessableEntity {
+		t.Errorf("unknown capability status = %d, want 422", badResp.StatusCode)
+	}
+	badResp.Body.Close()
+
+	// Editing a default role via this org's URL -> 404 (not this org's).
+	defResp, _ := srv.Client().Do(authedRequest(t, http.MethodPatch, base+"/"+authz.RoleOwnerID.String(), session, csrf,
+		dto.UpdateRoleRequest{Name: "Nope", Capabilities: []string{authz.CapDeviceRead}}))
+	if defResp.StatusCode != http.StatusNotFound {
+		t.Errorf("editing default role status = %d, want 404", defResp.StatusCode)
+	}
+	defResp.Body.Close()
+
+	// Delete the custom role.
+	delResp, _ := srv.Client().Do(authedRequest(t, http.MethodDelete, base+"/"+role.ID.String(), session, csrf, nil))
+	if delResp.StatusCode != http.StatusNoContent {
+		t.Errorf("delete status = %d, want 204", delResp.StatusCode)
+	}
+	delResp.Body.Close()
+}
+
 func hierarchyIDs(t *testing.T, srv *httptest.Server, session, csrf, path string) map[string]bool {
 	t.Helper()
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+path, session, csrf, nil))

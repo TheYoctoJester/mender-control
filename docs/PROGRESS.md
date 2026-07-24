@@ -136,17 +136,20 @@ deferred); minimal SMTP-free invites; member→Operator preserves
 behaviour; audit gains an org dimension; service accounts reserved but
 not built.
 
-**Cleanup carried forward (grumpy-review items for a follow-up):**
-1. The transitional membership *projection* (`internal/store/postgres/
-   organization.go` `AddMember`/`UpdateMemberRole`/`RemoveMember` still
-   writing `role_assignments`) and the test-harness bridge
-   (`organization.Fake` `SetOnMemberChange`/`SetOnOrgCreate`) are now
-   dead-but-present — `organization.AddMember` is only reached by tests.
-   Remove once `organization_members` is dropped (a later migration).
-2. `authz.Unassign` and `RemoveEdge` (slice B) still use the strict
-   "any org missing an admin" guard rather than the before/after
-   `newlyMissingAdmin` diff used by `SetMemberRole`/`RemoveOrgMember`.
-   Harmonise them (only the "already adminless" edge case differs).
+**Cleanup:**
+1. *(done, `eac24a4`)* The membership→authz projection was removed from
+   the Postgres org repo (`AddMember`/`UpdateMemberRole`/`RemoveMember`
+   no longer write `role_assignments`; `CreateOrganization` keeps the
+   closure seed). Still carried forward: the org repo's now-dead
+   membership *methods* and the test-harness bridge
+   (`organization.Fake` `SetOnMemberChange`/`SetOnOrgCreate`) remain
+   until `organization_members` is dropped in a later migration —
+   removing them now would churn ~50 test setup sites for no
+   production benefit while the table is kept for rollback.
+2. *(done, `eac24a4`)* `authz.Unassign` and `RemoveEdge` now use the
+   same `newlyMissingAdmin` before/after diff as `SetMemberRole`/
+   `RemoveOrgMember`, so they reject only changes that *newly* strand
+   an org.
 3. A global org switcher was scoped but deferred.
 
 ### Demo-readiness polish (2026-05-05)

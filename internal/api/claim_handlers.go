@@ -12,9 +12,9 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -195,13 +195,13 @@ func (s *Server) handleCreateClaimByKey(w http.ResponseWriter, r *http.Request) 
 // the device-exists path) would leave the SPA with no way to
 // surface "pick an org" guidance.
 func (s *Server) resolveClaimTargetOrg(ctx context.Context, claimantID uuid.UUID, dev device.Device, requested *uuid.UUID) (uuid.UUID, int, string) {
-	memberships, err := s.organizations.ListMembershipsForUser(ctx, claimantID)
+	visible, err := s.authz.VisibleOrgIDs(ctx, claimantID)
 	if err != nil {
 		return uuid.Nil, http.StatusInternalServerError, "memberships lookup failed"
 	}
-	memberOrgs := make(map[uuid.UUID]struct{}, len(memberships))
-	for _, m := range memberships {
-		memberOrgs[m.OrganizationID] = struct{}{}
+	memberOrgs := make(map[uuid.UUID]struct{}, len(visible))
+	for _, oid := range visible {
+		memberOrgs[oid] = struct{}{}
 	}
 
 	if dev.OrganizationID != nil {
@@ -444,8 +444,8 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 	// id from a random one — the route is reachable from the
 	// AuthRequired group, no per-route org-admin gate.
 	if actor.Role != user.RolePlatformAdmin {
-		m, mErr := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
-		if mErr != nil || m.Role != organization.RoleAdmin {
+		ok, cErr := s.authz.HasCapabilityAt(r.Context(), actor.ID, c.OrganizationID, authz.CapClaimReview)
+		if cErr != nil || !ok {
 			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "claim not found")
 			return
 		}
@@ -472,7 +472,7 @@ func (s *Server) handleAcceptClaim(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	if _, err := s.organizations.MembershipFor(r.Context(), c.ClaimantID, c.OrganizationID); err != nil {
+	if ok, cErr := s.authz.HasCapabilityAt(r.Context(), c.ClaimantID, c.OrganizationID, authz.CapDeviceRead); cErr != nil || !ok {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
 			"claimant is no longer a member of the organization")
 		return
@@ -609,8 +609,8 @@ func (s *Server) handleRejectClaim(w http.ResponseWriter, r *http.Request) {
 	// claim existence via the 422/403 split. Same pattern as
 	// handleAcceptClaim above.
 	if actor.Role != user.RolePlatformAdmin {
-		m, mErr := s.organizations.MembershipFor(r.Context(), actor.ID, c.OrganizationID)
-		if mErr != nil || m.Role != organization.RoleAdmin {
+		ok, cErr := s.authz.HasCapabilityAt(r.Context(), actor.ID, c.OrganizationID, authz.CapClaimReview)
+		if cErr != nil || !ok {
 			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "claim not found")
 			return
 		}

@@ -239,14 +239,16 @@ SELECT '00000000-0000-0000-0000-000000000011', c.id FROM capabilities c
 WHERE c.key NOT IN ('org:reparent', 'org:delete')
 ON CONFLICT DO NOTHING;
 
--- Operator: operational capabilities, no membership/role/structural/audit powers.
+-- Operator: day-to-day device operation. Scoped to match the legacy
+-- per-org 'member' role exactly (read + deploy + abort), so migrating
+-- members to Operator grants them nothing new. Group management, claim
+-- review, claim-key regeneration and device edits remain Admin/Owner.
 INSERT INTO role_capabilities (role_id, capability_id)
 SELECT '00000000-0000-0000-0000-000000000012', c.id FROM capabilities c
 WHERE c.key IN (
     'org:read', 'org:view-hierarchy', 'member:read', 'role:read',
-    'device:read', 'device:edit', 'device:deploy', 'device:reassign-org', 'device:manage-claim-key',
-    'group:read', 'group:create', 'group:edit', 'group:delete', 'group:assign-device',
-    'claim:review', 'deployment:read', 'deployment:abort'
+    'device:read', 'device:deploy',
+    'group:read', 'deployment:read', 'deployment:abort'
 )
 ON CONFLICT DO NOTHING;
 

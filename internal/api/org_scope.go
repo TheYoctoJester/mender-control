@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -24,25 +23,22 @@ type orgScope struct {
 	OrganizationIDs []uuid.UUID
 }
 
-// resolveOrgScope walks the caller's memberships and decides what
-// they can see. It does the lightweight Member listing once per
-// request; downstream handlers reuse the result rather than calling
-// the repo again.
+// resolveOrgScope computes the set of orgs whose resources the caller
+// may see. Under the capability model this is the caller's visible-org
+// set: the orgs of every role assignment plus all their descendants
+// (resources roll up the DAG). A caller with no assignments is
+// Forbidden. Computed once per request; downstream handlers reuse the
+// result rather than re-querying.
 func (s *Server) resolveOrgScope(ctx context.Context, u user.User) (orgScope, error) {
 	if u.Role == user.RolePlatformAdmin {
 		return orgScope{PlatformAdmin: true}, nil
 	}
-	memberships, err := s.organizations.ListMembershipsForUser(ctx, u.ID)
+	ids, err := s.authz.VisibleOrgIDs(ctx, u.ID)
 	if err != nil {
-		return orgScope{}, fmt.Errorf("list memberships: %w", err)
+		return orgScope{}, fmt.Errorf("visible org ids: %w", err)
 	}
-	scope := orgScope{}
-	for _, m := range memberships {
-		if m.Role == organization.RoleAdmin {
-			scope.OrganizationIDs = append(scope.OrganizationIDs, m.OrganizationID)
-		}
-	}
-	if len(scope.OrganizationIDs) == 0 {
+	scope := orgScope{OrganizationIDs: ids}
+	if len(ids) == 0 {
 		scope.Forbidden = true
 	}
 	return scope, nil
@@ -80,13 +76,13 @@ func (s *Server) usersSharedOrg(ctx context.Context, userID uuid.UUID, orgIDs []
 	if len(orgIDs) == 0 {
 		return false, nil
 	}
-	memberships, err := s.organizations.ListMembershipsForUser(ctx, userID)
+	visible, err := s.authz.VisibleOrgIDs(ctx, userID)
 	if err != nil {
-		return false, fmt.Errorf("memberships: %w", err)
+		return false, fmt.Errorf("visible org ids: %w", err)
 	}
-	for _, m := range memberships {
+	for _, v := range visible {
 		for _, oid := range orgIDs {
-			if m.OrganizationID == oid {
+			if v == oid {
 				return true, nil
 			}
 		}

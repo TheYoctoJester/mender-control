@@ -128,9 +128,8 @@ func seedRBACDefaults(t *testing.T, pool *pgxpool.Pool) {
 		`INSERT INTO role_capabilities (role_id, capability_id)
 		 SELECT '00000000-0000-0000-0000-000000000012', id FROM capabilities
 		 WHERE key IN ('org:read','org:view-hierarchy','member:read','role:read',
-		               'device:read','device:edit','device:deploy','device:reassign-org','device:manage-claim-key',
-		               'group:read','group:create','group:edit','group:delete','group:assign-device',
-		               'claim:review','deployment:read','deployment:abort') ON CONFLICT DO NOTHING`,
+		               'device:read','device:deploy',
+		               'group:read','deployment:read','deployment:abort') ON CONFLICT DO NOTHING`,
 		`INSERT INTO role_capabilities (role_id, capability_id)
 		 SELECT '00000000-0000-0000-0000-000000000013', id FROM capabilities
 		 WHERE key IN ('org:read','org:view-hierarchy','member:read','role:read',

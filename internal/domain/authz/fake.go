@@ -523,11 +523,13 @@ var seedDefaultRoles = []seedRole{
 		return f.allCapKeysExcept(CapOrgReparent, CapOrgDelete)
 	}},
 	{RoleOperatorID, "operator", "Operator", false, func(_ *Fake) []string {
+		// Scoped to match the legacy per-org 'member' role: read +
+		// deploy + abort. Group mgmt, claim review, claim-key regen and
+		// device edits are Admin/Owner only.
 		return []string{
 			CapOrgRead, CapOrgViewHierarchy, CapMemberRead, CapRoleRead,
-			CapDeviceRead, CapDeviceEdit, CapDeviceDeploy, CapDeviceReassignOrg, CapDeviceManageClaimKey,
-			CapGroupRead, CapGroupCreate, CapGroupEdit, CapGroupDelete, CapGroupAssignDevice,
-			CapClaimReview, CapDeploymentRead, CapDeploymentAbort,
+			CapDeviceRead, CapDeviceDeploy,
+			CapGroupRead, CapDeploymentRead, CapDeploymentAbort,
 		}
 	}},
 	{RoleViewerID, "viewer", "Viewer", false, func(_ *Fake) []string {

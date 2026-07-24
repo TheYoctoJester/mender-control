@@ -1,14 +1,12 @@
 package middleware
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/auth"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -91,96 +89,12 @@ func PlatformAdminOnly(write403 func(http.ResponseWriter, *http.Request)) func(h
 	}
 }
 
-// MembershipResolver looks up the calling user's membership in the
-// org named by orgID. Returns ErrNotFound when the user is not a
-// member. Implementations are expected to wrap an
-// organization.Repository.
-type MembershipResolver func(ctx context.Context, userID, orgID uuid.UUID) (organization.Member, error)
-
-// MembershipFromRepo adapts an organization.Repository into a
-// MembershipResolver. Kept as a separate constructor so middleware
-// stays decoupled from the repository concrete type.
-func MembershipFromRepo(repo organization.Repository) MembershipResolver {
-	return repo.MembershipFor
-}
-
 // OrgIDFromRequest pulls a uuid.UUID from a chi URL parameter. The
 // returned function is chi-aware via the supplied lookup so the
 // middleware can stay independent of chi imports.
 type OrgIDFromRequest func(r *http.Request) (uuid.UUID, bool)
 
 // OrgAdminOnly lets the request through iff the effective user is
-// either a platform admin or an admin of the org named in the URL.
-// Must be installed AFTER AuthRequired.
-//
-// orgIDFrom returns (uuid.Nil, false) when the URL parameter is
-// missing or unparseable; the middleware emits 403 in that case
-// (rather than 400) because exposing the difference to an
-// unauthorised caller leaks structure.
-func OrgAdminOnly(
-	resolver MembershipResolver,
-	orgIDFrom OrgIDFromRequest,
-	write403 func(http.ResponseWriter, *http.Request),
-) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			u, ok := User[user.User](r.Context())
-			if !ok {
-				write403(w, r)
-				return
-			}
-			if u.Role == user.RolePlatformAdmin {
-				next.ServeHTTP(w, r)
-				return
-			}
-			orgID, ok := orgIDFrom(r)
-			if !ok {
-				write403(w, r)
-				return
-			}
-			m, err := resolver(r.Context(), u.ID, orgID)
-			if err != nil || m.Role != organization.RoleAdmin {
-				write403(w, r)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// OrgMemberOnly is the read-side counterpart: lets the request
-// through iff the caller is a platform admin or any member of the
-// org. Used by GET /organizations/{id} and similar.
-func OrgMemberOnly(
-	resolver MembershipResolver,
-	orgIDFrom OrgIDFromRequest,
-	write403 func(http.ResponseWriter, *http.Request),
-) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			u, ok := User[user.User](r.Context())
-			if !ok {
-				write403(w, r)
-				return
-			}
-			if u.Role == user.RolePlatformAdmin {
-				next.ServeHTTP(w, r)
-				return
-			}
-			orgID, ok := orgIDFrom(r)
-			if !ok {
-				write403(w, r)
-				return
-			}
-			if _, err := resolver(r.Context(), u.ID, orgID); err != nil {
-				write403(w, r)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
 // CSRF enforces the double-submit pattern on state-changing methods. The
 // mc_csrf cookie value must match the X-CSRF-Token header. Safe methods
 // (GET, HEAD, OPTIONS) and unauthenticated public endpoints are not

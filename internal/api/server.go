@@ -249,41 +249,31 @@ func (s *Server) Routes() http.Handler {
 		// admin orgs" shape.
 		g.Get("/api/v1/org-overview", s.handleGetOrgOverview)
 
-		// Organization detail + members. The OR-of-roles permission
-		// shape (platform admin OR org member/admin) doesn't fit the
-		// existing PlatformAdminOnly subtree, so each route mounts
-		// its own gate.
-		orgMember := middleware.OrgMemberOnly(
-			middleware.MembershipFromRepo(s.organizations), orgIDFromURL, s.write403)
-		orgAdmin := middleware.OrgAdminOnly(
-			middleware.MembershipFromRepo(s.organizations), orgIDFromURL, s.write403)
-		g.With(orgMember).Get("/api/v1/organizations/{id}", s.handleGetOrganization)
-		g.With(orgMember).Get("/api/v1/organizations/{id}/members", s.handleListOrganizationMembers)
-		g.With(orgAdmin).Patch("/api/v1/organizations/{id}", s.handleUpdateOrganization)
-		g.With(orgAdmin).Post("/api/v1/organizations/{id}/members", s.handleAddOrganizationMember)
-		g.With(orgAdmin).Patch("/api/v1/organizations/{id}/members/{user_id}", s.handleUpdateOrganizationMember)
-		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
-		g.With(orgAdmin).Put("/api/v1/organizations/{id}/image", s.handlePutOrganizationImage)
-		g.With(orgAdmin).Delete("/api/v1/organizations/{id}/image", s.handleDeleteOrganizationImage)
+		// Organization detail + members. Each route mounts a
+		// capability gate (platform admin bypasses); the required
+		// capability cascades down the org DAG.
+		g.With(s.requireCap(authz.CapOrgRead, orgIDFromURL)).Get("/api/v1/organizations/{id}", s.handleGetOrganization)
+		g.With(s.requireCap(authz.CapMemberRead, orgIDFromURL)).Get("/api/v1/organizations/{id}/members", s.handleListOrganizationMembers)
+		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Patch("/api/v1/organizations/{id}", s.handleUpdateOrganization)
+		g.With(s.requireCap(authz.CapMemberAdd, orgIDFromURL)).Post("/api/v1/organizations/{id}/members", s.handleAddOrganizationMember)
+		g.With(s.requireCap(authz.CapMemberAssignRole, orgIDFromURL)).Patch("/api/v1/organizations/{id}/members/{user_id}", s.handleUpdateOrganizationMember)
+		g.With(s.requireCap(authz.CapMemberRemove, orgIDFromURL)).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
+		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Put("/api/v1/organizations/{id}/image", s.handlePutOrganizationImage)
+		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Delete("/api/v1/organizations/{id}/image", s.handleDeleteOrganizationImage)
 
-		// Device groups — slice "device groups". The list/create
-		// routes use the {org_id} path so the existing org-
-		// scoped middleware drops in unchanged; the {id} routes
-		// resolve their underlying org via groupOrgIDFromURL.
-		orgMemberByGroup := middleware.OrgMemberOnly(
-			middleware.MembershipFromRepo(s.organizations), s.groupOrgIDFromURL, s.write403)
-		orgAdminByGroup := middleware.OrgAdminOnly(
-			middleware.MembershipFromRepo(s.organizations), s.groupOrgIDFromURL, s.write403)
-		g.With(orgMember).Get("/api/v1/organizations/{org_id}/groups", s.handleListOrganizationGroups)
-		g.With(orgAdmin).Post("/api/v1/organizations/{org_id}/groups", s.handleCreateOrganizationGroup)
-		g.With(orgMemberByGroup).Get("/api/v1/groups/{id}", s.handleGetGroup)
-		g.With(orgAdminByGroup).Patch("/api/v1/groups/{id}", s.handleUpdateGroup)
-		g.With(orgAdminByGroup).Delete("/api/v1/groups/{id}", s.handleDeleteGroup)
-		g.With(orgMemberByGroup).Get("/api/v1/groups/{id}/devices", s.handleListGroupDevices)
-		g.With(orgAdminByGroup).Post("/api/v1/groups/{id}/devices/{device_id}", s.handleAddGroupMember)
-		g.With(orgAdminByGroup).Delete("/api/v1/groups/{id}/devices/{device_id}", s.handleRemoveGroupMember)
-		g.With(orgAdminByGroup).Put("/api/v1/groups/{id}/image", s.handlePutGroupImage)
-		g.With(orgAdminByGroup).Delete("/api/v1/groups/{id}/image", s.handleDeleteGroupImage)
+		// Device groups. List/create resolve the org from the {org_id}
+		// path; the {id} routes resolve the underlying org via
+		// groupOrgIDFromURL.
+		g.With(s.requireCap(authz.CapGroupRead, orgIDFromURL)).Get("/api/v1/organizations/{org_id}/groups", s.handleListOrganizationGroups)
+		g.With(s.requireCap(authz.CapGroupCreate, orgIDFromURL)).Post("/api/v1/organizations/{org_id}/groups", s.handleCreateOrganizationGroup)
+		g.With(s.requireCap(authz.CapGroupRead, s.groupOrgIDFromURL)).Get("/api/v1/groups/{id}", s.handleGetGroup)
+		g.With(s.requireCap(authz.CapGroupEdit, s.groupOrgIDFromURL)).Patch("/api/v1/groups/{id}", s.handleUpdateGroup)
+		g.With(s.requireCap(authz.CapGroupDelete, s.groupOrgIDFromURL)).Delete("/api/v1/groups/{id}", s.handleDeleteGroup)
+		g.With(s.requireCap(authz.CapGroupRead, s.groupOrgIDFromURL)).Get("/api/v1/groups/{id}/devices", s.handleListGroupDevices)
+		g.With(s.requireCap(authz.CapGroupAssignDevice, s.groupOrgIDFromURL)).Post("/api/v1/groups/{id}/devices/{device_id}", s.handleAddGroupMember)
+		g.With(s.requireCap(authz.CapGroupAssignDevice, s.groupOrgIDFromURL)).Delete("/api/v1/groups/{id}/devices/{device_id}", s.handleRemoveGroupMember)
+		g.With(s.requireCap(authz.CapGroupEdit, s.groupOrgIDFromURL)).Put("/api/v1/groups/{id}/image", s.handlePutGroupImage)
+		g.With(s.requireCap(authz.CapGroupEdit, s.groupOrgIDFromURL)).Delete("/api/v1/groups/{id}/image", s.handleDeleteGroupImage)
 		g.Get("/api/v1/me/groups", s.handleListMyGroups)
 
 		// Device images. Permission (platform admin / org admin /
@@ -318,13 +308,10 @@ func (s *Server) Routes() http.Handler {
 		g.Post("/api/v1/me/claims/by-key", s.handleCreateClaimByKey)
 		g.Delete("/api/v1/me/claims/{id}", s.handleCancelMyClaim)
 		g.Get("/api/v1/me/claims", s.handleListMyClaims)
-		deviceClaimsAdmin := middleware.OrgAdminOnly(
-			middleware.MembershipFromRepo(s.organizations), s.claimOrgIDFromURL, s.write403)
-		g.With(deviceClaimsAdmin).Get("/api/v1/devices/{id}/claims", s.handleListDeviceClaims)
-		// Admin-driven claim-key regeneration. OrgAdminOnly via
-		// the same device-id-to-org resolver as the per-device
-		// claims listing.
-		g.With(deviceClaimsAdmin).Post("/api/v1/devices/{id}/claim-key/regenerate", s.handleRegenerateClaimKey)
+		g.With(s.requireCap(authz.CapClaimReview, s.claimOrgIDFromURL)).Get("/api/v1/devices/{id}/claims", s.handleListDeviceClaims)
+		// Admin-driven claim-key regeneration, gated on the device's
+		// org via the same device-id-to-org resolver.
+		g.With(s.requireCap(authz.CapDeviceManageClaimKey, s.claimOrgIDFromURL)).Post("/api/v1/devices/{id}/claim-key/regenerate", s.handleRegenerateClaimKey)
 		g.Post("/api/v1/claims/{id}/accept", s.handleAcceptClaim)
 		g.Post("/api/v1/claims/{id}/reject", s.handleRejectClaim)
 		g.Get("/api/v1/me/inbox", s.handleListMyInbox)
@@ -387,6 +374,14 @@ func (s *Server) Routes() http.Handler {
 	})
 
 	return r
+}
+
+// requireCap builds a capability-gate middleware: the effective user
+// must be a platform admin or hold `capability` at the org resolved
+// from the URL by orgIDFrom (evaluated over the org DAG). Replaces the
+// flat OrgAdminOnly/OrgMemberOnly gates.
+func (s *Server) requireCap(capability string, orgIDFrom middleware.OrgIDFromRequest) func(http.Handler) http.Handler {
+	return middleware.RequireCapability(s.authz.HasCapabilityAt, capability, orgIDFrom, s.write403)
 }
 
 // --- helper writers used by middleware --------------------------------------

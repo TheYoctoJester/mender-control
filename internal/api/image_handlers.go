@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	domimage "github.com/TheYoctoJester/mender-control/internal/domain/image"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
@@ -256,7 +257,7 @@ func (s *Server) canEditDeviceImage(w http.ResponseWriter, r *http.Request, devi
 		return true
 	}
 	if dev.OrganizationID != nil {
-		if m, err := s.organizations.MembershipFor(r.Context(), actor.ID, *dev.OrganizationID); err == nil && m.Role == organization.RoleAdmin {
+		if ok, err := s.authz.HasCapabilityAt(r.Context(), actor.ID, *dev.OrganizationID, authz.CapDeviceEdit); err == nil && ok {
 			return true
 		}
 	}

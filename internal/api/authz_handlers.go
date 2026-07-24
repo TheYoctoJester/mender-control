@@ -250,6 +250,29 @@ func (s *Server) buildAccessResponse(ctx context.Context, userID uuid.UUID) (dto
 	return resp, nil
 }
 
+// adminOrgIDsFromAuthz returns the organizations a user effectively
+// administers: those where their assignments (cascaded down the DAG)
+// grant the member-management capability. Replaces the flat
+// "orgs where role == admin" lookups.
+func (s *Server) adminOrgIDsFromAuthz(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	caps, err := s.effectiveCapabilitiesFor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]uuid.UUID, 0)
+	for orgStr, keys := range caps {
+		for _, k := range keys {
+			if k == authz.CapMemberAdd {
+				if id, perr := uuid.Parse(orgStr); perr == nil {
+					out = append(out, id)
+				}
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // effectiveCapabilitiesFor computes, for every org a user's assignments
 // reach (the assignment org plus its descendants, since roles cascade
 // down the DAG), the union of capability keys that apply there. This is

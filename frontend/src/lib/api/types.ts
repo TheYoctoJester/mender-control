@@ -181,24 +181,29 @@ export type OrganizationMember = {
   email: string;
   display_name: string;
   global_role: UserRole;
-  role: "admin" | "member";
+  role_id: string;
+  role_key: string;
+  role_name: string;
+  // role aliases role_key for consumers not yet migrated.
+  role: string;
   joined_at: string;
 };
 
 export type AddOrganizationMemberRequest = {
   user_id: string;
-  role: "admin" | "member";
+  role_id: string;
 };
 
 export type UpdateOrganizationMemberRequest = {
-  role: "admin" | "member";
+  role_id: string;
 };
 
 export type MyOrganizationItem = {
   organization_id: string;
   name: string;
   description: string;
-  role: "admin" | "member";
+  role_id: string;
+  role_name: string;
   joined_at: string;
 };
 

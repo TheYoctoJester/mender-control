@@ -255,10 +255,9 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 		accountCreated = true
 	}
 
-	// Grant membership (projects to the authz assignment). An existing
-	// membership is fine — accepting is idempotent from the user's view.
-	if err := s.organizations.AddMember(r.Context(), target.ID, inv.OrganizationID, roleIDToFlatRole(inv.RoleID)); err != nil &&
-		!errors.Is(err, organization.ErrAlreadyMember) {
+	// Grant the invited role. Assign is idempotent (ON CONFLICT), so
+	// re-accepting or an already-present role is harmless.
+	if err := s.authz.Assign(r.Context(), target.ID, inv.OrganizationID, inv.RoleID, nil); err != nil {
 		WriteError(w, r, err)
 		return
 	}

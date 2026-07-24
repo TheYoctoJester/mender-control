@@ -348,14 +348,12 @@ func (s *Server) handleListMyGroups(w http.ResponseWriter, r *http.Request) {
 	// Platform admins see every group across every org.
 	var orgIDs []uuid.UUID
 	if u.Role != user.RolePlatformAdmin {
-		ms, err := s.organizations.ListMembershipsForUser(r.Context(), u.ID)
+		ids, err := s.authz.VisibleOrgIDs(r.Context(), u.ID)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		for _, m := range ms {
-			orgIDs = append(orgIDs, m.OrganizationID)
-		}
+		orgIDs = ids
 		if len(orgIDs) == 0 {
 			writeJSON(w, http.StatusOK, dto.ListGroupsResponse{Items: []dto.GroupResponse{}})
 			return

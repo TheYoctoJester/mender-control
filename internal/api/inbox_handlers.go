@@ -96,15 +96,5 @@ func (s *Server) adminOrgIDsForCaller(r *http.Request, actor user.User) ([]uuid.
 		}
 		return out, nil
 	}
-	memberships, err := s.organizations.ListMembershipsForUser(r.Context(), actor.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]uuid.UUID, 0, len(memberships))
-	for _, m := range memberships {
-		if m.Role == organization.RoleAdmin {
-			out = append(out, m.OrganizationID)
-		}
-	}
-	return out, nil
+	return s.adminOrgIDsFromAuthz(r.Context(), actor.ID)
 }

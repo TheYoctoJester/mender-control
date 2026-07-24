@@ -9,6 +9,8 @@ import {
   useListGroupsForOrg,
 } from "../lib/queries/groups";
 import { useMyOrganizations } from "../lib/queries/organizations";
+import { useAuth } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
@@ -34,9 +36,10 @@ type CreateValues = z.infer<typeof createSchema>;
 // Regular members can read but can't create or delete.
 export function GroupsPage() {
   const myOrgs = useMyOrganizations();
+  const { can } = useAuth();
   const adminOrgs = useMemo(
-    () => (myOrgs.data?.items ?? []).filter((m) => m.role === "admin"),
-    [myOrgs.data?.items],
+    () => (myOrgs.data?.items ?? []).filter((m) => can(Cap.GroupCreate, m.organization_id)),
+    [myOrgs.data?.items, can],
   );
   const orgOptions = myOrgs.data?.items ?? [];
   const [selectedOrgID, setSelectedOrgID] = useState<string>("");
@@ -93,7 +96,7 @@ export function GroupsPage() {
                 ) : (
                   orgOptions.map((o) => (
                     <option key={o.organization_id} value={o.organization_id}>
-                      {o.name} ({o.role})
+                      {o.name} ({o.role_name})
                     </option>
                   ))
                 )}

@@ -54,6 +54,14 @@ type Repository interface {
 	Unassign(ctx context.Context, userID, orgID, roleID uuid.UUID) error
 	ListAssignmentsForUser(ctx context.Context, userID uuid.UUID) ([]Assignment, error)
 	ListAssignmentsForOrg(ctx context.Context, orgID uuid.UUID) ([]Assignment, error)
+	// SetMemberRole makes roleID the user's sole role in orgID,
+	// removing any other assignments they hold there. Enforces the
+	// custom-role subgraph scope (ErrRoleOutOfScope) and the
+	// effective-admin invariant (ErrLastAdmin).
+	SetMemberRole(ctx context.Context, userID, orgID, roleID uuid.UUID, grantedBy *uuid.UUID) error
+	// RemoveOrgMember removes all of the user's assignments in orgID,
+	// subject to the effective-admin invariant.
+	RemoveOrgMember(ctx context.Context, userID, orgID uuid.UUID) error
 
 	// --- Organization DAG -----------------------------------------------------
 

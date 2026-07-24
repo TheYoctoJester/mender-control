@@ -271,6 +271,79 @@ func (r *AuthzRepository) Unassign(ctx context.Context, userID, orgID, roleID uu
 	})
 }
 
+func (r *AuthzRepository) SetMemberRole(ctx context.Context, userID, orgID, roleID uuid.UUID, grantedBy *uuid.UUID) error {
+	role, err := r.GetRole(ctx, roleID)
+	if err != nil {
+		return err
+	}
+	if role.OrgID != nil {
+		reachable, rerr := r.q().IsOrgAncestor(ctx, gen.IsOrgAncestorParams{AncestorID: *role.OrgID, DescendantID: orgID})
+		if rerr != nil {
+			return fmt.Errorf("check role scope: %w", rerr)
+		}
+		if !reachable {
+			return authz.ErrRoleOutOfScope
+		}
+	}
+	return r.withTx(ctx, func(q *gen.Queries) error {
+		before, berr := q.OrgsMissingEffectiveAdmin(ctx, orgID)
+		if berr != nil {
+			return fmt.Errorf("check effective admins: %w", berr)
+		}
+		if _, derr := q.DeleteUserAssignmentsInOrg(ctx, gen.DeleteUserAssignmentsInOrgParams{UserID: userID, OrgID: orgID}); derr != nil {
+			return fmt.Errorf("clear member assignments: %w", derr)
+		}
+		if ierr := q.InsertAssignment(ctx, gen.InsertAssignmentParams{UserID: userID, OrgID: orgID, RoleID: roleID, GrantedBy: grantedBy}); ierr != nil {
+			return fmt.Errorf("assign member role: %w", ierr)
+		}
+		after, aerr := q.OrgsMissingEffectiveAdmin(ctx, orgID)
+		if aerr != nil {
+			return fmt.Errorf("check effective admins: %w", aerr)
+		}
+		if newlyMissingAdmin(before, after) {
+			return authz.ErrLastAdmin
+		}
+		return nil
+	})
+}
+
+func (r *AuthzRepository) RemoveOrgMember(ctx context.Context, userID, orgID uuid.UUID) error {
+	return r.withTx(ctx, func(q *gen.Queries) error {
+		before, berr := q.OrgsMissingEffectiveAdmin(ctx, orgID)
+		if berr != nil {
+			return fmt.Errorf("check effective admins: %w", berr)
+		}
+		if _, derr := q.DeleteUserAssignmentsInOrg(ctx, gen.DeleteUserAssignmentsInOrgParams{UserID: userID, OrgID: orgID}); derr != nil {
+			return fmt.Errorf("remove member: %w", derr)
+		}
+		after, aerr := q.OrgsMissingEffectiveAdmin(ctx, orgID)
+		if aerr != nil {
+			return fmt.Errorf("check effective admins: %w", aerr)
+		}
+		if newlyMissingAdmin(before, after) {
+			return authz.ErrLastAdmin
+		}
+		return nil
+	})
+}
+
+// newlyMissingAdmin reports whether the mutation stranded an org that
+// previously had an effective admin. It is not a violation for an org
+// that already lacked one (a platform-admin-governed org) to still
+// lack one afterward.
+func newlyMissingAdmin(before, after []uuid.UUID) bool {
+	was := make(map[uuid.UUID]struct{}, len(before))
+	for _, id := range before {
+		was[id] = struct{}{}
+	}
+	for _, id := range after {
+		if _, ok := was[id]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *AuthzRepository) ListAssignmentsForUser(ctx context.Context, userID uuid.UUID) ([]authz.Assignment, error) {
 	rows, err := r.q().ListAssignmentsForUser(ctx, userID)
 	if err != nil {

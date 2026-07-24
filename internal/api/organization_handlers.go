@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 )
@@ -184,21 +185,37 @@ func (s *Server) handleListOrganizationMembers(w http.ResponseWriter, r *http.Re
 		writeOrganizationError(w, r, err)
 		return
 	}
-	members, err := s.organizations.ListMembers(r.Context(), id)
+	assignments, err := s.authz.ListAssignmentsForOrg(r.Context(), id)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	out := make([]dto.OrganizationMemberResponse, 0, len(members))
-	for _, m := range members {
+	roleCache := map[uuid.UUID]authz.Role{}
+	out := make([]dto.OrganizationMemberResponse, 0, len(assignments))
+	for _, a := range assignments {
+		role, ok := roleCache[a.RoleID]
+		if !ok {
+			role, err = s.authz.GetRole(r.Context(), a.RoleID)
+			if err != nil {
+				continue
+			}
+			roleCache[a.RoleID] = role
+		}
+		u, uErr := s.users.Get(r.Context(), a.UserID)
+		if uErr != nil {
+			continue
+		}
 		out = append(out, dto.OrganizationMemberResponse{
-			UserID:         m.UserID,
-			OrganizationID: m.OrganizationID,
-			Email:          m.Email,
-			DisplayName:    m.DisplayName,
-			GlobalRole:     m.GlobalRole,
-			Role:           string(m.Role),
-			JoinedAt:       m.JoinedAt,
+			UserID:         a.UserID,
+			OrganizationID: a.OrgID,
+			Email:          u.Email,
+			DisplayName:    u.DisplayName,
+			GlobalRole:     string(u.Role),
+			RoleID:         role.ID,
+			RoleKey:        role.Key,
+			RoleName:       role.Name,
+			Role:           role.Key,
+			JoinedAt:       a.GrantedAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -227,15 +244,25 @@ func (s *Server) handleAddOrganizationMember(w http.ResponseWriter, r *http.Requ
 			"user_id: not a known user")
 		return
 	}
-	if err := s.organizations.AddMember(r.Context(), req.UserID, orgID, organization.Role(req.Role)); err != nil {
-		writeOrganizationError(w, r, err)
+	if err := s.authz.SetMemberRole(r.Context(), req.UserID, orgID, req.RoleID, actorIDPtr(r.Context())); err != nil {
+		writeMemberRoleError(w, r, err)
 		return
 	}
 	s.recordOrganizationEvent(r, audit.ActionOrgMemberAdd, orgID, "", map[string]any{
 		"user_id": req.UserID.String(),
-		"role":    req.Role,
+		"role_id": req.RoleID.String(),
 	})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeMemberRoleError maps the errors from a member role assignment.
+// An unknown role_id is a client validation problem (422), not a 404.
+func writeMemberRoleError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, authz.ErrRoleNotFound) {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity, "role_id: unknown role")
+		return
+	}
+	writeAuthzError(w, r, err)
 }
 
 // PATCH /api/v1/organizations/{id}/members/{user_id} (platform_admin OR org admin)
@@ -259,13 +286,13 @@ func (s *Server) handleUpdateOrganizationMember(w http.ResponseWriter, r *http.R
 		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
 		return
 	}
-	if err := s.organizations.UpdateMemberRole(r.Context(), userID, orgID, organization.Role(req.Role)); err != nil {
-		writeOrganizationError(w, r, err)
+	if err := s.authz.SetMemberRole(r.Context(), userID, orgID, req.RoleID, actorIDPtr(r.Context())); err != nil {
+		writeMemberRoleError(w, r, err)
 		return
 	}
 	s.recordOrganizationEvent(r, audit.ActionOrgMemberRoleChange, orgID, "", map[string]any{
 		"user_id": userID.String(),
-		"role":    req.Role,
+		"role_id": req.RoleID.String(),
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -282,8 +309,8 @@ func (s *Server) handleRemoveOrganizationMember(w http.ResponseWriter, r *http.R
 		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "membership not found")
 		return
 	}
-	if err := s.organizations.RemoveMember(r.Context(), userID, orgID); err != nil {
-		writeOrganizationError(w, r, err)
+	if err := s.authz.RemoveOrgMember(r.Context(), userID, orgID); err != nil {
+		writeAuthzError(w, r, err)
 		return
 	}
 	s.recordOrganizationEvent(r, audit.ActionOrgMemberRemove, orgID, "", map[string]any{
@@ -308,25 +335,38 @@ func (s *Server) handleListMyOrganizations(w http.ResponseWriter, r *http.Reques
 		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
 		return
 	}
-	memberships, err := s.organizations.ListMembershipsForUser(r.Context(), u.ID)
+	assignments, err := s.authz.ListAssignmentsForUser(r.Context(), u.ID)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
-	resp := dto.MyOrganizationsResponse{Items: make([]dto.MyOrganizationItem, 0, len(memberships))}
-	for _, m := range memberships {
-		o, err := s.organizations.GetOrganization(r.Context(), m.OrganizationID)
-		if err != nil {
-			// FK guarantees the org exists; if it somehow doesn't,
-			// skip silently rather than 500.
+	roleCache := map[uuid.UUID]authz.Role{}
+	seen := map[uuid.UUID]bool{}
+	resp := dto.MyOrganizationsResponse{Items: make([]dto.MyOrganizationItem, 0, len(assignments))}
+	for _, a := range assignments {
+		if seen[a.OrgID] {
+			continue // one row per org even if the user holds several roles
+		}
+		o, oErr := s.organizations.GetOrganization(r.Context(), a.OrgID)
+		if oErr != nil {
 			continue
 		}
+		role, ok := roleCache[a.RoleID]
+		if !ok {
+			role, err = s.authz.GetRole(r.Context(), a.RoleID)
+			if err != nil {
+				continue
+			}
+			roleCache[a.RoleID] = role
+		}
+		seen[a.OrgID] = true
 		resp.Items = append(resp.Items, dto.MyOrganizationItem{
 			OrganizationID: o.ID,
 			Name:           o.Name,
 			Description:    o.Description,
-			Role:           string(m.Role),
-			JoinedAt:       m.JoinedAt,
+			RoleID:         role.ID,
+			RoleName:       role.Name,
+			JoinedAt:       a.GrantedAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, resp)

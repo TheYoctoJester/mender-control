@@ -256,6 +256,73 @@ func (f *Fake) Unassign(_ context.Context, userID, orgID, roleID uuid.UUID) erro
 	return nil
 }
 
+func (f *Fake) SetMemberRole(_ context.Context, userID, orgID, roleID uuid.UUID, grantedBy *uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.roles[roleID]
+	if !ok {
+		return ErrRoleNotFound
+	}
+	if r.meta.OrgID != nil && !f.reachesLocked(*r.meta.OrgID, orgID) {
+		return ErrRoleOutOfScope
+	}
+	before := f.orgsMissingAdminLocked(orgID)
+	// Snapshot the user's assignments in this org for rollback.
+	removed := map[assignKey]Assignment{}
+	for k, a := range f.assigns {
+		if k.User == userID && k.Org == orgID {
+			removed[k] = a
+			delete(f.assigns, k)
+		}
+	}
+	newKey := assignKey{userID, orgID, roleID}
+	f.assigns[newKey] = Assignment{UserID: userID, OrgID: orgID, RoleID: roleID, GrantedAt: time.Now().UTC(), GrantedBy: grantedBy}
+	if newlyMissingAdmin(before, f.orgsMissingAdminLocked(orgID)) {
+		delete(f.assigns, newKey)
+		for k, a := range removed {
+			f.assigns[k] = a
+		}
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+func (f *Fake) RemoveOrgMember(_ context.Context, userID, orgID uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	before := f.orgsMissingAdminLocked(orgID)
+	removed := map[assignKey]Assignment{}
+	for k, a := range f.assigns {
+		if k.User == userID && k.Org == orgID {
+			removed[k] = a
+			delete(f.assigns, k)
+		}
+	}
+	if newlyMissingAdmin(before, f.orgsMissingAdminLocked(orgID)) {
+		for k, a := range removed {
+			f.assigns[k] = a
+		}
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+// newlyMissingAdmin reports whether a mutation stranded an org that
+// previously had an effective admin (an already-adminless org staying
+// adminless is not a violation).
+func newlyMissingAdmin(before, after []uuid.UUID) bool {
+	was := make(map[uuid.UUID]struct{}, len(before))
+	for _, id := range before {
+		was[id] = struct{}{}
+	}
+	for _, id := range after {
+		if _, ok := was[id]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (f *Fake) ListAssignmentsForUser(_ context.Context, userID uuid.UUID) ([]Assignment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

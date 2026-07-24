@@ -14,19 +14,28 @@ export const hierarchyKeys = {
   descendants: (id: string) => ["organizations", "byId", id, "descendants"] as const,
 };
 
-function useRelatives(kind: "parents" | "children" | "ancestors" | "descendants", orgID: string | undefined) {
+function useRelatives(
+  kind: "parents" | "children" | "ancestors" | "descendants",
+  orgID: string | undefined,
+  fetchPath: (id: string) => Promise<OrgRelativesResponse>,
+) {
   return useQuery({
     queryKey: orgID ? hierarchyKeys[kind](orgID) : ["organizations", "byId", "_", kind],
     enabled: !!orgID,
-    queryFn: ({ signal }) =>
-      apiRequest<OrgRelativesResponse>(`/api/v1/organizations/${orgID}/${kind}`, { signal }),
+    queryFn: () => fetchPath(orgID as string),
   });
 }
 
-export const useOrgParents = (id: string | undefined) => useRelatives("parents", id);
-export const useOrgChildren = (id: string | undefined) => useRelatives("children", id);
-export const useOrgAncestors = (id: string | undefined) => useRelatives("ancestors", id);
-export const useOrgDescendants = (id: string | undefined) => useRelatives("descendants", id);
+// Literal fetch paths (one per endpoint) keep the SPA<->API URL
+// contract test able to match each against a registered route.
+export const useOrgParents = (id: string | undefined) =>
+  useRelatives("parents", id, (o) => apiRequest<OrgRelativesResponse>(`/api/v1/organizations/${o}/parents`));
+export const useOrgChildren = (id: string | undefined) =>
+  useRelatives("children", id, (o) => apiRequest<OrgRelativesResponse>(`/api/v1/organizations/${o}/children`));
+export const useOrgAncestors = (id: string | undefined) =>
+  useRelatives("ancestors", id, (o) => apiRequest<OrgRelativesResponse>(`/api/v1/organizations/${o}/ancestors`));
+export const useOrgDescendants = (id: string | undefined) =>
+  useRelatives("descendants", id, (o) => apiRequest<OrgRelativesResponse>(`/api/v1/organizations/${o}/descendants`));
 
 // invalidateHierarchy drops every cached relatives list — a single
 // edge change can affect ancestors/descendants graph-wide.

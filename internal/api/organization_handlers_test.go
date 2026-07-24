@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -92,8 +92,8 @@ func TestOrganizationMember_AddRemoveRoleChange(t *testing.T) {
 		t.Fatalf("seed admin membership: %v", err)
 	}
 
-	// Add bob as a member.
-	body, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, Role: "member"})
+	// Add bob as a member (Operator role).
+	body, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, RoleID: authz.RoleOperatorID})
 	req := authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/organizations/"+org.ID.String()+"/members", sess, csrf, json.RawMessage(body))
 	resp, err := httpSrv.Client().Do(req)
 	if err != nil {
@@ -105,7 +105,7 @@ func TestOrganizationMember_AddRemoveRoleChange(t *testing.T) {
 	}
 
 	// Promote bob to admin.
-	body, _ = json.Marshal(dto.UpdateOrganizationMemberRequest{Role: "admin"})
+	body, _ = json.Marshal(dto.UpdateOrganizationMemberRequest{RoleID: authz.RoleAdminID})
 	req = authedRequest(t, http.MethodPatch, httpSrv.URL+"/api/v1/organizations/"+org.ID.String()+"/members/"+bob.ID.String(), sess, csrf, json.RawMessage(body))
 	resp, err = httpSrv.Client().Do(req)
 	if err != nil {
@@ -139,11 +139,10 @@ func TestOrganizationMember_AddRemoveRoleChange(t *testing.T) {
 	}
 }
 
-// Adding a user that's already a member must 409 with the
-// "already a member" message — not the org-name-conflict copy
-// the handler used to surface (writeOrganizationError mapped
-// both cases through ErrAlreadyExists).
-func TestAddOrganizationMember_DuplicateGetsAlreadyMemberMessage(t *testing.T) {
+// Re-adding an existing member is idempotent under the role-assignment
+// model: it sets the member's role rather than 409-ing. (The old
+// "already a member" conflict no longer applies.)
+func TestAddOrganizationMember_ReaddSetsRole(t *testing.T) {
 	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	admin := seedUser(t, repo, "admin@example.com", "pw-pwwwwwwww", user.RolePlatformAdmin)
 	bob := seedUser(t, repo, "bob@example.com", "pw-pwwwwwwww", user.RoleRegular)
@@ -153,7 +152,8 @@ func TestAddOrganizationMember_DuplicateGetsAlreadyMemberMessage(t *testing.T) {
 	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), admin.ID, org.ID, organization.RoleAdmin)
 	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), bob.ID, org.ID, organization.RoleMember)
 
-	body, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, Role: "member"})
+	// Re-add bob, this time as Admin: idempotent success, role updated.
+	body, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, RoleID: authz.RoleAdminID})
 	req := authedRequest(t, http.MethodPost,
 		httpSrv.URL+"/api/v1/organizations/"+org.ID.String()+"/members",
 		sess, csrf, json.RawMessage(body))
@@ -162,23 +162,8 @@ func TestAddOrganizationMember_DuplicateGetsAlreadyMemberMessage(t *testing.T) {
 		t.Fatalf("POST: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("status = %d, want 409", resp.StatusCode)
-	}
-	var got struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if !strings.Contains(got.Error.Message, "already a member") {
-		t.Errorf("message = %q, want it to mention 'already a member'", got.Error.Message)
-	}
-	if strings.Contains(got.Error.Message, "name already exists") {
-		t.Errorf("message must not surface the org-name-conflict copy: %q", got.Error.Message)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
 	}
 }
 
@@ -279,7 +264,7 @@ func TestOrganizationAuditSubjectTypes(t *testing.T) {
 	// kept for parity with the live flow).
 	_ = orgFakeFromServer(t, srv).AddMember(t.Context(), admin.ID, created.ID, organization.RoleAdmin)
 
-	addBody, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, Role: "member"})
+	addBody, _ := json.Marshal(dto.AddOrganizationMemberRequest{UserID: bob.ID, RoleID: authz.RoleOperatorID})
 	resp, _ = httpSrv.Client().Do(authedRequest(t, http.MethodPost, httpSrv.URL+"/api/v1/organizations/"+created.ID.String()+"/members", sess, csrf, json.RawMessage(addBody)))
 	resp.Body.Close()
 

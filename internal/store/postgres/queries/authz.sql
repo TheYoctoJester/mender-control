@@ -107,6 +107,11 @@ WHERE user_id = sqlc.arg(user_id)::uuid
   AND org_id  = sqlc.arg(org_id)::uuid
   AND role_id = sqlc.arg(role_id)::uuid;
 
+-- name: DeleteUserAssignmentsInOrg :execrows
+DELETE FROM role_assignments
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND org_id  = sqlc.arg(org_id)::uuid;
+
 -- name: ListAssignmentsForUser :many
 SELECT user_id, org_id, role_id, granted_at, granted_by
 FROM role_assignments

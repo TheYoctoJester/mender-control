@@ -792,24 +792,30 @@ type OrganizationMemberResponse struct {
 	Email          string    `json:"email"`
 	DisplayName    string    `json:"display_name"`
 	GlobalRole     string    `json:"global_role"`
-	Role           string    `json:"role"`
-	JoinedAt       time.Time `json:"joined_at"`
+	// RoleID/RoleKey/RoleName identify the assigned role. Role is kept
+	// as an alias of RoleKey for consumers not yet migrated.
+	RoleID   uuid.UUID `json:"role_id"`
+	RoleKey  string    `json:"role_key"`
+	RoleName string    `json:"role_name"`
+	Role     string    `json:"role"`
+	JoinedAt time.Time `json:"joined_at"`
 }
 
 type AddOrganizationMemberRequest struct {
 	UserID uuid.UUID `json:"user_id" validate:"required"`
-	Role   string    `json:"role"    validate:"required,oneof=admin member"`
+	RoleID uuid.UUID `json:"role_id" validate:"required"`
 }
 
 type UpdateOrganizationMemberRequest struct {
-	Role string `json:"role" validate:"required,oneof=admin member"`
+	RoleID uuid.UUID `json:"role_id" validate:"required"`
 }
 
 type MyOrganizationItem struct {
 	OrganizationID uuid.UUID `json:"organization_id"`
 	Name           string    `json:"name"`
 	Description    string    `json:"description"`
-	Role           string    `json:"role"`
+	RoleID         uuid.UUID `json:"role_id"`
+	RoleName       string    `json:"role_name"`
 	JoinedAt       time.Time `json:"joined_at"`
 }
 

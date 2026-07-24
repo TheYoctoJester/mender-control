@@ -22,6 +22,7 @@ import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp, humanizeUserRole } from "../lib/format";
 import { lazy, Suspense } from "react";
+import { useOrganizationRoles } from "../lib/queries/roles";
 import { RolesCard } from "./OrganizationRolesCard";
 import { InvitationsCard } from "./OrganizationInvitationsCard";
 
@@ -139,14 +140,23 @@ function OrgImageCard({ orgID, currentUrl }: { orgID: string; currentUrl: string
 function MembersCard({ orgID }: { orgID: string }) {
   const members = useListOrganizationMembers(orgID);
   const users = useListUsers({ page_size: 200 });
+  const roles = useOrganizationRoles(orgID);
   const add = useAddOrganizationMember();
   const remove = useRemoveOrganizationMember();
   const updateRole = useUpdateOrganizationMember();
   const confirm = useConfirm();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState("");
-  const [selectedRole, setSelectedRole] = useState<"admin" | "member">("member");
+  const [selectedRoleID, setSelectedRoleID] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const roleOptions = roles.data?.items ?? [];
+  // Default the picker to the Operator role (least-privileged
+  // non-viewer default) when available.
+  const defaultRoleID = useMemo(
+    () => roleOptions.find((r) => r.key === "operator")?.id ?? roleOptions[0]?.id ?? "",
+    [roleOptions],
+  );
 
   const candidates = useMemo(() => {
     const have = new Set((members.data ?? []).map((m) => m.user_id));
@@ -154,28 +164,26 @@ function MembersCard({ orgID }: { orgID: string }) {
   }, [members.data, users.data?.items]);
 
   async function onAdd() {
-    if (!selectedUser) return;
+    const roleID = selectedRoleID || defaultRoleID;
+    if (!selectedUser || !roleID) return;
     setError(null);
     try {
-      await add.mutateAsync({
-        orgID,
-        body: { user_id: selectedUser, role: selectedRole },
-      });
+      await add.mutateAsync({ orgID, body: { user_id: selectedUser, role_id: roleID } });
       setSelectedUser("");
-      setSelectedRole("member");
+      setSelectedRoleID("");
       setPickerOpen(false);
     } catch (err) {
       setError((err as Error).message ?? "Could not add member.");
     }
   }
 
-  async function onRoleChange(userID: string, role: "admin" | "member") {
+  async function onRoleChange(userID: string, roleID: string) {
     setError(null);
     try {
-      await updateRole.mutateAsync({ orgID, userID, body: { role } });
+      await updateRole.mutateAsync({ orgID, userID, body: { role_id: roleID } });
     } catch (err) {
       if (err instanceof ApiError && err.status === 422) {
-        setError("Cannot demote the last admin. Add another admin first.");
+        setError("That change would leave the organization without an admin.");
         return;
       }
       setError((err as Error).message ?? "Could not change role.");
@@ -239,15 +247,18 @@ function MembersCard({ orgID }: { orgID: string }) {
                 </Select>
               </Field>
             </div>
-            <div className="w-40">
+            <div className="w-48">
               <Field label="Role" htmlFor="om-role">
                 <Select
                   id="om-role"
-                  value={selectedRole}
-                  onChange={(e) => setSelectedRole(e.target.value as "admin" | "member")}
+                  value={selectedRoleID || defaultRoleID}
+                  onChange={(e) => setSelectedRoleID(e.target.value)}
                 >
-                  <option value="member">Member</option>
-                  <option value="admin">Admin</option>
+                  {roleOptions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
                 </Select>
               </Field>
             </div>
@@ -259,7 +270,7 @@ function MembersCard({ orgID }: { orgID: string }) {
               onClick={() => {
                 setPickerOpen(false);
                 setSelectedUser("");
-                setSelectedRole("member");
+                setSelectedRoleID("");
                 setError(null);
               }}
             >
@@ -297,11 +308,14 @@ function MembersCard({ orgID }: { orgID: string }) {
                     <Td>{m.display_name}</Td>
                     <Td>
                       <Select
-                        value={m.role}
-                        onChange={(e) => void onRoleChange(m.user_id, e.target.value as "admin" | "member")}
+                        value={m.role_id}
+                        onChange={(e) => void onRoleChange(m.user_id, e.target.value)}
                       >
-                        <option value="member">Member</option>
-                        <option value="admin">Admin</option>
+                        {roleOptions.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
                       </Select>
                     </Td>
                     <Td>

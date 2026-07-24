@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -80,8 +81,8 @@ func TestInvitation_ExistingUserAccepts(t *testing.T) {
 	if out.AccountCreated {
 		t.Error("existing user should not have an account created")
 	}
-	if _, err := server.organizations.MembershipFor(context.Background(), invitee.ID, org.ID); err != nil {
-		t.Errorf("invitee should be a member after accept: %v", err)
+	if ok, _ := server.authz.HasCapabilityAt(context.Background(), invitee.ID, org.ID, authz.CapDeviceRead); !ok {
+		t.Error("invitee should have org access after accept")
 	}
 
 	// Token is single-use: a second accept is rejected.
@@ -121,8 +122,8 @@ func TestInvitation_NewUserAcceptsWithPassword(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account not found: %v", err)
 	}
-	if _, err := server.organizations.MembershipFor(context.Background(), created.ID, org.ID); err != nil {
-		t.Errorf("new user should be a member: %v", err)
+	if ok, _ := server.authz.HasCapabilityAt(context.Background(), created.ID, org.ID, authz.CapDeviceRead); !ok {
+		t.Error("new user should have org access after accept")
 	}
 	// The new account can log in with the password it set.
 	login(t, srv, "newbie@example.com", "brand-new-pass-1!")

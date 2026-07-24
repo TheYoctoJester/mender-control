@@ -150,6 +150,25 @@ func (q *Queries) DeleteRoleCapabilities(ctx context.Context, roleID uuid.UUID) 
 	return err
 }
 
+const deleteUserAssignmentsInOrg = `-- name: DeleteUserAssignmentsInOrg :execrows
+DELETE FROM role_assignments
+WHERE user_id = $1::uuid
+  AND org_id  = $2::uuid
+`
+
+type DeleteUserAssignmentsInOrgParams struct {
+	UserID uuid.UUID
+	OrgID  uuid.UUID
+}
+
+func (q *Queries) DeleteUserAssignmentsInOrg(ctx context.Context, arg DeleteUserAssignmentsInOrgParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserAssignmentsInOrg, arg.UserID, arg.OrgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRole = `-- name: GetRole :one
 
 SELECT id, org_id, key, name, description, is_default, is_admin_grant, created_at, updated_at

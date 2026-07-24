@@ -13,7 +13,7 @@ import { useListDevices } from "../lib/queries/devices";
 import { useListListings } from "../lib/queries/channels";
 import { useListMyListings } from "../lib/queries/myListings";
 import { useAuth } from "../lib/auth/hooks";
-import { useMyOrganizations } from "../lib/queries/organizations";
+import { Cap } from "../lib/auth/capabilities";
 import { DeployDialog } from "../lib/ui/DeployDialog";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -32,7 +32,7 @@ import type { DeviceListItem, Listing } from "../lib/api/types";
 export function GroupDetailPage() {
   const { id } = useParams<{ id: string }>();
   const detail = useGetGroup(id);
-  const myOrgs = useMyOrganizations();
+  const { can } = useAuth();
   const update = useUpdateGroup();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -53,9 +53,7 @@ export function GroupDetailPage() {
   }
 
   const g = detail.data;
-  const isAdminOfOrg = (myOrgs.data?.items ?? []).some(
-    (m) => m.organization_id === g.organization_id && m.role === "admin",
-  );
+  const isAdminOfOrg = can(Cap.GroupEdit, g.organization_id);
 
   async function onSaveMeta() {
     setSaveError(null);

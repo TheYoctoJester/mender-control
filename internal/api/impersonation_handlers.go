@@ -9,7 +9,6 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -157,19 +156,7 @@ func (s *Server) effAccessFor(r *http.Request, userID uuid.UUID) map[string][]st
 // an empty slice rather than failing the impersonation call,
 // which matches login's existing behaviour.
 func (s *Server) adminOrgIDsFor(r *http.Request, userID uuid.UUID) []uuid.UUID {
-	if s.organizations == nil {
-		return nil
-	}
-	memberships, err := s.organizations.ListMembershipsForUser(r.Context(), userID)
-	if err != nil {
-		return nil
-	}
-	var ids []uuid.UUID
-	for _, m := range memberships {
-		if m.Role == organization.RoleAdmin {
-			ids = append(ids, m.OrganizationID)
-		}
-	}
+	ids, _ := s.adminOrgIDsFromAuthz(r.Context(), userID)
 	return ids
 }
 

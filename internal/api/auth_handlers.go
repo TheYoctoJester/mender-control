@@ -5,12 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
@@ -61,16 +58,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// to decide which shell to render. A failure here doesn't fail
 	// login — the SPA's normal /auth/me bootstrap will still
 	// populate the list.
-	var adminOrgIDs []uuid.UUID
-	if s.organizations != nil {
-		if memberships, mErr := s.organizations.ListMembershipsForUser(r.Context(), u.ID); mErr == nil {
-			for _, m := range memberships {
-				if m.Role == organization.RoleAdmin {
-					adminOrgIDs = append(adminOrgIDs, m.OrganizationID)
-				}
-			}
-		}
-	}
+	adminOrgIDs, _ := s.adminOrgIDsFromAuthz(r.Context(), u.ID)
 	eff, _ := s.effectiveCapabilitiesFor(r.Context(), u.ID)
 	writeJSON(w, http.StatusOK, dto.LoginResponse{
 		User:                 dto.UserBriefFromDomain(u),
@@ -109,19 +97,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		brief := dto.UserBriefFromDomain(imp)
 		resp.Impersonator = &brief
 	}
-	// Slice 11: surface the caller's admin orgs so the SPA can
-	// render the admin shell for org admins (regular users with
-	// at least one admin membership) without a second round-trip.
-	if s.organizations != nil {
-		memberships, err := s.organizations.ListMembershipsForUser(r.Context(), u.ID)
-		if err == nil {
-			for _, m := range memberships {
-				if m.Role == organization.RoleAdmin {
-					resp.AdminOrganizationIDs = append(resp.AdminOrganizationIDs, m.OrganizationID)
-				}
-			}
-		}
-	}
+	// Surface the caller's effective admin orgs + capability map so
+	// the SPA renders the right shell on first paint.
+	resp.AdminOrganizationIDs, _ = s.adminOrgIDsFromAuthz(r.Context(), u.ID)
 	resp.EffectiveAccess, _ = s.effectiveCapabilitiesFor(r.Context(), u.ID)
 	writeJSON(w, http.StatusOK, resp)
 }

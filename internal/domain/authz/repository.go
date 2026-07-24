@@ -74,6 +74,8 @@ type Repository interface {
 	// ChildEdges returns the direct children of an org (used by the
 	// org-delete guard).
 	ChildEdges(ctx context.Context, parentID uuid.UUID) ([]uuid.UUID, error)
+	// ParentEdges returns the direct parents of an org.
+	ParentEdges(ctx context.Context, childID uuid.UUID) ([]uuid.UUID, error)
 
 	// --- Closure-aware authorization primitives -------------------------------
 

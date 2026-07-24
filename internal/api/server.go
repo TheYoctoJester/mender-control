@@ -261,6 +261,19 @@ func (s *Server) Routes() http.Handler {
 		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Put("/api/v1/organizations/{id}/image", s.handlePutOrganizationImage)
 		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Delete("/api/v1/organizations/{id}/image", s.handleDeleteOrganizationImage)
 
+		// Capability catalog + effective access. The catalog is static
+		// and open to any authenticated user (the role editor needs
+		// it); a user's own access needs no gate.
+		g.Get("/api/v1/capabilities", s.handleListCapabilities)
+		g.Get("/api/v1/me/access", s.handleGetMyAccess)
+
+		// Org roles + hierarchy reads, gated on the URL's org.
+		g.With(s.requireCap(authz.CapRoleRead, orgIDFromURL)).Get("/api/v1/organizations/{id}/roles", s.handleListOrganizationRoles)
+		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/ancestors", s.handleListOrgAncestors)
+		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/descendants", s.handleListOrgDescendants)
+		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/parents", s.handleListOrgParents)
+		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/children", s.handleListOrgChildren)
+
 		// Device groups. List/create resolve the org from the {org_id}
 		// path; the {id} routes resolve the underlying org via
 		// groupOrgIDFromURL.
@@ -328,6 +341,7 @@ func (s *Server) Routes() http.Handler {
 			a.Get("/api/v1/users/{id}", s.handleGetUser)
 			a.Patch("/api/v1/users/{id}", s.handleUpdateUser)
 			a.Post("/api/v1/users/{id}/password", s.handleResetUserPassword)
+			a.Get("/api/v1/users/{id}/access", s.handleGetUserAccess)
 			a.Get("/api/v1/audit", s.handleListAudit)
 			a.Get("/api/v1/system/config", s.handleGetSystemConfig)
 			a.Patch("/api/v1/system/config", s.handlePatchSystemConfig)

@@ -97,6 +97,11 @@ SELECT child_org_id
 FROM org_edges
 WHERE parent_org_id = sqlc.arg(parent_id)::uuid;
 
+-- name: ListParentEdges :many
+SELECT parent_org_id
+FROM org_edges
+WHERE child_org_id = sqlc.arg(child_id)::uuid;
+
 -- name: CountChildEdges :one
 SELECT count(*)::bigint AS n
 FROM org_edges

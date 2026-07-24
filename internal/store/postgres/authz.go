@@ -401,6 +401,14 @@ func (r *AuthzRepository) ChildEdges(ctx context.Context, parentID uuid.UUID) ([
 	return ids, nil
 }
 
+func (r *AuthzRepository) ParentEdges(ctx context.Context, childID uuid.UUID) ([]uuid.UUID, error) {
+	ids, err := r.q().ListParentEdges(ctx, childID)
+	if err != nil {
+		return nil, fmt.Errorf("list parent edges: %w", err)
+	}
+	return ids, nil
+}
+
 // --- Closure-aware authorization primitives ---------------------------------
 
 func (r *AuthzRepository) HasCapabilityAt(ctx context.Context, userID, orgID uuid.UUID, capabilityKey string) (bool, error) {

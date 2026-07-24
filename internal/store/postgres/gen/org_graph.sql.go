@@ -219,6 +219,32 @@ func (q *Queries) ListOrgDescendants(ctx context.Context, orgID uuid.UUID) ([]uu
 	return items, nil
 }
 
+const listParentEdges = `-- name: ListParentEdges :many
+SELECT parent_org_id
+FROM org_edges
+WHERE child_org_id = $1::uuid
+`
+
+func (q *Queries) ListParentEdges(ctx context.Context, childID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listParentEdges, childID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var parent_org_id uuid.UUID
+		if err := rows.Scan(&parent_org_id); err != nil {
+			return nil, err
+		}
+		items = append(items, parent_org_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOrgGraph = `-- name: LockOrgGraph :exec
 
 SELECT pg_advisory_xact_lock(4919)

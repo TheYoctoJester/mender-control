@@ -355,6 +355,18 @@ func (f *Fake) ChildEdges(_ context.Context, parentID uuid.UUID) ([]uuid.UUID, e
 	return out, nil
 }
 
+func (f *Fake) ParentEdges(_ context.Context, childID uuid.UUID) ([]uuid.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]uuid.UUID, 0)
+	for parent, children := range f.edges {
+		if children[childID] {
+			out = append(out, parent)
+		}
+	}
+	return out, nil
+}
+
 // --- Authz primitives -------------------------------------------------------
 
 func (f *Fake) HasCapabilityAt(_ context.Context, userID, orgID uuid.UUID, capabilityKey string) (bool, error) {

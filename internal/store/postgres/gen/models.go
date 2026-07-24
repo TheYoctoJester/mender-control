@@ -149,6 +149,26 @@ type Ownership struct {
 	Notes        string
 }
 
+type Role struct {
+	ID           uuid.UUID
+	OrgID        *uuid.UUID
+	Key          string
+	Name         string
+	Description  string
+	IsDefault    bool
+	IsAdminGrant bool
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type RoleAssignment struct {
+	UserID    uuid.UUID
+	OrgID     uuid.UUID
+	RoleID    uuid.UUID
+	GrantedAt pgtype.Timestamptz
+	GrantedBy *uuid.UUID
+}
+
 type UploadedImage struct {
 	ID        uuid.UUID
 	Mime      string

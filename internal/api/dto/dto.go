@@ -27,7 +27,14 @@ type LoginResponse struct {
 	// auth provider can render the admin shell on first paint
 	// without a follow-up /auth/me round-trip. Mirrors the
 	// MeResponse field.
+	//
+	// Superseded by EffectiveAccess (the SPA now derives admin-of-org
+	// from the capability map); retained during the transition.
 	AdminOrganizationIDs []uuid.UUID `json:"admin_organization_ids"`
+	// EffectiveAccess maps each organization the caller can reach to
+	// the capability keys that apply there (self plus descendants,
+	// cascaded over the DAG). The SPA gates UI on this.
+	EffectiveAccess map[string][]string `json:"effective_access"`
 }
 
 type UserBrief struct {
@@ -61,7 +68,13 @@ type MeResponse struct {
 	// render the admin shell at all and to show org-admin-only nav
 	// entries; the backend still enforces authorization on every
 	// request, so this is a UX hint rather than a security boundary.
+	//
+	// Superseded by EffectiveAccess; the SPA now derives admin-of-org
+	// from the capability map. Retained during the transition.
 	AdminOrganizationIDs []uuid.UUID `json:"admin_organization_ids"`
+	// EffectiveAccess maps each reachable organization to the
+	// capability keys that apply there (self plus descendants).
+	EffectiveAccess map[string][]string `json:"effective_access"`
 }
 
 func MeResponseFromDomain(u user.User) MeResponse {
@@ -95,7 +108,12 @@ type ImpersonationStateResponse struct {
 	// post-impersonation home (/devices for an org admin,
 	// /me/devices for a regular user, /overview for a platform
 	// admin) without a follow-up /auth/me round-trip.
+	//
+	// Superseded by EffectiveAccess; retained during the transition.
 	AdminOrganizationIDs []uuid.UUID `json:"admin_organization_ids"`
+	// EffectiveAccess maps each reachable organization to the
+	// capability keys that apply there for the EFFECTIVE user.
+	EffectiveAccess map[string][]string `json:"effective_access"`
 }
 
 // --- Users (admin) ----------------------------------------------------------

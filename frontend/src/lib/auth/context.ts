@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { LoginRequest, UserBrief } from "../api/types";
+import type { EffectiveAccess, LoginRequest, UserBrief } from "../api/types";
 
 // The context object lives in its own file (not the .tsx that
 // holds AuthProvider) so React Fast Refresh can hot-reload the
@@ -14,10 +14,20 @@ export type AuthContextValue = {
   // `user` on behalf of an admin. The SPA reads it to render the
   // banner; the underlying session cookie is unchanged.
   impersonator: UserBrief | null;
-  // adminOrganizationIDs is the slice-11 list of orgs the caller is
-  // org-admin of. Empty for regular non-admin users; ignored when
-  // user.role === "platform_admin" (those are admins of every org).
+  // adminOrganizationIDs is the list of orgs the caller effectively
+  // administers. Derived from effectiveAccess (orgs granting the
+  // member:add capability); empty for non-admin regulars; ignored when
+  // user.role === "platform_admin" (admins of every org implicitly).
   adminOrganizationIDs: string[];
+  // effectiveAccess maps each reachable org to the capability keys the
+  // caller holds there (self plus descendants, cascaded over the DAG).
+  effectiveAccess: EffectiveAccess;
+  // can reports whether the caller holds `capability`. With an orgID,
+  // it checks that org; without one, any reachable org. Platform
+  // admins are allowed everything (they bypass on the backend too).
+  can: (capability: string, orgID?: string) => boolean;
+  // orgsWithCapability returns the ids of orgs granting `capability`.
+  orgsWithCapability: (capability: string) => string[];
   status: AuthStatus;
   // The login result mirrors the wire response so callers can
   // redirect to the role-correct home synchronously, without

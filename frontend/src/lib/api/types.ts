@@ -30,22 +30,26 @@ export type User = UserBrief & {
 // body, while the session was originally opened by the
 // impersonator (the admin). The SPA reads it to render the
 // impersonation banner.
+// EffectiveAccess maps an organization id to the capability keys the
+// caller holds there (self plus descendants, cascaded over the org
+// DAG). It is the authoritative UX gating signal.
+export type EffectiveAccess = Record<string, string[]>;
+
 export type AuthMeResponse = UserBrief & {
   impersonator?: UserBrief;
-  // Slice 11: organization ids the caller holds the org-admin role
-  // in. Empty for regular users without admin membership; ignored
-  // for platform_admin (they are admins of every org implicitly).
+  // Deprecated: superseded by effective_access; kept until all
+  // consumers derive admin-of-org from capabilities.
   admin_organization_ids: string[];
+  effective_access?: EffectiveAccess | null;
 };
 
 export type ImpersonationStateResponse = {
   impersonating: boolean;
   user: UserBrief;
   impersonator?: UserBrief;
-  // Mirrors AuthMeResponse — the orgs the EFFECTIVE user is
-  // org-admin of, so the SPA can pick the right post-impersonation
-  // home without an extra /auth/me round-trip.
+  // Deprecated: superseded by effective_access.
   admin_organization_ids?: string[] | null;
+  effective_access?: EffectiveAccess | null;
 };
 
 export type LoginRequest = {
@@ -56,9 +60,9 @@ export type LoginRequest = {
 
 export type LoginResponse = {
   user: UserBrief;
-  // Mirrors AuthMeResponse — supplied so the SPA can avoid a
-  // post-login /auth/me round-trip just to learn admin orgs.
+  // Deprecated: superseded by effective_access.
   admin_organization_ids?: string[] | null;
+  effective_access?: EffectiveAccess | null;
 };
 
 export type Page<T> = {

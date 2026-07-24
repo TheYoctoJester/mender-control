@@ -206,8 +206,7 @@ func (s *Server) handleGetUserAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildAccessResponse computes a user's direct role assignments and the
-// effective capability set at every org those assignments reach (the
-// assignment org plus its descendants, since roles cascade down).
+// effective capability set at every org those assignments reach.
 func (s *Server) buildAccessResponse(ctx context.Context, userID uuid.UUID) (dto.AccessResponse, error) {
 	assignments, err := s.authz.ListAssignmentsForUser(ctx, userID)
 	if err != nil {
@@ -217,10 +216,7 @@ func (s *Server) buildAccessResponse(ctx context.Context, userID uuid.UUID) (dto
 		Assignments:           make([]dto.AccessAssignmentItem, 0, len(assignments)),
 		EffectiveCapabilities: map[string][]string{},
 	}
-	// Cache roles and org names across assignments.
 	roleCache := map[uuid.UUID]authz.Role{}
-	capsByOrg := map[uuid.UUID]map[string]struct{}{}
-
 	for _, a := range assignments {
 		role, ok := roleCache[a.RoleID]
 		if !ok {
@@ -233,7 +229,6 @@ func (s *Server) buildAccessResponse(ctx context.Context, userID uuid.UUID) (dto
 			}
 			roleCache[a.RoleID] = role
 		}
-
 		orgName := ""
 		if o, oErr := s.organizations.GetOrganization(ctx, a.OrgID); oErr == nil {
 			orgName = o.Name
@@ -246,12 +241,42 @@ func (s *Server) buildAccessResponse(ctx context.Context, userID uuid.UUID) (dto
 			RoleName:         role.Name,
 			GrantedAt:        a.GrantedAt,
 		})
+	}
+	caps, err := s.effectiveCapabilitiesFor(ctx, userID)
+	if err != nil {
+		return dto.AccessResponse{}, err
+	}
+	resp.EffectiveCapabilities = caps
+	return resp, nil
+}
 
-		// The assignment's capabilities apply at its org and every
-		// descendant (roles cascade down the DAG).
+// effectiveCapabilitiesFor computes, for every org a user's assignments
+// reach (the assignment org plus its descendants, since roles cascade
+// down the DAG), the union of capability keys that apply there. This is
+// the compact map the SPA gates its UI on; it is embedded in the auth
+// responses so the shell renders correctly on first paint.
+func (s *Server) effectiveCapabilitiesFor(ctx context.Context, userID uuid.UUID) (map[string][]string, error) {
+	assignments, err := s.authz.ListAssignmentsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	roleCache := map[uuid.UUID]authz.Role{}
+	capsByOrg := map[uuid.UUID]map[string]struct{}{}
+	for _, a := range assignments {
+		role, ok := roleCache[a.RoleID]
+		if !ok {
+			role, err = s.authz.GetRole(ctx, a.RoleID)
+			if err != nil {
+				if errors.Is(err, authz.ErrRoleNotFound) {
+					continue
+				}
+				return nil, err
+			}
+			roleCache[a.RoleID] = role
+		}
 		reach, dErr := s.authz.Descendants(ctx, a.OrgID)
 		if dErr != nil {
-			return dto.AccessResponse{}, dErr
+			return nil, dErr
 		}
 		reach = append(reach, a.OrgID)
 		for _, orgID := range reach {
@@ -265,14 +290,14 @@ func (s *Server) buildAccessResponse(ctx context.Context, userID uuid.UUID) (dto
 			}
 		}
 	}
-
+	out := make(map[string][]string, len(capsByOrg))
 	for orgID, set := range capsByOrg {
 		keys := make([]string, 0, len(set))
 		for k := range set {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		resp.EffectiveCapabilities[orgID.String()] = keys
+		out[orgID.String()] = keys
 	}
-	return resp, nil
+	return out, nil
 }

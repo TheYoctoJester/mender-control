@@ -3,16 +3,27 @@ import type { ReactNode } from "react";
 import { apiRequest, ApiError } from "../api/client";
 import type {
   AuthMeResponse,
+  EffectiveAccess,
   ImpersonationStateResponse,
   LoginRequest,
+  LoginResponse,
   UserBrief,
 } from "../api/types";
 import { AuthContext, type AuthContextValue, type AuthStatus } from "./context";
+import { ADMIN_ORG_CAP } from "./capabilities";
+
+// deriveAdminOrgIDs returns the orgs the caller effectively
+// administers: those granting the member-management capability.
+function deriveAdminOrgIDs(ea: EffectiveAccess): string[] {
+  return Object.entries(ea)
+    .filter(([, caps]) => caps.includes(ADMIN_ORG_CAP))
+    .map(([id]) => id);
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserBrief | null>(null);
   const [impersonator, setImpersonator] = useState<UserBrief | null>(null);
-  const [adminOrganizationIDs, setAdminOrganizationIDs] = useState<string[]>([]);
+  const [effectiveAccess, setEffectiveAccess] = useState<EffectiveAccess>({});
   const [status, setStatus] = useState<AuthStatus>("loading");
   const inFlight = useRef<Promise<void> | null>(null);
 
@@ -26,22 +37,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const me = await apiRequest<AuthMeResponse>("/api/v1/auth/me");
         setUser(me);
         setImpersonator(me.impersonator ?? null);
-        setAdminOrganizationIDs(me.admin_organization_ids ?? []);
+        setEffectiveAccess(me.effective_access ?? {});
         setStatus("authenticated");
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          setUser(null);
-          setImpersonator(null);
-          setAdminOrganizationIDs([]);
-          setStatus("anonymous");
-          return;
+        if (!(err instanceof ApiError) || err.status === 401) {
+          // 401 → anonymous. Network/unexpected → also treat as
+          // anonymous so the login page renders on bootstrap.
         }
-        // Network or unexpected error — surface to the user via the
-        // login page; for the bootstrap, treat as anonymous so the
-        // login page renders.
         setUser(null);
         setImpersonator(null);
-        setAdminOrganizationIDs([]);
+        setEffectiveAccess({});
         setStatus("anonymous");
       }
     })();
@@ -61,6 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const onUnauth = () => {
       setUser(null);
       setImpersonator(null);
+      setEffectiveAccess({});
       setStatus("anonymous");
     };
     window.addEventListener("mc:unauthorized", onUnauth);
@@ -68,30 +74,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (req: LoginRequest) => {
-    const res = await apiRequest<{
-      user: UserBrief;
-      admin_organization_ids?: string[] | null;
-    }>("/api/v1/auth/login", {
+    const res = await apiRequest<LoginResponse>("/api/v1/auth/login", {
       method: "POST",
       body: req,
     });
     setUser(res.user);
     setImpersonator(null);
-    // The login response carries admin_organization_ids itself so
-    // the org-admin gates resolve correctly on first paint without
-    // a follow-up /auth/me round-trip. If the field happens to be
-    // absent (older API), refresh() backfills it asynchronously.
-    let adminOrgIDs: string[] = [];
-    if (res.admin_organization_ids !== undefined) {
-      adminOrgIDs = res.admin_organization_ids ?? [];
-      setAdminOrganizationIDs(adminOrgIDs);
+    // The login response carries effective_access so the org gates
+    // resolve on first paint without a follow-up /auth/me round-trip.
+    // If absent (older API), refresh() backfills asynchronously.
+    let ea: EffectiveAccess = {};
+    if (res.effective_access !== undefined && res.effective_access !== null) {
+      ea = res.effective_access;
+      setEffectiveAccess(ea);
     } else {
-      void apiRequest<AuthMeResponse>("/api/v1/auth/me").then((me) => {
-        setAdminOrganizationIDs(me.admin_organization_ids ?? []);
-      }).catch(() => setAdminOrganizationIDs([]));
+      void apiRequest<AuthMeResponse>("/api/v1/auth/me")
+        .then((me) => setEffectiveAccess(me.effective_access ?? {}))
+        .catch(() => setEffectiveAccess({}));
     }
     setStatus("authenticated");
-    return { user: res.user, adminOrganizationIDs: adminOrgIDs };
+    return { user: res.user, adminOrganizationIDs: deriveAdminOrgIDs(ea) };
   }, []);
 
   const logout = useCallback(async () => {
@@ -103,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setUser(null);
     setImpersonator(null);
-    setAdminOrganizationIDs([]);
+    setEffectiveAccess({});
     setStatus("anonymous");
   }, []);
 
@@ -114,13 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setUser(res.user);
     setImpersonator(res.impersonator ?? null);
-    // The impersonated user's admin orgs differ from the
-    // impersonator's; the response carries them so the SPA can
-    // navigate to the role-correct home synchronously.
-    const adminOrgIDs = res.admin_organization_ids ?? [];
-    setAdminOrganizationIDs(adminOrgIDs);
+    const ea = res.effective_access ?? {};
+    setEffectiveAccess(ea);
     setStatus("authenticated");
-    return { user: res.user, adminOrganizationIDs: adminOrgIDs };
+    return { user: res.user, adminOrganizationIDs: deriveAdminOrgIDs(ea) };
   }, []);
 
   const stopImpersonating = useCallback(async () => {
@@ -130,16 +129,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setUser(res.user);
     setImpersonator(null);
-    setAdminOrganizationIDs(res.admin_organization_ids ?? []);
+    setEffectiveAccess(res.effective_access ?? {});
     setStatus("authenticated");
     return res.user;
   }, []);
+
+  const isPlatformAdmin = user?.role === "platform_admin";
+
+  const can = useCallback(
+    (capability: string, orgID?: string): boolean => {
+      if (isPlatformAdmin) return true;
+      if (orgID) return (effectiveAccess[orgID] ?? []).includes(capability);
+      return Object.values(effectiveAccess).some((caps) => caps.includes(capability));
+    },
+    [effectiveAccess, isPlatformAdmin],
+  );
+
+  const orgsWithCapability = useCallback(
+    (capability: string): string[] =>
+      Object.entries(effectiveAccess)
+        .filter(([, caps]) => caps.includes(capability))
+        .map(([id]) => id),
+    [effectiveAccess],
+  );
+
+  const adminOrganizationIDs = useMemo(
+    () => deriveAdminOrgIDs(effectiveAccess),
+    [effectiveAccess],
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       impersonator,
       adminOrganizationIDs,
+      effectiveAccess,
+      can,
+      orgsWithCapability,
       status,
       login,
       logout,
@@ -147,7 +173,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       impersonate,
       stopImpersonating,
     }),
-    [user, impersonator, adminOrganizationIDs, status, login, logout, refresh, impersonate, stopImpersonating],
+    [
+      user,
+      impersonator,
+      adminOrganizationIDs,
+      effectiveAccess,
+      can,
+      orgsWithCapability,
+      status,
+      login,
+      logout,
+      refresh,
+      impersonate,
+      stopImpersonating,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

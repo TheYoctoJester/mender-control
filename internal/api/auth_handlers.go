@@ -71,9 +71,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	eff, _ := s.effectiveCapabilitiesFor(r.Context(), u.ID)
 	writeJSON(w, http.StatusOK, dto.LoginResponse{
 		User:                 dto.UserBriefFromDomain(u),
 		AdminOrganizationIDs: adminOrgIDs,
+		EffectiveAccess:      eff,
 	})
 }
 
@@ -120,6 +122,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	resp.EffectiveAccess, _ = s.effectiveCapabilitiesFor(r.Context(), u.ID)
 	writeJSON(w, http.StatusOK, resp)
 }
 

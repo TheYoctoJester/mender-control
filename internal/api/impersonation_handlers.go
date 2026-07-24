@@ -86,6 +86,7 @@ func (s *Server) handleImpersonate(w http.ResponseWriter, r *http.Request) {
 		User:                 dto.UserBriefFromDomain(target),
 		Impersonator:         briefIntoPtr(&actor),
 		AdminOrganizationIDs: s.adminOrgIDsFor(r, target.ID),
+		EffectiveAccess:      s.effAccessFor(r, target.ID),
 	})
 }
 
@@ -118,6 +119,7 @@ func (s *Server) handleStopImpersonation(w http.ResponseWriter, r *http.Request)
 			Impersonating:        false,
 			User:                 dto.UserBriefFromDomain(me),
 			AdminOrganizationIDs: s.adminOrgIDsFor(r, me.ID),
+			EffectiveAccess:      s.effAccessFor(r, me.ID),
 		})
 		return
 	}
@@ -138,7 +140,15 @@ func (s *Server) handleStopImpersonation(w http.ResponseWriter, r *http.Request)
 		Impersonating:        false,
 		User:                 dto.UserBriefFromDomain(imp),
 		AdminOrganizationIDs: s.adminOrgIDsFor(r, imp.ID),
+		EffectiveAccess:      s.effAccessFor(r, imp.ID),
 	})
+}
+
+// effAccessFor is the best-effort effective-capability map for the
+// impersonation responses, mirroring adminOrgIDsFor.
+func (s *Server) effAccessFor(r *http.Request, userID uuid.UUID) map[string][]string {
+	eff, _ := s.effectiveCapabilitiesFor(r.Context(), userID)
+	return eff
 }
 
 // adminOrgIDsFor mirrors the inline membership lookup in

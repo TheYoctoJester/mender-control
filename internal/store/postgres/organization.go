@@ -11,9 +11,23 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/store/postgres/gen"
 )
+
+// projectedRoleID maps a legacy per-org membership role onto the
+// default RBAC role it corresponds to, so membership writes keep the
+// authz role_assignments projection in sync during the transition
+// (admin -> Admin, member -> Operator, matching the org_dag_rbac
+// migration backfill). Removed once membership fully moves to
+// role_assignments.
+func projectedRoleID(role organization.Role) uuid.UUID {
+	if role == organization.RoleAdmin {
+		return authz.RoleAdminID
+	}
+	return authz.RoleOperatorID
+}
 
 // OrganizationRepository implements organization.Repository against
 // PostgreSQL. It honours the ≥1-admin invariant in the domain layer
@@ -70,9 +84,19 @@ func (r *OrganizationRepository) CreateOrganization(ctx context.Context, o organ
 		id := o.ID
 		params.ID = &id
 	}
-	row, err := r.q().CreateOrganization(ctx, params)
+	var row gen.Organization
+	err := r.withTx(ctx, func(q *gen.Queries) error {
+		var cerr error
+		row, cerr = q.CreateOrganization(ctx, params)
+		if cerr != nil {
+			return mapOrgNameErr(cerr)
+		}
+		// Seed the reflexive closure row so capability checks and the
+		// visible-org query treat the new org as reachable from itself.
+		return q.SeedOrgClosureSelf(ctx, row.ID)
+	})
 	if err != nil {
-		return organization.Organization{}, mapOrgNameErr(err)
+		return organization.Organization{}, err
 	}
 	return organizationFromRow(row), nil
 }
@@ -151,24 +175,30 @@ func (r *OrganizationRepository) AddMember(ctx context.Context, userID, orgID uu
 	if !role.Valid() {
 		return fmt.Errorf("organization: invalid role %q", role)
 	}
-	err := r.q().AddOrganizationMember(ctx, gen.AddOrganizationMemberParams{
-		UserID:         userID,
-		OrganizationID: orgID,
-		Role:           string(role),
-	})
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
-			if pgErr.Code == "23505" {
-				return organization.ErrAlreadyMember
+	return r.withTx(ctx, func(q *gen.Queries) error {
+		if err := q.AddOrganizationMember(ctx, gen.AddOrganizationMemberParams{
+			UserID:         userID,
+			OrganizationID: orgID,
+			Role:           string(role),
+		}); err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) {
+				if pgErr.Code == "23505" {
+					return organization.ErrAlreadyMember
+				}
+				if pgErr.Code == "23503" {
+					return organization.ErrNotFound
+				}
 			}
-			if pgErr.Code == "23503" {
-				return organization.ErrNotFound
-			}
+			return fmt.Errorf("add organization member: %w", err)
 		}
-		return fmt.Errorf("add organization member: %w", err)
-	}
-	return nil
+		// Keep the authz projection in sync.
+		return q.InsertAssignment(ctx, gen.InsertAssignmentParams{
+			UserID: userID,
+			OrgID:  orgID,
+			RoleID: projectedRoleID(role),
+		})
+	})
 }
 
 func (r *OrganizationRepository) RemoveMember(ctx context.Context, userID, orgID uuid.UUID) error {
@@ -197,6 +227,14 @@ func (r *OrganizationRepository) RemoveMember(ctx context.Context, userID, orgID
 			OrganizationID: orgID,
 		}); err != nil {
 			return fmt.Errorf("remove member: %w", err)
+		}
+		// Drop the authz projection for this member.
+		if _, err := q.DeleteAssignment(ctx, gen.DeleteAssignmentParams{
+			UserID: userID,
+			OrgID:  orgID,
+			RoleID: projectedRoleID(organization.Role(m.Role)),
+		}); err != nil {
+			return fmt.Errorf("remove member projection: %w", err)
 		}
 		return nil
 	})
@@ -236,7 +274,20 @@ func (r *OrganizationRepository) UpdateMemberRole(ctx context.Context, userID, o
 		}); err != nil {
 			return fmt.Errorf("update member role: %w", err)
 		}
-		return nil
+		// Re-point the authz projection: drop the old default-role
+		// assignment, add the new one.
+		if _, err := q.DeleteAssignment(ctx, gen.DeleteAssignmentParams{
+			UserID: userID,
+			OrgID:  orgID,
+			RoleID: projectedRoleID(organization.Role(m.Role)),
+		}); err != nil {
+			return fmt.Errorf("update member role projection: %w", err)
+		}
+		return q.InsertAssignment(ctx, gen.InsertAssignmentParams{
+			UserID: userID,
+			OrgID:  orgID,
+			RoleID: projectedRoleID(role),
+		})
 	})
 }
 

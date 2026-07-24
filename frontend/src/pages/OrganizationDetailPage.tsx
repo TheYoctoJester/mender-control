@@ -21,8 +21,16 @@ import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
 import { formatTimestamp, humanizeUserRole } from "../lib/format";
+import { lazy, Suspense } from "react";
 import { RolesCard } from "./OrganizationRolesCard";
 import { InvitationsCard } from "./OrganizationInvitationsCard";
+
+// The hierarchy card pulls in react-flow + elkjs (a large graph
+// stack). Load it lazily so those bytes stay out of the main bundle
+// and only load on the org detail page.
+const OrgHierarchyCard = lazy(() =>
+  import("./OrgHierarchyCard").then((m) => ({ default: m.OrgHierarchyCard })),
+);
 
 // OrganizationDetailPage shows one org's metadata + members, with
 // add/remove/role-change controls. The ≥1-admin invariant is
@@ -101,6 +109,9 @@ export function OrganizationDetailPage() {
         </CardBody>
       </Card>
 
+      <Suspense fallback={<StatePanel kind="loading" />}>
+        <OrgHierarchyCard orgID={o.id} orgName={o.name} />
+      </Suspense>
       <MembersCard orgID={o.id} />
       <InvitationsCard orgID={o.id} />
       <RolesCard orgID={o.id} />

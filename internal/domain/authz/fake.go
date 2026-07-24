@@ -66,6 +66,30 @@ func NewFake() *Fake {
 	return f
 }
 
+// SeedAssignment directly inserts a (user, org, role) assignment,
+// bypassing the scope and last-admin guards. Test-bridge helper used
+// to mirror legacy organization.Fake memberships onto authz.
+func (f *Fake) SeedAssignment(userID, orgID, roleID uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.orgs[orgID] = struct{}{}
+	f.assigns[assignKey{userID, orgID, roleID}] = Assignment{
+		UserID: userID, OrgID: orgID, RoleID: roleID, GrantedAt: time.Unix(0, 0).UTC(),
+	}
+}
+
+// ClearAssignments removes every assignment for (user, org). Test
+// bridge helper.
+func (f *Fake) ClearAssignments(userID, orgID uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k := range f.assigns {
+		if k.User == userID && k.Org == orgID {
+			delete(f.assigns, k)
+		}
+	}
+}
+
 // SetUserDisabled marks a user active/disabled for the effective-admin
 // count (mirrors users.status). Unknown users default to active.
 func (f *Fake) SetUserDisabled(userID uuid.UUID, disabled bool) {

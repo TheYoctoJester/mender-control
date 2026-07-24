@@ -19,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
@@ -92,6 +93,27 @@ func testServerWithDevices(
 	ownershipFake := ownership.NewFake()
 	channelFake := channel.NewFake()
 	organizationFake := organization.NewFake()
+	authzFake := authz.NewFake()
+	// Bridge the legacy organization.Fake membership onto the authz
+	// Fake so existing test setup (organizationFake.AddMember /
+	// CreateOrganization) transparently populates role assignments and
+	// the org closure the capability middleware now reads. admin ->
+	// Admin role, member -> Operator (preserving today's behaviour,
+	// matching the org_dag_rbac migration backfill).
+	organizationFake.SetOnOrgCreate(func(orgID uuid.UUID) {
+		_ = authzFake.SeedOrgClosure(context.Background(), orgID)
+	})
+	organizationFake.SetOnMemberChange(func(userID, orgID uuid.UUID, role organization.Role, removed bool) {
+		authzFake.ClearAssignments(userID, orgID)
+		if removed {
+			return
+		}
+		roleID := authz.RoleOperatorID
+		if role == organization.RoleAdmin {
+			roleID = authz.RoleAdminID
+		}
+		authzFake.SeedAssignment(userID, orgID, roleID)
+	})
 	// Seed the Default Org so auto-add-on-create works in tests
 	// the same way it does against a freshly-migrated DB. Tests
 	// that want a different org can either CreateOrganization or
@@ -158,6 +180,7 @@ func testServerWithDevices(
 		Ownerships:     ownershipFake,
 		Channels:       channelFake,
 		Organizations:  organizationFake,
+		Authz:          authzFake,
 		Groups:         groupFake,
 		Claims:         claimFake,
 		Deployments:    deploymentFake,

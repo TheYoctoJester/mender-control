@@ -95,6 +95,7 @@ func run(configFile string) error {
 	ownershipRepo := postgres.NewOwnershipRepository(pool)
 	channelRepo := postgres.NewChannelRepository(pool)
 	organizationRepo := postgres.NewOrganizationRepository(pool)
+	authzRepo := postgres.NewAuthzRepository(pool)
 	groupRepo := postgres.NewGroupRepository(pool)
 	claimRepo := postgres.NewClaimRepository(pool)
 	claimAcceptTx := postgres.NewClaimAcceptTxRunner(pool)
@@ -145,6 +146,7 @@ func run(configFile string) error {
 		Ownerships:     ownershipRepo,
 		Channels:       channelRepo,
 		Organizations:  organizationRepo,
+		Authz:          authzRepo,
 		Groups:         groupRepo,
 		Claims:         claimRepo,
 		ClaimAcceptTx:  claimAcceptTx,

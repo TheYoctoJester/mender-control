@@ -23,6 +23,27 @@ type Fake struct {
 	members         map[memberKey]Member
 	users           map[uuid.UUID]userRow
 	deviceCount func(ctx context.Context, orgID uuid.UUID) int
+	// Bridge hooks let a test harness mirror membership/org lifecycle
+	// onto the authz Fake (role assignments + closure) without every
+	// test being rewritten. Nil unless SetOn* is called.
+	onOrgCreate    func(orgID uuid.UUID)
+	onMemberChange func(userID, orgID uuid.UUID, role Role, removed bool)
+}
+
+// SetOnOrgCreate registers a hook fired after an organization is
+// created (including SeedDefault). Test bridge only.
+func (f *Fake) SetOnOrgCreate(fn func(orgID uuid.UUID)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onOrgCreate = fn
+}
+
+// SetOnMemberChange registers a hook fired after a membership is
+// added, updated, or removed. Test bridge only.
+func (f *Fake) SetOnMemberChange(fn func(userID, orgID uuid.UUID, role Role, removed bool)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onMemberChange = fn
 }
 
 type memberKey struct {
@@ -97,6 +118,9 @@ func (f *Fake) CreateOrganization(_ context.Context, o Organization) (Organizati
 		o.UpdatedAt = now
 	}
 	f.orgs[o.ID] = o
+	if f.onOrgCreate != nil {
+		f.onOrgCreate(o.ID)
+	}
 	return o, nil
 }
 
@@ -184,6 +208,9 @@ func (f *Fake) AddMember(_ context.Context, userID, orgID uuid.UUID, role Role) 
 		Role:           role,
 		JoinedAt:       time.Now().UTC(),
 	}
+	if f.onMemberChange != nil {
+		f.onMemberChange(userID, orgID, role, false)
+	}
 	return nil
 }
 
@@ -199,6 +226,9 @@ func (f *Fake) RemoveMember(_ context.Context, userID, orgID uuid.UUID) error {
 		return ErrLastAdmin
 	}
 	delete(f.members, key)
+	if f.onMemberChange != nil {
+		f.onMemberChange(userID, orgID, m.Role, true)
+	}
 	return nil
 }
 
@@ -221,6 +251,9 @@ func (f *Fake) UpdateMemberRole(_ context.Context, userID, orgID uuid.UUID, role
 	}
 	m.Role = role
 	f.members[key] = m
+	if f.onMemberChange != nil {
+		f.onMemberChange(userID, orgID, role, false)
+	}
 	return nil
 }
 

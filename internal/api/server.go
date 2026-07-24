@@ -19,6 +19,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
@@ -86,6 +87,8 @@ type Server struct {
 	overview        overview.Repository
 	images          ImageStore
 	workerInserter  WorkerInserter
+	authz           authz.Repository
+	authorizer      *authz.Authorizer
 	validator       *validator.Validate
 	logger          *slog.Logger
 }
@@ -116,6 +119,7 @@ type ServerDeps struct {
 	Overview        overview.Repository
 	Images          ImageStore
 	WorkerInserter  WorkerInserter
+	Authz           authz.Repository
 	Logger          *slog.Logger
 }
 
@@ -137,6 +141,10 @@ func NewServer(d ServerDeps) *Server {
 	// (cmd/api) supply the Postgres-backed one.
 	if d.ClaimAcceptTx == nil && d.Claims != nil && d.Ownerships != nil {
 		d.ClaimAcceptTx = NewDirectClaimAcceptTxRunner(d.Claims, d.Ownerships, d.Devices)
+	}
+	var authorizer *authz.Authorizer
+	if d.Authz != nil {
+		authorizer = authz.NewAuthorizer(d.Authz)
 	}
 	return &Server{
 		cfg:             d.Config,
@@ -162,6 +170,8 @@ func NewServer(d ServerDeps) *Server {
 		overview:        d.Overview,
 		images:          d.Images,
 		workerInserter:  d.WorkerInserter,
+		authz:           d.Authz,
+		authorizer:      authorizer,
 		validator:       validator.New(validator.WithRequiredStructEnabled()),
 		logger:          d.Logger,
 	}

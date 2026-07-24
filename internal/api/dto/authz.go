@@ -53,6 +53,63 @@ type UpdateRoleRequest struct {
 	Capabilities []string `json:"capabilities" validate:"required,min=1,dive,required"`
 }
 
+// CreateInvitationRequest invites an email to an org with a per-org
+// role. The role vocabulary matches the current membership contract
+// (admin|member); it widens to arbitrary role ids with the frontend
+// membership rework.
+type CreateInvitationRequest struct {
+	Email string `json:"email" validate:"required,email,max=320"`
+	Role  string `json:"role"  validate:"required,oneof=admin member"`
+}
+
+// InvitationResponse describes an invitation. Token is populated only
+// on the create response (the one time the raw token is available) so
+// the admin can hand out the accept link.
+type InvitationResponse struct {
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organization_id"`
+	Email          string    `json:"email"`
+	Role           string    `json:"role"`
+	Status         string    `json:"status"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	CreatedAt      time.Time `json:"created_at"`
+	Token          string    `json:"token,omitempty"`
+}
+
+// ListInvitationsResponse is the response for GET .../invitations.
+type ListInvitationsResponse struct {
+	Items []InvitationResponse `json:"items"`
+}
+
+// MyInvitationItem is a pending invitation addressed to the caller.
+type MyInvitationItem struct {
+	ID               uuid.UUID `json:"id"`
+	OrganizationID   uuid.UUID `json:"organization_id"`
+	OrganizationName string    `json:"organization_name"`
+	Role             string    `json:"role"`
+	ExpiresAt        time.Time `json:"expires_at"`
+}
+
+// MyInvitationsResponse is the response for GET /api/v1/me/invitations.
+type MyInvitationsResponse struct {
+	Items []MyInvitationItem `json:"items"`
+}
+
+// AcceptInvitationRequest accepts an invitation by token. Password and
+// DisplayName are used only when the invited email has no account yet.
+type AcceptInvitationRequest struct {
+	Password    string `json:"password"     validate:"omitempty,min=12,max=256"`
+	DisplayName string `json:"display_name" validate:"omitempty,max=256"`
+}
+
+// AcceptInvitationResponse reports the joined org and whether a new
+// account was created.
+type AcceptInvitationResponse struct {
+	OrganizationID   uuid.UUID `json:"organization_id"`
+	OrganizationName string    `json:"organization_name"`
+	AccountCreated   bool      `json:"account_created"`
+}
+
 // AddParentRequest adds a parent edge (parent_id -> the URL org).
 type AddParentRequest struct {
 	ParentID uuid.UUID `json:"parent_id" validate:"required"`

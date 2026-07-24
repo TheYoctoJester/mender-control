@@ -26,6 +26,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/group"
 	domimage "github.com/TheYoctoJester/mender-control/internal/domain/image"
+	"github.com/TheYoctoJester/mender-control/internal/domain/invitation"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
@@ -89,6 +90,7 @@ type Server struct {
 	workerInserter  WorkerInserter
 	authz           authz.Repository
 	authorizer      *authz.Authorizer
+	invitations     invitation.Repository
 	validator       *validator.Validate
 	logger          *slog.Logger
 }
@@ -120,6 +122,7 @@ type ServerDeps struct {
 	Images          ImageStore
 	WorkerInserter  WorkerInserter
 	Authz           authz.Repository
+	Invitations     invitation.Repository
 	Logger          *slog.Logger
 }
 
@@ -172,6 +175,7 @@ func NewServer(d ServerDeps) *Server {
 		workerInserter:  d.WorkerInserter,
 		authz:           d.Authz,
 		authorizer:      authorizer,
+		invitations:     d.Invitations,
 		validator:       validator.New(validator.WithRequiredStructEnabled()),
 		logger:          d.Logger,
 	}
@@ -202,6 +206,10 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/healthz", s.healthz)
 	r.Get("/readyz", s.readyz)
 	r.Post("/api/v1/auth/login", s.handleLogin)
+	// Invitation acceptance is token-authenticated, so it lives with
+	// the public routes (no session cookie, no CSRF) like login. The
+	// token is the single-use credential.
+	r.Post("/api/v1/invitations/{token}/accept", s.handleAcceptInvitation)
 	r.Get("/api/v1/branding", s.handleGetBranding)
 	// Public image fetch. Images are content-addressed (etag = id)
 	// and immutable, so this lives outside the auth group — the
@@ -272,6 +280,12 @@ func (s *Server) Routes() http.Handler {
 		g.With(s.requireCap(authz.CapRoleManage, orgIDFromURL)).Post("/api/v1/organizations/{id}/roles", s.handleCreateOrganizationRole)
 		g.With(s.requireCap(authz.CapRoleManage, orgIDFromURL)).Patch("/api/v1/organizations/{id}/roles/{role_id}", s.handleUpdateOrganizationRole)
 		g.With(s.requireCap(authz.CapRoleManage, orgIDFromURL)).Delete("/api/v1/organizations/{id}/roles/{role_id}", s.handleDeleteOrganizationRole)
+
+		// Invitations.
+		g.With(s.requireCap(authz.CapMemberRead, orgIDFromURL)).Get("/api/v1/organizations/{id}/invitations", s.handleListInvitations)
+		g.With(s.requireCap(authz.CapMemberAdd, orgIDFromURL)).Post("/api/v1/organizations/{id}/invitations", s.handleCreateInvitation)
+		g.With(s.requireCap(authz.CapMemberAdd, orgIDFromURL)).Delete("/api/v1/organizations/{id}/invitations/{invite_id}", s.handleRevokeInvitation)
+		g.Get("/api/v1/me/invitations", s.handleListMyInvitations)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/ancestors", s.handleListOrgAncestors)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/descendants", s.handleListOrgDescendants)
 		g.With(s.requireCap(authz.CapOrgViewHierarchy, orgIDFromURL)).Get("/api/v1/organizations/{id}/parents", s.handleListOrgParents)

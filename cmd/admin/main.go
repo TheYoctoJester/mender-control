@@ -15,7 +15,6 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/config"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 	"github.com/TheYoctoJester/mender-control/internal/store/postgres"
 )
@@ -114,7 +113,6 @@ func runCreateAdmin(args []string, stdin io.Reader, stdout io.Writer) error {
 	defer pool.Close()
 
 	repo := postgres.NewUserRepository(pool)
-	orgs := postgres.NewOrganizationRepository(pool)
 	hasher := auth.NewBcryptHasher(cfg.Auth.BcryptCost)
 	svc := user.NewService(repo)
 
@@ -128,17 +126,9 @@ func runCreateAdmin(args []string, stdin io.Reader, stdout io.Writer) error {
 		return fmt.Errorf("creating admin: %w", err)
 	}
 
-	// Add the new admin to the Default Organization as an org
-	// admin, mirroring the API's POST /users behavior. Without this
-	// step a fresh platform admin can sign in but sees nothing on
-	// /me/devices and has no claim queue. Best-effort: the user
-	// row exists either way.
-	if err := orgs.AddMember(ctx, u.ID, organization.DefaultOrganizationID, organization.RoleAdmin); err != nil {
-		fmt.Fprintf(stdout,
-			"warning: created user %s but failed to add to Default Organization: %v\n",
-			u.Email, err)
-	}
-
+	// A platform admin needs no organization membership: the global
+	// role bypasses every org gate. Org access for regular users is
+	// granted explicitly or via invitation.
 	fmt.Fprintf(stdout, "created platform admin %s (id=%s)\n", u.Email, u.ID)
 	return nil
 }

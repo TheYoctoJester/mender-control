@@ -98,6 +98,12 @@ const (
 	ActionOrgRoleUpdate = "organization.role.update"
 	ActionOrgRoleDelete = "organization.role.delete"
 
+	// Invitations. Stamped on the target org; metadata carries email
+	// and role.
+	ActionOrgInviteCreate = "organization.invite.create"
+	ActionOrgInviteRevoke = "organization.invite.revoke"
+	ActionOrgInviteAccept = "organization.invite.accept"
+
 	// Slice 12 claim workflow. All stamped subject_type=device
 	// with claim_id (and other relevant ids) in metadata.
 	ActionClaimCreate        = "claim.create"

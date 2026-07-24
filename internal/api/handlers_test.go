@@ -26,6 +26,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/group"
 	domimage "github.com/TheYoctoJester/mender-control/internal/domain/image"
+	"github.com/TheYoctoJester/mender-control/internal/domain/invitation"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/overview"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
@@ -181,6 +182,7 @@ func testServerWithDevices(
 		Channels:       channelFake,
 		Organizations:  organizationFake,
 		Authz:          authzFake,
+		Invitations:    invitation.NewFake(),
 		Groups:         groupFake,
 		Claims:         claimFake,
 		Deployments:    deploymentFake,
@@ -515,17 +517,14 @@ func TestCreateUser_HappyPath(t *testing.T) {
 	if got.Status != string(user.StatusActive) {
 		t.Errorf("status mismatch: %q", got.Status)
 	}
-	// Auto-add to Default Org with the role-mapped per-org role.
-	m, mErr := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
-	if mErr != nil {
-		t.Fatalf("expected new user in Default Org: %v", mErr)
-	}
-	if m.Role != organization.RoleMember {
-		t.Errorf("default-org role = %q, want member (regular → member)", m.Role)
+	// New users are no longer auto-joined to any organization; org
+	// access is granted explicitly or via an invitation.
+	if _, mErr := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID); mErr == nil {
+		t.Error("new user should not be auto-added to the Default Organization")
 	}
 }
 
-func TestCreateUser_PlatformAdminBecomesOrgAdmin(t *testing.T) {
+func TestCreateUser_PlatformAdminNoAutoJoin(t *testing.T) {
 	srv, repo, _, _, _, _, server := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
 	seedUser(t, repo, "admin@example.com", "hunter2!", user.RolePlatformAdmin)
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
@@ -548,12 +547,10 @@ func TestCreateUser_PlatformAdminBecomesOrgAdmin(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	m, mErr := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID)
-	if mErr != nil {
-		t.Fatalf("expected new admin in Default Org: %v", mErr)
-	}
-	if m.Role != organization.RoleAdmin {
-		t.Errorf("default-org role = %q, want admin (platform_admin → admin)", m.Role)
+	// A platform admin needs no org membership (the global role
+	// bypasses org gates), and is no longer auto-joined.
+	if _, mErr := server.organizations.MembershipFor(t.Context(), got.ID, organization.DefaultOrganizationID); mErr == nil {
+		t.Error("platform admin should not be auto-added to the Default Organization")
 	}
 }
 

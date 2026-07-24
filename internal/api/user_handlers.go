@@ -12,7 +12,6 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/auth"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -108,32 +107,12 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
-	// Auto-add to the Default Organization so a fresh user can
-	// see something on /me/devices and is reachable via the
-	// org-admin queue. platform_admin → org admin so they can
-	// administer the Default Org membership immediately;
-	// regular → member. Best-effort: if the membership insert
-	// fails we still return the created user (an admin can fix
-	// it via the org-members UI), but log the issue.
-	if err := s.organizations.AddMember(
-		r.Context(), u.ID, organization.DefaultOrganizationID, defaultOrgRoleFor(u.Role),
-	); err != nil {
-		s.logger.Error("auto-add to default org failed",
-			"user_id", u.ID, "err", err)
-	}
+	// New users get no organization membership automatically: org
+	// access is granted explicitly, either by an admin adding them or
+	// via an invitation they accept. Platform admins need no org
+	// membership at all (the global role bypasses org gates).
 	s.recordUserCreated(r, u)
 	writeJSON(w, http.StatusCreated, dto.CreateUserResponseFromDomain(u))
-}
-
-// defaultOrgRoleFor maps a global role to the per-org role a
-// freshly-created user should hold in the Default Organization.
-// Mirrors the slice-11 backfill: platform_admin → admin so they
-// can administer the org from the start; regular → member.
-func defaultOrgRoleFor(role user.Role) organization.Role {
-	if role == user.RolePlatformAdmin {
-		return organization.RoleAdmin
-	}
-	return organization.RoleMember
 }
 
 func (s *Server) recordUserCreated(r *http.Request, created user.User) {

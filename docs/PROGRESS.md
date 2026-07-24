@@ -100,6 +100,55 @@ Active items now: smaller polish + the Helm chart (slice 10).
 > See "Slice 12.5 — …" later in this doc for the full per-commit
 > walkthrough and the planning revision notes that ride with it.
 
+### Org DAG + capability RBAC overhaul (2026-07-24, branch `feat/org-dag-rbac`)
+
+A large, breaking overhaul of the user/organization model, kept on a
+feature branch. Turns the flat slice-11 org layer into a directed
+acyclic graph with capability-based RBAC, an invitation flow, and a
+capability-driven SPA. Thirteen GPG-signed commits, each green (Go
+unit + integration + lint; frontend typecheck + vitest + build):
+
+- **A** schema + migration (`org_edges`, `org_closure`, `capabilities`,
+  `roles`, `role_capabilities`, `role_assignments`; `audit_events`
+  gains `organization_id`; seeds catalog + owner/admin/operator/viewer
+  defaults; backfills `organization_members` → assignments).
+- **B** `internal/domain/authz` domain + Postgres store: closure-aware
+  capability resolution, cycle prevention under an advisory lock,
+  effective-admin invariant, in-memory Fake.
+- **C1–C3** wire authz into the API, add `RequireCapability`, switch
+  every org-scoped gate + `org_scope` + inline claim/image checks to
+  capabilities, delete `OrgAdminOnly`/`OrgMemberOnly`. Operator trimmed
+  to legacy-member powers so migration grants no new access.
+- **D1** capability/role/hierarchy/access read endpoints; **D2+D3**
+  hierarchy mutations (suborgs, parents, cycle→422) + custom-role CRUD.
+- **E** invitation flow (`organization_invitations`; create/list/revoke,
+  `/me/invitations`, public token accept) + retired Default-Org
+  auto-join.
+- **F** SPA: `effective_access`/`can()` auth context, custom-role
+  editor, invitations UI + public accept page, react-flow/elkjs
+  hierarchy graph, and the membership `role_id` migration (member list
+  + `/me/organizations` + aggregations now read `role_assignments`).
+
+**Locked product decisions:** full DAG (multi-parent) from day one;
+roles cascade down / resources roll up; hybrid RBAC (immutable platform
+defaults + org custom roles); single Mender tenant (multi-tenancy still
+deferred); minimal SMTP-free invites; member→Operator preserves
+behaviour; audit gains an org dimension; service accounts reserved but
+not built.
+
+**Cleanup carried forward (grumpy-review items for a follow-up):**
+1. The transitional membership *projection* (`internal/store/postgres/
+   organization.go` `AddMember`/`UpdateMemberRole`/`RemoveMember` still
+   writing `role_assignments`) and the test-harness bridge
+   (`organization.Fake` `SetOnMemberChange`/`SetOnOrgCreate`) are now
+   dead-but-present — `organization.AddMember` is only reached by tests.
+   Remove once `organization_members` is dropped (a later migration).
+2. `authz.Unassign` and `RemoveEdge` (slice B) still use the strict
+   "any org missing an admin" guard rather than the before/after
+   `newlyMissingAdmin` diff used by `SetMemberRole`/`RemoveOrgMember`.
+   Harmonise them (only the "already adminless" edge case differs).
+3. A global org switcher was scoped but deferred.
+
 ### Demo-readiness polish (2026-05-05)
 
 Two grumpy-review passes against the demo path landed a stack of
@@ -954,6 +1003,7 @@ This was verified in the slice 1 commit and again at the end of slice 3.
 | 12.5 | By-key claim flow + owner-only `/me/devices` + nullable `devices.organization_id` + claim-accept auto-place | ✅ done |
 | 14.5 | Uploaded images: branding logo + per-entity avatars (org/device/channel/listing); Postgres-backed, content-addressed `/api/v1/images/{id}` | ✅ done |
 | 14.6 | Role-scoped dashboards: org admins land on `/dashboard`, regular users on `/me/dashboard`; fleet counts by status + by type, pending-claims badge, recent deployments, URL-based drill-down filters | ✅ done |
+| org-dag-rbac | Org DAG (multi-parent) + capability RBAC (default + custom roles, per-`(user,org)` assignments) + invitation flow + capability-driven SPA (hierarchy graph, role editor, invitations, `role_id` membership). Breaking; on branch `feat/org-dag-rbac`. See the dated section above. | ✅ done (on branch, not merged) |
 
 > **Revised on 2026-05-01:** Slice 9 (was "SPA frontend") is split. A new
 > slice **4.5** delivers the admin-side SPA on top of the already-shipped

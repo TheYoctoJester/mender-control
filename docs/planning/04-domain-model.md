@@ -1110,6 +1110,67 @@ claim.* events stamp `subject_type=device` (matching
 string. No `SubjectClaim` was added — keeping the device as the
 subject lets queries like "everything that happened to device X"
 stay simple.
+
+## 16. Authorization: org DAG + capability RBAC (added 2026-07-24, branch `feat/org-dag-rbac`)
+
+Supersedes the flat two-role membership from §14. Lives in a new
+`internal/domain/authz` package; the DAG graph methods live alongside
+it in the Postgres store.
+
+**Organization DAG.** Organizations form a directed acyclic graph: an
+org may have multiple parents. Edges are `org_edges(parent, child)`;
+reachability is a maintained reflexive-transitive closure
+`org_closure(ancestor, descendant)`. Cycle-forming edges are rejected
+(an edge `(P, C)` is illegal iff `C` already reaches `P`), serialised
+by a constant advisory lock so concurrent edge writes can't jointly
+form a cycle.
+
+**Semantics.** Roles **cascade down**: a role assigned at org A grants
+its capabilities over A and every descendant. Resources **roll up**: a
+parent org sees the devices/resources of every descendant (the
+visible-org set is the union of descendants-of-or-self over the user's
+assignment orgs). The model is purely **additive** — a capability holds
+iff some assignment at an ancestor-or-self grants it; there is no deny.
+
+**Types.**
+- `Capability{Resource, Action, Key}` — an immutable, seeded catalog
+  entry; `Key` is the canonical `resource:action` string.
+- `Role{ID, OrgID *uuid.UUID, Key, Name, IsDefault, IsAdminGrant,
+  Capabilities}` — `OrgID` nil ⇒ a platform default role (owner, admin,
+  operator, viewer; immutable); set ⇒ an org-authored custom role,
+  visible only within that org and assignable only within its subgraph.
+  `IsAdminGrant` marks the roles that satisfy the effective-admin
+  invariant. Operator is scoped to exactly the legacy `member` powers
+  (read + device:deploy + deployment abort); group management, claim
+  review, claim-key regeneration and device edits are Admin/Owner.
+- `Assignment{UserID, OrgID, RoleID, GrantedBy}` — the per-(user, org)
+  grant.
+
+**Authorizer service.** `Can(user, orgID, capability)` short-circuits
+to allow for `platform_admin` (the global break-glass identity, never
+modelled as an assignment), else consults `HasCapabilityAt`.
+`VisibleOrgs(user)` returns the roll-up org set. Both are resolved per
+request (never cached on the session), so role/edge changes take effect
+immediately.
+
+**Effective-admin invariant.** Every org must retain ≥1 *effective*
+admin — an active user holding an `is_admin_grant` role at the org or
+any ancestor. Guarded on role unassignment/replacement and on edge
+removal; the guard fires only when a mutation *newly* strands an org
+(had an admin, now none), so a platform-admin-governed org with only
+non-admin members is fine. `platform_admin` is the ultimate backstop.
+
+## 17. Invitation (added 2026-07-24)
+
+`internal/domain/invitation`. A minimal, SMTP-free onboarding path
+replacing the retired Default-Org auto-join. An org admin invites an
+email to a role; the invitee accepts a single-use token
+(`Invitation{OrganizationID, Email, RoleID, Status, ExpiresAt}`), which
+creates their role assignment. Existing accounts join directly; an
+email with no account sets a password at accept time. Tokens are stored
+only as SHA-256 digests and expire after seven days. New user creation
+is otherwise still platform-admin-only.
+
 ## 13. Open domain questions (carried to `10`)
 
 - **Multi-device ownership.** v1 enforces single-owner-per-device. The use case for multi-owner (a household sharing a device) is plausible but not in scope.

@@ -41,6 +41,14 @@ Some `user`-scoped endpoints further filter results based on the user's role. Fo
 
 There is no fine-grained permission system in v1 beyond these three classes. The role is determined from the session's user record at request time; role changes (which we don't support in v1) would not affect existing sessions until the next sign-in.
 
+> **Revised on 2026-07-24 (org DAG + RBAC overhaul):** The "no fine-grained permission system" stance is superseded for org-scoped endpoints. There are now three enforcement tiers:
+>
+> - **`platform_admin`** — the global break-glass role (`users.role`). Bypasses every org check; gates the platform-only admin subtree (user management, system config, Mender PAT, channels/listings/releases, impersonation, top-level org create/list). Unchanged.
+> - **Capability gate** — every org-scoped route is guarded by `RequireCapability(<capability>, <org-from-URL>)`. A non-platform-admin passes iff a role assigned at that org **or any ancestor** grants the capability (the grant cascades down the DAG). Capabilities are `resource:action` keys from a fixed catalog (`GET /api/v1/capabilities`); default roles (owner/admin/operator/viewer) and org-authored custom roles bundle them. The model is purely additive (grants only, no deny).
+> - **Self / always-available** — `/auth/*`, `PATCH /me`, and the `/me/*` endpoints operate on the caller's own resources and need no capability.
+>
+> Authorization is resolved fresh per request (never cached on the session), so a role or edge change takes effect immediately. `/auth/login`, `/auth/me`, and the impersonation responses carry an `effective_access` map (`{org_id: [capability_key, ...]}`) so the SPA gates its UI on capabilities; `admin_organization_ids` is retained but deprecated. New/changed endpoints are documented in their sections: org hierarchy (`/organizations/{id}/suborgs`, `/parents`, `/ancestors`, `/descendants`, `/children`), roles (`/capabilities`, `/organizations/{id}/roles`), invitations (`/organizations/{id}/invitations`, public `POST /invitations/{token}/accept`, `/me/invitations`), access introspection (`/me/access`, `/users/{id}/access`), and the member endpoints now taking `role_id` instead of `role`. Enforced in `internal/api/middleware/authz.go` + `internal/domain/authz`.
+
 ### 1.5 Request validation
 
 - Field types and required-ness are enforced server-side by `validator/v10` on the request DTO. The frontend uses zod schemas derived from the OpenAPI file for client-side validation, but server-side validation is authoritative.

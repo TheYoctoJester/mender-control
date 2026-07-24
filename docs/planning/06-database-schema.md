@@ -683,6 +683,8 @@ The autovacuum thresholds may need tuning for `device_deployments` and `audit_ev
 - **Read replicas.** v1 has a single primary. Read replicas for reporting workloads are v1.5+.
 - **Logical replication / CDC.** Not needed in v1 (we don't synchronize to external systems via replication).
 - **Materialized views.** Considered for fleet-rollup dashboards. Decided against — pagination over indexed tables is fast enough at our scale, and materialized views complicate consistency. Reconsider in v1.5 if dashboard latency becomes a problem.
+
+  > **Revised on 2026-07-24 (org DAG + RBAC overhaul):** This "no materialized rollups" stance held for *dashboards* but was narrowly reversed for *authorization reachability*. The `org_closure` table is a maintained reflexive-transitive closure of the organization DAG (not a Postgres materialized view, but the same read-fast/write-amortised trade). It exists because the per-request capability check and the visible-orgs query would otherwise walk a recursive CTE on every authenticated request; a closure turns both into indexed joins and dedups diamond paths. Maintenance is transactional: edge insert does a set-based closure extension under an advisory lock; edge removal rebuilds the closure from `org_edges`. See §9 revision and `internal/store/postgres/queries/org_graph.sql`.
 - **Row-level security.** We enforce authorization at the application layer (the API server's authorization middleware). Postgres RLS is not used.
 - **Schema-per-tenant.** Mender Control is single-tenant per deployment; schema-per-tenant is irrelevant.
 
@@ -715,6 +717,18 @@ The CLI command is a small `cmd/admin` binary. It connects to the database direc
 - **Whether to add a `tenants` table** as a no-op in v1 to make multi-tenancy easier later. v1: no. YAGNI.
 
   > **Revised on 2026-05-02:** Slice 11 added `organizations` and `organization_members` tables, plus a `devices.organization_id` column with a FK to `organizations(id) ON DELETE RESTRICT`. The migration backfills existing rows into a hard-coded "Default Organization" at UUID `00000000-0000-0000-0000-000000000001` and tightens the column NOT NULL after the backfill. The `users.role` enum was renamed in the same migration: `customer_admin → platform_admin`, `end_user → regular`. Per-org role lives on `organization_members.role` with CHECK `('admin', 'member')`. The "≥1 admin per org" invariant is enforced at the domain layer, not via SQL trigger — see `internal/domain/organization` and the slice-11 polish-log entry in `docs/PROGRESS.md`. Multi-tenancy across upstream Mender Server tenants is still not supported; this is logical multi-tenancy *inside* one MC instance.
+
+  > **Revised on 2026-07-24 (org DAG + RBAC overhaul, migrations `20260724120000_org_dag_rbac` and `20260724130000_org_invitations`):** The flat org layer became a DAG with capability RBAC. New tables:
+  >
+  > - `org_edges (parent_org_id, child_org_id)` — the raw DAG edges. `CHECK (parent <> child)`; longer cycles rejected in the service under `pg_advisory_xact_lock`.
+  > - `org_closure (ancestor_id, descendant_id)` — reflexive-transitive closure (one row per reachable pair incl. `(x, x)`); no `depth` (ill-defined in a DAG). Drives capability checks and the visible-orgs query.
+  > - `capabilities (resource, action, key GENERATED)` — the seeded, immutable catalog of delegable `resource:action` keys.
+  > - `roles (id, org_id, key, name, is_default, is_admin_grant)` — `org_id IS NULL` = platform default (owner/admin/operator/viewer, hard-coded UUIDs `…0010`–`…0013`); `org_id` set = org-authored custom role. Partial unique indexes give per-scope key uniqueness.
+  > - `role_capabilities (role_id, capability_id)` and `role_assignments (user_id, org_id, role_id, granted_by)` — the role→capability and (user, org)→role edges. `fk_ra_role ON DELETE RESTRICT` blocks deleting a role still in use.
+  > - `organization_invitations (…, email, role_id, token_hash, status, expires_at)` — single-use, SHA-256-hashed invite tokens (7-day TTL).
+  > - `audit_events.organization_id` — nullable, no FK (append-only log survives org deletion), so org owners/admins can read audit scoped to their subgraph.
+  >
+  > The migration seeds the catalog + default roles + `role_capabilities`, backfills `organization_members` into `role_assignments` (earliest admin → Owner, other admins → Admin, members → Operator) and seeds reflexive closure rows for the existing (edgeless) orgs. `organization_members` is left in place for one release for rollback; membership is now authoritative in `role_assignments` (the org repo still projects into it transitionally — a cleanup target). The redefined invariant is "every org has ≥1 *effective* admin (an active user holding an `is_admin_grant` role at the org or any ancestor)", enforced in the service; `platform_admin` is the ultimate backstop.
 
   > **Revised on 2026-05-02 (slice 12):** Added a `device_claims` table for the self-service device-claim workflow. Status enum `(pending, accepted, rejected, cancelled, auto_rejected)` with a CHECK that ties `resolved_at` to non-pending. Pending uniqueness is a partial unique index on `(claimant_id, device_id) WHERE status = 'pending'`, so resolved rows allow re-claim. FKs cascade on user/org/device delete. See `04-domain-model.md` §15 (Claim) for the full lifecycle and the cascade semantics that drive the auto_rejected transitions.
 

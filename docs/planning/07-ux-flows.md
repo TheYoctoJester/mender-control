@@ -15,6 +15,34 @@ slice 9; see `PROGRESS.md` for the current sequence).
 When end-user flows are added, they go in §10–§19; system/admin flows
 keep §1–§9.
 
+> **Revised on 2026-07-24 (org DAG + RBAC overhaul):** The SPA gained
+> organization-management surfaces on the org detail page
+> (`/organizations/:id`) and a public invitation-accept page. New flows:
+>
+> - **Authorization context.** The auth provider holds an
+>   `effective_access` capability map (from `/auth/login` and
+>   `/auth/me`) and exposes `can(capability, orgID?)` /
+>   `orgsWithCapability()`. Shell/route gating and per-control
+>   visibility derive from capabilities (admin-of-org is derived as
+>   "holds `member:add`"), so inherited (cascaded) rights are honoured.
+> - **Hierarchy graph.** A card renders the org with its parents and
+>   children as a laid-out graph (react-flow + elkjs, lazy-loaded), with
+>   controls to create a sub-org, add a parent (cycle-forming choices
+>   excluded), and detach a parent.
+> - **Role editor.** Lists platform default roles (read-only) plus the
+>   org's custom roles; a dialog authors/edits custom roles by ticking
+>   capabilities grouped by resource.
+> - **Members.** The members panel assigns any role via a dynamic
+>   `role_id` picker (default + custom roles), not a fixed admin/member
+>   toggle.
+> - **Invitations.** An admin invites by email + role and copies the
+>   single-use accept link; the public `/invite/:token` page joins an
+>   existing account or creates one with a password.
+>
+> A global org switcher was scoped but deferred. The flows below predate
+> this overhaul; where they describe a flat admin/member membership,
+> read it as the capability model above.
+
 ---
 
 ## 1. Sign in

@@ -68,7 +68,7 @@ func (q *Queries) DeleteAuditEventsOlderThan(ctx context.Context, cutoff pgtype.
 
 const listAuditEvents = `-- name: ListAuditEvents :many
 SELECT id, occurred_at, actor_id, actor_email, action,
-       subject_type, subject_id, severity, metadata
+       subject_type, subject_id, severity, metadata, organization_id
 FROM audit_events
 WHERE
     ($1::TIMESTAMPTZ IS NULL OR occurred_at >= $1::TIMESTAMPTZ)
@@ -129,6 +129,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.SubjectID,
 			&i.Severity,
 			&i.Metadata,
+			&i.OrganizationID,
 		); err != nil {
 			return nil, err
 		}
@@ -148,7 +149,7 @@ WITH actively_owned_devices AS (
       AND unassigned_at IS NULL
 )
 SELECT id, occurred_at, actor_id, actor_email, action,
-       subject_type, subject_id, severity, metadata
+       subject_type, subject_id, severity, metadata, organization_id
 FROM audit_events
 WHERE (
         actor_id = $1::UUID
@@ -207,6 +208,7 @@ func (q *Queries) ListEndUserAudit(ctx context.Context, arg ListEndUserAuditPara
 			&i.SubjectID,
 			&i.Severity,
 			&i.Metadata,
+			&i.OrganizationID,
 		); err != nil {
 			return nil, err
 		}

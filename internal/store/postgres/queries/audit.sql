@@ -17,7 +17,7 @@ WHERE occurred_at < sqlc.arg(cutoff)::TIMESTAMPTZ;
 
 -- name: ListAuditEvents :many
 SELECT id, occurred_at, actor_id, actor_email, action,
-       subject_type, subject_id, severity, metadata
+       subject_type, subject_id, severity, metadata, organization_id
 FROM audit_events
 WHERE
     (sqlc.narg(from_ts)::TIMESTAMPTZ IS NULL OR occurred_at >= sqlc.narg(from_ts)::TIMESTAMPTZ)
@@ -47,7 +47,7 @@ WITH actively_owned_devices AS (
       AND unassigned_at IS NULL
 )
 SELECT id, occurred_at, actor_id, actor_email, action,
-       subject_type, subject_id, severity, metadata
+       subject_type, subject_id, severity, metadata, organization_id
 FROM audit_events
 WHERE (
         actor_id = sqlc.arg(user_id)::UUID

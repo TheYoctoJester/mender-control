@@ -6,9 +6,42 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
+	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
+
+// capScopeOrgIDs returns the org ids the caller can exercise the given
+// capability in. Platform admins get every org; everyone else gets the
+// capability-filtered visible-org set. Used to scope dashboard
+// aggregates per-capability.
+func (s *Server) capScopeOrgIDs(r *http.Request, actor user.User, capKey string) ([]uuid.UUID, error) {
+	if actor.Role == user.RolePlatformAdmin {
+		all, err := s.organizations.ListOrganizations(r.Context(), organization.ListFilter{PageSize: 1000})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]uuid.UUID, 0, len(all))
+		for _, o := range all {
+			out = append(out, o.ID)
+		}
+		return out, nil
+	}
+	return s.authz.VisibleOrgIDsForCapability(r.Context(), actor.ID, capKey)
+}
+
+// containsUUID reports whether id is present in ids. Small linear
+// scan — the org-scope slices it runs over are member-count sized.
+func containsUUID(ids []uuid.UUID, id uuid.UUID) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
 
 // recentDeploymentsLimit is the number of "your recent deployments"
 // rows surfaced on each role-scoped dashboard. Small enough to fit
@@ -36,19 +69,58 @@ func (s *Server) handleGetOrgOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orgIDs, err := s.adminOrgIDsForCaller(r, actor)
+	// Device counts scope to the orgs where the caller can read
+	// devices (not just orgs they admin), so operators/viewers get a
+	// fleet picture for their orgs. Pending claims scope to the orgs
+	// they can actually review.
+	deviceOrgs, err := s.capScopeOrgIDs(r, actor, authz.CapDeviceRead)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	claimOrgs, err := s.capScopeOrgIDs(r, actor, authz.CapClaimReview)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
 
-	snap, err := s.overview.SnapshotForOrgs(r.Context(), orgIDs)
+	// Optional single-org narrowing (the SPA's org switcher). Unlike the
+	// devices list, the dashboard does NOT 403 when the selected org is
+	// outside the caller's device:read scope: an auditor viewing an
+	// audit-only org should still get a dashboard that loads (with an
+	// empty fleet) rather than a hard error, while their capability
+	// views (e.g. Audit) remain available. The snapshot and claims badge
+	// narrow to the selected org only where the caller actually holds the
+	// relevant capability there.
+	if v := r.URL.Query().Get("organization_id"); v != "" {
+		orgID, perr := uuid.Parse(v)
+		if perr != nil {
+			WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "organization_id: must be a UUID")
+			return
+		}
+		if actor.Role == user.RolePlatformAdmin || containsUUID(deviceOrgs, orgID) {
+			deviceOrgs = []uuid.UUID{orgID}
+		} else {
+			// No device:read in the selected org → empty fleet snapshot.
+			deviceOrgs = nil
+		}
+		// The claims badge follows only if the caller can actually
+		// review claims in the selected org; otherwise it contributes
+		// nothing rather than silently widening scope.
+		if containsUUID(claimOrgs, orgID) {
+			claimOrgs = []uuid.UUID{orgID}
+		} else {
+			claimOrgs = nil
+		}
+	}
+
+	snap, err := s.overview.SnapshotForOrgs(r.Context(), deviceOrgs)
 	if err != nil {
 		WriteError(w, r, err)
 		return
 	}
 
-	claimsCount, err := s.claims.CountPendingForOrgs(r.Context(), orgIDs)
+	claimsCount, err := s.claims.CountPendingForOrgs(r.Context(), claimOrgs)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -72,7 +144,7 @@ func (s *Server) handleGetOrgOverview(w http.ResponseWriter, r *http.Request) {
 		DeviceTypes:        make([]dto.OverviewDeviceTypeCount, 0, len(snap.DeviceTypes)),
 		PendingClaimsCount: claimsCount,
 		RecentDeployments:  recent,
-		AdminOrgCount:      len(orgIDs),
+		AdminOrgCount:      len(deviceOrgs),
 		GeneratedAt:        snap.GeneratedAt,
 	}
 	for _, t := range snap.DeviceTypes {

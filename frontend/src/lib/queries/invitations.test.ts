@@ -41,16 +41,16 @@ describe("invitation hooks", () => {
     expect(fetchSpy.mock.calls[0][0]).toBe("/api/v1/organizations/org1/invitations");
   });
 
-  it("useCreateInvitation POSTs email + role", async () => {
+  it("useCreateInvitation POSTs email + role_id", async () => {
     fetchSpy.mockResolvedValue(jsonResponse({ id: "i1", token: "tok" }, 201));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useCreateInvitation(), { wrapper: wrapper(client) });
-    const inv = await result.current.mutateAsync({ orgID: "org1", body: { email: "a@b.co", role: "member" } });
+    const inv = await result.current.mutateAsync({ orgID: "org1", body: { email: "a@b.co", role_id: "role-op" } });
     expect(inv.token).toBe("tok");
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toBe("/api/v1/organizations/org1/invitations");
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({ email: "a@b.co", role: "member" });
+    expect(JSON.parse(init?.body as string)).toEqual({ email: "a@b.co", role_id: "role-op" });
   });
 
   it("useRevokeInvitation DELETEs by id", async () => {

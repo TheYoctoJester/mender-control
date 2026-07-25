@@ -709,7 +709,11 @@ func TestAudit_LogoutEmitsEvent(t *testing.T) {
 
 // --- Audit read endpoint ---------------------------------------------------
 
-func TestListAudit_PlatformAdminOnly(t *testing.T) {
+// TestListAudit_RegularUserScoped: the audit log is now capability
+// scoped rather than platform-admin-only. A regular user with no
+// audit:read anywhere reaches the endpoint but sees an empty feed
+// (200), rather than a 403.
+func TestListAudit_RegularUserScoped(t *testing.T) {
 	srv, repo, _ := testServer(t)
 	seedUser(t, repo, "enduser-audit@example.com", "hunter2!", user.RoleRegular)
 	session, csrf, _ := login(t, srv, "enduser-audit@example.com", "hunter2!")
@@ -719,8 +723,15 @@ func TestListAudit_PlatformAdminOnly(t *testing.T) {
 		t.Fatalf("request: %v", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (scoped, empty)", resp.StatusCode)
+	}
+	var out dto.ListAuditResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Items) != 0 {
+		t.Errorf("items = %d, want 0 (no audit:read scope)", len(out.Items))
 	}
 }
 

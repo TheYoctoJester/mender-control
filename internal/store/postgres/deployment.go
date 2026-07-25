@@ -69,10 +69,11 @@ func (r *DeploymentRepository) Create(ctx context.Context, d deployment.Deployme
 			TargetDeviceIds:   targetJSON,
 			Status:            string(d.Status),
 			// Bounded by domain validation; safe int->int32 cast.
-			ChunkSize:  int32(d.ChunkSize), //nolint:gosec
-			Statistics: statsJSON,
-			CreatedAt:  toTimestamptz(d.CreatedAt),
-			UpdatedAt:  toTimestamptz(now),
+			ChunkSize:      int32(d.ChunkSize), //nolint:gosec
+			Statistics:     statsJSON,
+			OrganizationID: d.OrganizationID,
+			CreatedAt:      toTimestamptz(d.CreatedAt),
+			UpdatedAt:      toTimestamptz(now),
 		})
 		if txErr != nil {
 			return fmt.Errorf("create deployment: %w", txErr)
@@ -183,6 +184,9 @@ func (r *DeploymentRepository) listFiltered(ctx context.Context, filter deployme
 	if filter.InitiatedBy != nil {
 		id := *filter.InitiatedBy
 		params.InitiatedBy = &id
+	}
+	if len(filter.OrganizationIDs) > 0 {
+		params.OrgIds = filter.OrganizationIDs
 	}
 	if !cursor.K.IsZero() {
 		params.CursorCreatedAt = toTimestamptz(cursor.K)
@@ -360,6 +364,7 @@ func deploymentFromRow(g gen.Deployment) (deployment.Deployment, error) {
 		FinishedAt:        fromTimestamptzPtr(g.FinishedAt),
 		AbortedAt:         fromTimestamptzPtr(g.AbortedAt),
 		AbortedBy:         g.AbortedBy,
+		OrganizationID:    g.OrganizationID,
 		CreatedAt:         g.CreatedAt.Time,
 		UpdatedAt:         g.UpdatedAt.Time,
 	}

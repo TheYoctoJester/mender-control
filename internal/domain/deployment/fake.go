@@ -102,6 +102,21 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Deplo
 		if filter.InitiatedBy != nil && d.InitiatedByUserID != *filter.InitiatedBy {
 			return false
 		}
+		if len(filter.OrganizationIDs) > 0 {
+			if d.OrganizationID == nil {
+				return false
+			}
+			match := false
+			for _, o := range filter.OrganizationIDs {
+				if o == *d.OrganizationID {
+					match = true
+					break
+				}
+			}
+			if !match {
+				return false
+			}
+		}
 		return true
 	})
 	return paginate(out, pr.PageSize), nil

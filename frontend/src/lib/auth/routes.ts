@@ -1,86 +1,94 @@
 import type { UserRole } from "../api/types";
+import { Cap } from "./capabilities";
 
-// Path prefixes that live in the admin shell. Anything matching
-// one of these is forbidden to plain regular users (no admin
-// orgs); the route gate redirects them home rather than letting
-// the API 403 decorate a half-rendered admin page.
-//
-// /me/* is the end-user namespace. Admins are allowed to visit it
-// (the "View as end user" affordance), but the data they see is
-// scoped to their own ownerships, which is normally empty.
-const ADMIN_PREFIXES = [
-  "/dashboard",
-  "/devices",
-  "/overview",
-  "/users",
-  "/audit",
-  "/system",
-  "/channels",
-  "/listings",
-  "/deployments",
-  "/organizations",
-  "/groups",
-  "/inbox",
-];
-
+// /me/* is the end-user namespace, open to any authenticated user.
 const END_USER_PREFIXES = ["/me"];
 
-// Subset of admin paths that an org admin (regular user with
-// admin_organization_ids) can use. The rest stay platform-only —
-// the page renders the API's 403 if the org admin types the URL,
-// but the sidebar won't link them there.
-const ORG_ADMIN_PREFIXES = [
-  "/dashboard",
-  "/devices",
-  "/organizations",
-  "/groups",
-  "/inbox",
-];
-
-// AccessRole bundles the global role with the slice-11 org-admin
-// status so callers can ask "should this user see the admin shell".
-// It mirrors the AuthContext fields without coupling to that file.
+// AccessRole bundles the global role with the set of capabilities the
+// caller holds in ANY organization (the union over effective_access).
+// This drives shell entry and per-path gating; the backend remains the
+// real authority.
 export type AccessRole = {
   role: UserRole | undefined | null;
-  adminOrganizationIDs?: readonly string[];
+  orgCapabilities?: ReadonlySet<string>;
 };
 
-export function isOrgAdmin(role: AccessRole): boolean {
-  return role.role === "regular" && (role.adminOrganizationIDs?.length ?? 0) > 0;
+function caps(a: AccessRole): ReadonlySet<string> {
+  return a.orgCapabilities ?? new Set<string>();
 }
 
-export function isAdminLike(role: AccessRole): boolean {
-  return role.role === "platform_admin" || isOrgAdmin(role);
+function hasOrgAccess(a: AccessRole): boolean {
+  return caps(a).size > 0;
 }
 
-// roleHome is the canonical landing path for a role. The login
-// flow uses it as the post-login fallback when location.state.from
-// either isn't set or isn't accessible to the user's role.
-//
-// Org admins land on /dashboard (fleet picture for their orgs);
-// platform admins keep /overview; plain regular users land on
-// /me/dashboard. /devices and /me/devices remain reachable as
-// drill-down targets from the dashboards.
+// isOrgAdmin: a regular user who administers at least one org (holds the
+// member-management capability there). Kept for callers that want the
+// narrower "org admin" notion rather than "any org access".
+export function isOrgAdmin(a: AccessRole): boolean {
+  return a.role === "regular" && caps(a).has(Cap.MemberAdd);
+}
+
+// isAdminLike answers "may this user enter the org shell at all" — a
+// platform admin, or any user holding at least one org capability
+// (operator, viewer, auditor, admin, …). Non-org-capable regulars stay
+// in the end-user shell.
+export function isAdminLike(a: AccessRole): boolean {
+  return a.role === "platform_admin" || hasOrgAccess(a);
+}
+
+// roleHome is the canonical landing path. Platform admins → /overview;
+// anyone with org access → /dashboard (scoped to their orgs); everyone
+// else → /me/dashboard.
 export function roleHome(roleOrAccess: UserRole | AccessRole | undefined | null): string {
   if (roleOrAccess && typeof roleOrAccess === "object" && "role" in roleOrAccess) {
     if (roleOrAccess.role === "platform_admin") return "/overview";
-    if (isOrgAdmin(roleOrAccess)) return "/dashboard";
+    if (hasOrgAccess(roleOrAccess)) return "/dashboard";
     return "/me/dashboard";
   }
   if (roleOrAccess === "regular") return "/me/dashboard";
   return "/overview";
 }
 
-// isAccessible reports whether the supplied path is a sane
-// destination for the given role. The match is prefix-based so
-// nested routes (e.g. /devices/abc) inherit the parent's gating.
-//
-// Accepts either a UserRole (back-compat with the slice-5.5 call
-// sites) or the slice-11 AccessRole shape that includes
-// admin_organization_ids.
-//
-// "" / null / undefined / non-string inputs return false; callers
-// fall back to roleHome(role).
+// pathRequirement classifies a path: "self" (any authenticated user),
+// "platform" (platform admin only), "any" (any org capability), a
+// specific capability key, or "unknown" (deny — not a real route root).
+function pathRequirement(path: string): string {
+  for (const p of END_USER_PREFIXES) {
+    if (path === p || path.startsWith(p + "/")) return "self";
+  }
+  // The org list is reachable by anyone with org access: a platform
+  // admin sees every org; a non-platform user sees the orgs they
+  // belong to (the page branches on role). A single org's detail
+  // still needs org:read on that org.
+  if (path === "/organizations") return "any";
+  if (path.startsWith("/organizations/")) return Cap.OrgRead; // a single org's detail
+  const top = "/" + path.split("/")[1];
+  switch (top) {
+    case "/dashboard":
+      return "any";
+    case "/devices":
+      return Cap.DeviceRead;
+    case "/groups":
+      return Cap.GroupRead;
+    case "/inbox":
+      return Cap.ClaimReview;
+    case "/audit":
+      return Cap.AuditRead;
+    case "/deployments":
+      return Cap.DeploymentRead;
+    case "/overview":
+    case "/users":
+    case "/system":
+    case "/channels":
+    case "/listings":
+      return "platform";
+    default:
+      return "unknown";
+  }
+}
+
+// isAccessible reports whether the path is a sane destination for the
+// caller. Route-root based; the backend still enforces authorization.
 export function isAccessible(
   path: unknown,
   roleOrAccess: UserRole | AccessRole | undefined | null,
@@ -92,22 +100,13 @@ export function isAccessible(
     roleOrAccess && typeof roleOrAccess === "object" && "role" in roleOrAccess
       ? roleOrAccess
       : { role: (roleOrAccess as UserRole | undefined | null) ?? null };
-  if (access.role === "platform_admin") {
-    if (matchesAny(path, ADMIN_PREFIXES)) return true;
-    if (matchesAny(path, END_USER_PREFIXES)) return true; // admins may visit /me/*
-    return false;
-  }
-  if (access.role === "regular") {
-    if (matchesAny(path, END_USER_PREFIXES)) return true;
-    if (isOrgAdmin(access) && matchesAny(path, ORG_ADMIN_PREFIXES)) return true;
-    return false;
-  }
-  return false;
-}
+  if (!access.role) return false;
 
-function matchesAny(path: string, prefixes: readonly string[]): boolean {
-  for (const p of prefixes) {
-    if (path === p || path.startsWith(p + "/")) return true;
-  }
-  return false;
+  const req = pathRequirement(path);
+  if (req === "unknown") return false;
+  if (req === "self") return true;
+  if (access.role === "platform_admin") return true; // sees every known admin path
+  if (req === "platform") return false;
+  if (req === "any") return hasOrgAccess(access);
+  return caps(access).has(req);
 }

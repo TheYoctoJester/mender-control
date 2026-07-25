@@ -622,6 +622,7 @@ type DeploymentItem struct {
 	Name              string               `json:"name"`
 	InitiatedByUserID uuid.UUID            `json:"initiated_by_user_id"`
 	ReleaseID         uuid.UUID            `json:"release_id"`
+	OrganizationID    *uuid.UUID           `json:"organization_id"`
 	Status            string               `json:"status"`
 	ChunkSize         int                  `json:"chunk_size"`
 	DeviceCount       int                  `json:"device_count"`
@@ -779,6 +780,11 @@ type ListOrganizationsResponse struct {
 type CreateOrganizationRequest struct {
 	Name        string `json:"name"        validate:"required,min=1,max=256"`
 	Description string `json:"description" validate:"omitempty,max=8192"`
+	// OwnerUserID optionally nominates an initial Owner for the new
+	// top-level org so it starts with an effective admin (platform
+	// admins aren't modelled as org members). Omit to leave the org
+	// platform-managed until an Owner is assigned from its detail page.
+	OwnerUserID *uuid.UUID `json:"owner_user_id" validate:"omitempty"`
 }
 
 type UpdateOrganizationRequest struct {

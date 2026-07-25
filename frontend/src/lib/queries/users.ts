@@ -17,9 +17,13 @@ export const userKeys = {
   byId: (id: string) => ["users", "byId", id] as const,
 };
 
-export function useListUsers(params: ListUsersParams) {
+// GET /users is platform-admin-only; callers that only conditionally
+// need the directory (e.g. the org members picker, shown to platform
+// admins) pass { enabled: false } to skip the request otherwise.
+export function useListUsers(params: ListUsersParams, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: userKeys.list(params),
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       apiRequest<Page<User>>("/api/v1/users", { signal, query: params }),
   });

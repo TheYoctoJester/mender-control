@@ -290,12 +290,13 @@ func (s *Server) handleRegenerateClaimKey(w http.ResponseWriter, r *http.Request
 			"previous_key":    dev.ClaimKey,
 		}
 		s.auditSvc.Record(r.Context(), audit.Input{
-			ActorID:    actorID,
-			ActorEmail: actorEmail,
-			Action:     audit.ActionClaimKeyRegenerate,
-			Subject:    audit.Subject{Type: audit.SubjectDevice, ID: deviceID.String()},
-			Severity:   audit.SeverityWarning,
-			Metadata:   mergeImpersonationMD(md, impMD),
+			ActorID:        actorID,
+			ActorEmail:     actorEmail,
+			Action:         audit.ActionClaimKeyRegenerate,
+			Subject:        audit.Subject{Type: audit.SubjectDevice, ID: deviceID.String()},
+			Severity:       audit.SeverityWarning,
+			Metadata:       mergeImpersonationMD(md, impMD),
+			OrganizationID: dev.OrganizationID,
 		})
 	}
 	// Mark the actor as deliberately used for impersonation
@@ -666,13 +667,15 @@ func (s *Server) recordClaim(r *http.Request, action string, c claim.Claim, extr
 	for k, v := range extra {
 		md[k] = v
 	}
+	claimOrg := c.OrganizationID
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    actorID,
-		ActorEmail: actorEmail,
-		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: c.DeviceID.String()},
-		Severity:   audit.SeverityInfo,
-		Metadata:   mergeImpersonationMD(md, impMD),
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		Action:         action,
+		Subject:        audit.Subject{Type: audit.SubjectDevice, ID: c.DeviceID.String()},
+		Severity:       audit.SeverityInfo,
+		Metadata:       mergeImpersonationMD(md, impMD),
+		OrganizationID: &claimOrg,
 	})
 }
 

@@ -12,6 +12,10 @@ import (
 type ListFilter struct {
 	Status      *Status
 	InitiatedBy *uuid.UUID
+	// OrganizationIDs scopes the list to deployments stamped with one
+	// of these orgs. Nil/empty means unscoped (platform admin). Rows
+	// with a NULL organization_id never match a non-empty filter.
+	OrganizationIDs []uuid.UUID
 	pagination.PageRequest
 }
 

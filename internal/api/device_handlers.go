@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/device"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
@@ -35,7 +36,9 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		s.write401(w, r)
 		return
 	}
-	scope, err := s.resolveOrgScope(r.Context(), actor)
+	// Device list scopes by device:read specifically, so a role that
+	// grants only, say, audit:read does not widen the fleet view.
+	scope, err := s.resolveOrgScopeFor(r.Context(), actor, authz.CapDeviceRead)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -94,7 +97,7 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 		s.write401(w, r)
 		return
 	}
-	scope, err := s.resolveOrgScope(r.Context(), actor)
+	scope, err := s.resolveOrgScopeFor(r.Context(), actor, authz.CapDeviceRead)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -151,7 +154,7 @@ func (s *Server) handleListDeviceTypes(w http.ResponseWriter, r *http.Request) {
 		s.write401(w, r)
 		return
 	}
-	scope, err := s.resolveOrgScope(r.Context(), actor)
+	scope, err := s.resolveOrgScopeFor(r.Context(), actor, authz.CapDeviceRead)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -186,7 +189,7 @@ func (s *Server) handleListDeviceDeployments(w http.ResponseWriter, r *http.Requ
 		s.write401(w, r)
 		return
 	}
-	scope, err := s.resolveOrgScope(r.Context(), actor)
+	scope, err := s.resolveOrgScopeFor(r.Context(), actor, authz.CapDeviceRead)
 	if err != nil {
 		WriteError(w, r, err)
 		return
@@ -233,10 +236,6 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 		s.write401(w, r)
 		return
 	}
-	if actor.Role != user.RolePlatformAdmin {
-		s.write403(w, r)
-		return
-	}
 	id, ok := parseDeviceID(w, r)
 	if !ok {
 		return
@@ -272,6 +271,29 @@ func (s *Server) handleMoveDeviceToOrganization(w http.ResponseWriter, r *http.R
 		}
 		WriteError(w, r, err)
 		return
+	}
+	// Reassigning a device is a cross-org move, so the caller needs
+	// device:reassign-org in BOTH the source and target orgs (platform
+	// admins bypass). An uncategorized side has no org to hold the cap,
+	// so moving to/from "uncategorized" stays platform-admin-only.
+	if actor.Role != user.RolePlatformAdmin {
+		okSrc, err := s.actorHasCapAt(r.Context(), actor, d.OrganizationID, authz.CapDeviceReassignOrg)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		okDst := true
+		if req.OrganizationID != nil {
+			okDst, err = s.actorHasCapAt(r.Context(), actor, req.OrganizationID, authz.CapDeviceReassignOrg)
+			if err != nil {
+				WriteError(w, r, err)
+				return
+			}
+		}
+		if !okSrc || !okDst {
+			s.write403(w, r)
+			return
+		}
 	}
 	if uuidPtrEqual(d.OrganizationID, req.OrganizationID) {
 		writeJSON(w, http.StatusOK, deviceItemForAdmin(d))
@@ -358,13 +380,20 @@ func (s *Server) recordDeviceOrgSet(r *http.Request, deviceID uuid.UUID, prev, n
 		"new_org_id":      uuidPtrString(next),
 		"reason":          reason,
 	}
+	// Stamp with the destination org when there is one (so the target
+	// org's admins see the arrival), else the source org it left.
+	auditOrg := next
+	if auditOrg == nil {
+		auditOrg = prev
+	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    actorID,
-		ActorEmail: actorEmail,
-		Action:     audit.ActionDeviceOrganizationSet,
-		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: deviceID.String()},
-		Severity:   audit.SeverityInfo,
-		Metadata:   mergeImpersonationMD(md, impMD),
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		Action:         audit.ActionDeviceOrganizationSet,
+		Subject:        audit.Subject{Type: audit.SubjectDevice, ID: deviceID.String()},
+		Severity:       audit.SeverityInfo,
+		Metadata:       mergeImpersonationMD(md, impMD),
+		OrganizationID: auditOrg,
 	})
 }
 

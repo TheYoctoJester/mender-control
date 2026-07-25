@@ -28,6 +28,9 @@ export type AuthContextValue = {
   can: (capability: string, orgID?: string) => boolean;
   // orgsWithCapability returns the ids of orgs granting `capability`.
   orgsWithCapability: (capability: string) => string[];
+  // orgCapabilities is the union of capability keys the caller holds in
+  // any org — the signal the shell/route gates use.
+  orgCapabilities: ReadonlySet<string>;
   status: AuthStatus;
   // The login result mirrors the wire response so callers can
   // redirect to the role-correct home synchronously, without
@@ -43,11 +46,13 @@ export type AuthContextValue = {
 export type LoginResult = {
   user: UserBrief;
   adminOrganizationIDs: string[];
+  orgCapabilities: ReadonlySet<string>;
 };
 
 export type ImpersonateResult = {
   user: UserBrief;
   adminOrganizationIDs: string[];
+  orgCapabilities: ReadonlySet<string>;
 };
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

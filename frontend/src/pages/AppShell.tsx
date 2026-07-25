@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth/hooks";
+import { useCurrentOrg } from "../lib/org/context";
 import { useInboxSummary } from "../lib/queries/inbox";
 import { useListUsers } from "../lib/queries/users";
-import { roleHome } from "../lib/auth/routes";
+import { isAccessible, roleHome } from "../lib/auth/routes";
+import { Cap } from "../lib/auth/capabilities";
 import { BrandLogo } from "../lib/ui/Branding";
 import { OrgSwitcher } from "./OrgSwitcher";
 import { Button } from "../lib/ui/Button";
@@ -69,40 +71,42 @@ const platformAdminSections: NavSection[] = [
   },
 ];
 
-// Org-admin nav: scoped to fleet management for the orgs they
-// admin. The platform-only entries (Users, Audit, Releases, System)
-// are intentionally absent. Dashboard is the landing page; Devices
-// stays as the drill-down list.
-const orgAdminSections: NavSection[] = [
-  {
-    label: "Fleet",
-    items: [
-      { to: "/dashboard", label: "Dashboard" },
-      { to: "/inbox", label: "Inbox", badgeKey: "inbox" },
-      { to: "/devices", label: "Devices" },
-      { to: "/groups", label: "Groups" },
-    ],
-  },
-];
-
-function pickSections(role: string | undefined, isOrgAdmin: boolean): NavSection[] {
+// buildSections assembles the sidebar from the caller's capabilities.
+// Platform admins get the full system view; everyone else gets a Fleet
+// section whose entries appear only for the capabilities `has` reports.
+// When the header org switcher has a specific org selected, `has` is
+// scoped to that org so the shell reflects what the caller can do
+// *there* (e.g. an auditor viewing an audit-only org sees Audit but not
+// Devices); with "All organizations" selected it's the union across all
+// their orgs. Fails closed to [] when nothing applies.
+function buildSections(role: string | undefined, has: (cap: string) => boolean): NavSection[] {
   if (role === "platform_admin") return platformAdminSections;
-  if (isOrgAdmin) return orgAdminSections;
-  // Defensive fallback: render no sidebar entries rather than
-  // the platform-admin set. The route gate already keeps this
-  // path unreachable, but failing closed avoids a "regression
-  // ships full admin sidebar to every user" outcome if the gate
-  // is ever loosened by accident.
-  return [];
+  const items: NavItem[] = [{ to: "/dashboard", label: "Dashboard" }];
+  if (has(Cap.ClaimReview)) items.push({ to: "/inbox", label: "Inbox", badgeKey: "inbox" });
+  if (has(Cap.DeviceRead)) items.push({ to: "/devices", label: "Devices" });
+  if (has(Cap.GroupRead)) items.push({ to: "/groups", label: "Groups" });
+  if (has(Cap.DeploymentRead)) items.push({ to: "/deployments", label: "Deployments" });
+  if (has(Cap.AuditRead)) items.push({ to: "/audit", label: "Audit log" });
+  // org:read is held by every org role, so this surfaces for anyone who
+  // belongs to an org; the list page scopes to the caller's orgs.
+  if (has(Cap.OrgRead)) items.push({ to: "/organizations", label: "Organizations" });
+  return items.length ? [{ label: "Fleet", items }] : [];
 }
 
 export function AppShell() {
-  const { user, adminOrganizationIDs, logout, impersonate } = useAuth();
+  const { user, can, orgCapabilities, logout, impersonate } = useAuth();
+  const { currentOrgID } = useCurrentOrg();
   const navigate = useNavigate();
+  const location = useLocation();
   const [impersonateOpen, setImpersonateOpen] = useState(false);
 
-  const orgAdminOnly = user?.role === "regular" && (adminOrganizationIDs?.length ?? 0) > 0;
-  const sections = pickSections(user?.role, orgAdminOnly);
+  // Nav reflects the selected org when the switcher names one, else the
+  // union across all the caller's orgs ("All organizations").
+  const has = useCallback(
+    (cap: string) => (currentOrgID ? can(cap, currentOrgID) : can(cap)),
+    [can, currentOrgID],
+  );
+  const sections = useMemo(() => buildSections(user?.role, has), [user?.role, has]);
 
   // Inbox badge counter — polls every 30s. Drives the small
   // amber pill on the Inbox sidebar entry. Backed by a separate
@@ -112,6 +116,18 @@ export function AppShell() {
     if (key === "inbox") return inbox.data?.pending_claims_count;
     return undefined;
   };
+
+  // Path guard: an admin-like caller (operator, org admin) reaches the
+  // shell but must not open a page their capabilities don't cover — an
+  // operator hitting /users, say. Bounce those to the role-correct home
+  // instead of rendering a 403-decorated page. Platform admins clear
+  // every check; RequireAdminLike already handled the plain-regular case.
+  // Kept below every hook call so the early return can't skip a hook.
+  const access = { role: user?.role, orgCapabilities };
+  const guardHome = roleHome(access);
+  if (user && !isAccessible(location.pathname, access) && location.pathname !== guardHome) {
+    return <Navigate to={guardHome} replace />;
+  }
 
   async function onLogout() {
     await logout();
@@ -124,7 +140,7 @@ export function AppShell() {
     navigate(
       roleHome({
         role: acted.user.role,
-        adminOrganizationIDs: acted.adminOrganizationIDs,
+        orgCapabilities: acted.orgCapabilities,
       }),
       { replace: true },
     );

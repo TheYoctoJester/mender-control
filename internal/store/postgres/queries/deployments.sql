@@ -1,20 +1,20 @@
 -- name: GetDeployment :one
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE id = $1;
 
 -- name: CreateDeployment :one
 INSERT INTO deployments (
     id, name, initiated_by_user_id, release_id, target_device_ids,
-    status, chunk_size, statistics, created_at, updated_at
+    status, chunk_size, statistics, created_at, updated_at, organization_id
 ) VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9
+    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
 RETURNING id, name, initiated_by_user_id, release_id, target_device_ids,
     status, chunk_size, statistics, started_at, finished_at,
-    aborted_at, aborted_by, created_at, updated_at;
+    aborted_at, aborted_by, created_at, updated_at, organization_id;
 
 -- name: UpdateDeploymentStatus :exec
 UPDATE deployments
@@ -36,11 +36,12 @@ WHERE id = $1;
 -- name: ListDeployments :many
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE
     (sqlc.narg(initiated_by)::UUID IS NULL OR initiated_by_user_id = sqlc.narg(initiated_by)::UUID)
     AND (sqlc.narg(status)::TEXT IS NULL OR status = sqlc.narg(status)::TEXT)
+    AND (sqlc.narg(org_ids)::UUID[] IS NULL OR organization_id = ANY(sqlc.narg(org_ids)::UUID[]))
     AND (
         sqlc.narg(cursor_created_at)::TIMESTAMPTZ IS NULL
         OR (created_at, id) < (sqlc.narg(cursor_created_at)::TIMESTAMPTZ, sqlc.narg(cursor_id)::UUID)
@@ -133,7 +134,7 @@ WHERE id = $1;
 -- name: ListUserDeployments :many
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE initiated_by_user_id = sqlc.arg(initiated_by)::UUID
   AND (
@@ -151,7 +152,7 @@ LIMIT sqlc.arg(page_size)::INTEGER;
 -- defined later.
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE target_device_ids @> sqlc.arg(device_id_jsonb)::JSONB
 ORDER BY created_at DESC, id DESC

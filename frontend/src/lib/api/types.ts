@@ -142,6 +142,7 @@ export type ListAuditParams = {
   subject_type?: string;
   subject_id?: string;
   severity?: "info" | "warning" | "error";
+  organization_id?: string;
   page_size?: number;
   cursor?: string;
   sort_dir?: "asc" | "desc";
@@ -168,6 +169,8 @@ export type ListOrganizationsResponse = {
 export type CreateOrganizationRequest = {
   name: string;
   description?: string;
+  // Optional initial Owner (platform-admin create flow).
+  owner_user_id?: string;
 };
 
 export type UpdateOrganizationRequest = {
@@ -631,6 +634,7 @@ export type DeploymentItem = {
   name: string;
   initiated_by_user_id: string;
   release_id: string;
+  organization_id: string | null;
   status: DeploymentStatus;
   chunk_size: number;
   device_count: number;
@@ -671,6 +675,7 @@ export type CreateDeploymentRequest = {
 
 export type ListDeploymentsParams = {
   status?: DeploymentStatus;
+  organization_id?: string;
   page_size?: number;
   cursor?: string;
   sort_by?: "created_at";
@@ -820,19 +825,20 @@ export type Invitation = {
   id: string;
   organization_id: string;
   email: string;
-  role: "admin" | "member";
+  role_id: string;
+  role_name: string;
   status: "pending" | "accepted" | "revoked" | "expired";
   expires_at: string;
   created_at: string;
   token?: string;
 };
 export type ListInvitationsResponse = { items: Invitation[] };
-export type CreateInvitationRequest = { email: string; role: "admin" | "member" };
+export type CreateInvitationRequest = { email: string; role_id: string };
 export type MyInvitationItem = {
   id: string;
   organization_id: string;
   organization_name: string;
-  role: "admin" | "member";
+  role_name: string;
   expires_at: string;
 };
 export type MyInvitationsResponse = { items: MyInvitationItem[] };

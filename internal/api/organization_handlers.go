@@ -13,6 +13,7 @@ import (
 	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
+	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
 // --- Helpers ---------------------------------------------------------------
@@ -79,6 +80,32 @@ func (s *Server) handleCreateOrganization(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.recordOrganizationEvent(r, audit.ActionOrgCreate, created.ID, created.Name, nil)
+
+	// Optionally seed an initial Owner so the org starts with an
+	// effective admin. A platform-created org otherwise has none until
+	// one is assigned from its detail page (platform admins manage it
+	// in the meantime and can always recover it).
+	if req.OwnerUserID != nil {
+		owner, uErr := s.users.Get(r.Context(), *req.OwnerUserID)
+		if uErr != nil {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"owner_user_id: user not found")
+			return
+		}
+		if owner.Status != user.StatusActive {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"owner_user_id: user is disabled")
+			return
+		}
+		if err := s.authz.SetMemberRole(r.Context(), owner.ID, created.ID, authz.RoleOwnerID, actorIDPtr(r.Context())); err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		s.recordOrganizationEvent(r, audit.ActionOrgMemberAdd, created.ID, "", map[string]any{
+			"user_id": owner.ID.String(),
+			"role":    "Owner",
+		})
+	}
 	writeJSON(w, http.StatusCreated, organizationResponse(created))
 }
 
@@ -409,12 +436,14 @@ func (s *Server) recordOrganizationEvent(r *http.Request, action string, orgID u
 	for k, v := range extra {
 		md[k] = v
 	}
+	orgIDCopy := orgID
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    actorID,
-		ActorEmail: actorEmail,
-		Action:     string(action),
-		Subject:    audit.Subject{Type: audit.SubjectOrganization, ID: orgID.String()},
-		Severity:   audit.SeverityInfo,
-		Metadata:   mergeImpersonationMD(md, impMD),
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		Action:         string(action),
+		Subject:        audit.Subject{Type: audit.SubjectOrganization, ID: orgID.String()},
+		Severity:       audit.SeverityInfo,
+		Metadata:       mergeImpersonationMD(md, impMD),
+		OrganizationID: &orgIDCopy,
 	})
 }

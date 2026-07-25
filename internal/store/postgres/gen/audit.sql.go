@@ -15,22 +15,23 @@ import (
 const appendAuditEvent = `-- name: AppendAuditEvent :exec
 INSERT INTO audit_events (
     id, occurred_at, actor_id, actor_email, action,
-    subject_type, subject_id, severity, metadata
+    subject_type, subject_id, severity, metadata, organization_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
 `
 
 type AppendAuditEventParams struct {
-	ID          uuid.UUID
-	OccurredAt  pgtype.Timestamptz
-	ActorID     *uuid.UUID
-	ActorEmail  string
-	Action      string
-	SubjectType string
-	SubjectID   string
-	Severity    string
-	Metadata    []byte
+	ID             uuid.UUID
+	OccurredAt     pgtype.Timestamptz
+	ActorID        *uuid.UUID
+	ActorEmail     string
+	Action         string
+	SubjectType    string
+	SubjectID      string
+	Severity       string
+	Metadata       []byte
+	OrganizationID *uuid.UUID
 }
 
 func (q *Queries) AppendAuditEvent(ctx context.Context, arg AppendAuditEventParams) error {
@@ -44,6 +45,7 @@ func (q *Queries) AppendAuditEvent(ctx context.Context, arg AppendAuditEventPara
 		arg.SubjectID,
 		arg.Severity,
 		arg.Metadata,
+		arg.OrganizationID,
 	)
 	return err
 }
@@ -78,12 +80,13 @@ WHERE
     AND ($5::TEXT IS NULL OR subject_id = $5::TEXT)
     AND ($6::TEXT IS NULL OR action = $6::TEXT)
     AND ($7::TEXT IS NULL OR severity = $7::TEXT)
+    AND ($8::UUID[] IS NULL OR organization_id = ANY($8::UUID[]))
     AND (
-        $8::TIMESTAMPTZ IS NULL
-        OR (occurred_at, id) < ($8::TIMESTAMPTZ, $9::UUID)
+        $9::TIMESTAMPTZ IS NULL
+        OR (occurred_at, id) < ($9::TIMESTAMPTZ, $10::UUID)
     )
 ORDER BY occurred_at DESC, id DESC
-LIMIT $10::INTEGER
+LIMIT $11::INTEGER
 `
 
 type ListAuditEventsParams struct {
@@ -94,6 +97,7 @@ type ListAuditEventsParams struct {
 	SubjectID        *string
 	Action           *string
 	Severity         *string
+	OrgIds           []uuid.UUID
 	CursorOccurredAt pgtype.Timestamptz
 	CursorID         *uuid.UUID
 	PageSize         int32
@@ -108,6 +112,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 		arg.SubjectID,
 		arg.Action,
 		arg.Severity,
+		arg.OrgIds,
 		arg.CursorOccurredAt,
 		arg.CursorID,
 		arg.PageSize,

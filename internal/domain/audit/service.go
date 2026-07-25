@@ -89,6 +89,10 @@ type Input struct {
 	Severity   Severity
 	Metadata   map[string]any
 	OccurredAt time.Time
+	// OrganizationID scopes the event to an org so org admins can read
+	// their subgraph's activity (audit:read). Nil for platform-level
+	// events (login, system config, channel/listing curation).
+	OrganizationID *uuid.UUID
 }
 
 func (s *Service) build(in Input) Event {
@@ -102,14 +106,15 @@ func (s *Service) build(in Input) Event {
 		in.Metadata = map[string]any{}
 	}
 	return Event{
-		ID:         uuid.New(),
-		OccurredAt: in.OccurredAt,
-		ActorID:    in.ActorID,
-		ActorEmail: in.ActorEmail,
-		Action:     in.Action,
-		Subject:    in.Subject,
-		Severity:   in.Severity,
-		Metadata:   in.Metadata,
+		ID:             uuid.New(),
+		OccurredAt:     in.OccurredAt,
+		ActorID:        in.ActorID,
+		ActorEmail:     in.ActorEmail,
+		Action:         in.Action,
+		Subject:        in.Subject,
+		Severity:       in.Severity,
+		Metadata:       in.Metadata,
+		OrganizationID: in.OrganizationID,
 	}
 }
 

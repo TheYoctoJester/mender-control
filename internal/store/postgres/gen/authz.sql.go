@@ -506,6 +506,49 @@ func (q *Queries) OrgsMissingEffectiveAdmin(ctx context.Context, rootID uuid.UUI
 	return items, nil
 }
 
+const orgsStrandedByDisablingUser = `-- name: OrgsStrandedByDisablingUser :many
+SELECT DISTINCT target.descendant_id AS org_id
+FROM role_assignments ura
+JOIN roles ur           ON ur.id = ura.role_id AND ur.is_admin_grant = TRUE
+JOIN org_closure target ON target.ancestor_id = ura.org_id
+WHERE ura.user_id = $1::uuid
+  AND NOT EXISTS (
+      SELECT 1
+      FROM role_assignments ra
+      JOIN org_closure c ON c.ancestor_id = ra.org_id
+                        AND c.descendant_id = target.descendant_id
+      JOIN roles r ON r.id = ra.role_id AND r.is_admin_grant = TRUE
+      JOIN users u ON u.id = ra.user_id AND u.status = 'active'
+      WHERE ra.user_id <> $1::uuid
+  )
+`
+
+// Orgs that would be left with zero effective admins if the given user
+// were deactivated: every org in the descendant-or-self set of an org
+// where the user holds an admin-grant role, for which no OTHER active
+// user holds an admin-grant at an ancestor-or-self. Checked BEFORE
+// disabling so the mutation can be refused (ErrLastAdmin) without a
+// rollback.
+func (q *Queries) OrgsStrandedByDisablingUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, orgsStrandedByDisablingUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var org_id uuid.UUID
+		if err := rows.Scan(&org_id); err != nil {
+			return nil, err
+		}
+		items = append(items, org_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateCustomRole = `-- name: UpdateCustomRole :one
 UPDATE roles
 SET name = $1::text,
@@ -581,6 +624,44 @@ WHERE ra.user_id = $1::uuid
 // descendants (resources roll up). Deduplicated by DISTINCT.
 func (q *Queries) VisibleOrgIDsForUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, visibleOrgIDsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var org_id uuid.UUID
+		if err := rows.Scan(&org_id); err != nil {
+			return nil, err
+		}
+		items = append(items, org_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const visibleOrgIDsForUserWithCapability = `-- name: VisibleOrgIDsForUserWithCapability :many
+SELECT DISTINCT c.descendant_id AS org_id
+FROM role_assignments ra
+JOIN org_closure c        ON c.ancestor_id = ra.org_id
+JOIN role_capabilities rc ON rc.role_id = ra.role_id
+JOIN capabilities cap     ON cap.id = rc.capability_id
+WHERE ra.user_id = $1::uuid
+  AND cap.key    = $2::text
+`
+
+type VisibleOrgIDsForUserWithCapabilityParams struct {
+	UserID        uuid.UUID
+	CapabilityKey string
+}
+
+// Like VisibleOrgIDsForUser but restricted to orgs the user can see
+// *through a role that grants the given capability* — i.e. the roll-up
+// set for a specific capability rather than any membership.
+func (q *Queries) VisibleOrgIDsForUserWithCapability(ctx context.Context, arg VisibleOrgIDsForUserWithCapabilityParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, visibleOrgIDsForUserWithCapability, arg.UserID, arg.CapabilityKey)
 	if err != nil {
 		return nil, err
 	}

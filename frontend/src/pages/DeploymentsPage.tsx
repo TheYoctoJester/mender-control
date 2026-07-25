@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useListDeployments } from "../lib/queries/deployments";
 import { useBranding } from "../lib/queries/branding";
+import { useCurrentOrg } from "../lib/org/context";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -22,8 +23,10 @@ const statusTone: Record<DeploymentStatus, "neutral" | "success" | "warning" | "
 export function DeploymentsPage() {
   const [status, setStatus] = useState<DeploymentStatus | "">("");
   const { branding } = useBranding();
+  const { currentOrgID } = useCurrentOrg();
   const list = useListDeployments({
     status: status || undefined,
+    organization_id: currentOrgID || undefined,
     page_size: 50,
   });
   // Admin can rename or clear the product name; the description copy

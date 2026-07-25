@@ -242,6 +242,10 @@ func (r *AuthzRepository) Assign(ctx context.Context, userID, orgID, roleID uuid
 	return nil
 }
 
+func (r *AuthzRepository) OrgsStrandedByDisablingUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	return r.q().OrgsStrandedByDisablingUser(ctx, userID)
+}
+
 func (r *AuthzRepository) Unassign(ctx context.Context, userID, orgID, roleID uuid.UUID) error {
 	role, err := r.GetRole(ctx, roleID)
 	if err != nil {
@@ -514,6 +518,17 @@ func (r *AuthzRepository) VisibleOrgIDs(ctx context.Context, userID uuid.UUID) (
 	ids, err := r.q().VisibleOrgIDsForUser(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("visible org ids: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *AuthzRepository) VisibleOrgIDsForCapability(ctx context.Context, userID uuid.UUID, capabilityKey string) ([]uuid.UUID, error) {
+	ids, err := r.q().VisibleOrgIDsForUserWithCapability(ctx, gen.VisibleOrgIDsForUserWithCapabilityParams{
+		UserID:        userID,
+		CapabilityKey: capabilityKey,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("visible org ids for capability: %w", err)
 	}
 	return ids, nil
 }

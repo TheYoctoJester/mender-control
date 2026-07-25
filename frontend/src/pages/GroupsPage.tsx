@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,12 +11,13 @@ import {
 import { useMyOrganizations } from "../lib/queries/organizations";
 import { useAuth } from "../lib/auth/hooks";
 import { Cap } from "../lib/auth/capabilities";
+import { useCurrentOrg } from "../lib/org/context";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
 import { Dialog } from "../lib/ui/Dialog";
 import { EntityThumb } from "../lib/ui/ImageUploader";
-import { Field, Input, Select, Textarea } from "../lib/ui/Input";
+import { Field, Input, Textarea } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
@@ -30,32 +31,28 @@ const createSchema = z.object({
 
 type CreateValues = z.infer<typeof createSchema>;
 
-// GroupsPage is the admin landing page for device groups.
-// Platform admins see every org's groups via an Organization
-// dropdown; org admins default to their first admin org.
-// Regular members can read but can't create or delete.
+// GroupsPage is the admin landing page for device groups. Groups are
+// per-organization, so the page follows the global header org switcher
+// (useCurrentOrg): whichever org is selected there scopes the list.
+// With exactly one org there's nothing to switch, so it auto-selects;
+// with several and none chosen, it prompts. Regular members can read
+// but can't create or delete.
 export function GroupsPage() {
   const myOrgs = useMyOrganizations();
-  const { can } = useAuth();
-  const adminOrgs = useMemo(
-    () => (myOrgs.data?.items ?? []).filter((m) => can(Cap.GroupCreate, m.organization_id)),
-    [myOrgs.data?.items, can],
-  );
+  const { can, user } = useAuth();
+  const { currentOrgID } = useCurrentOrg();
+  const isPlatformAdmin = user?.role === "platform_admin";
   const orgOptions = myOrgs.data?.items ?? [];
-  const [selectedOrgID, setSelectedOrgID] = useState<string>("");
-  // Settle on the first available org once /me/organizations lands.
-  useEffect(() => {
-    if (!selectedOrgID && orgOptions.length) {
-      setSelectedOrgID(orgOptions[0].organization_id);
-    }
-  }, [orgOptions, selectedOrgID]);
+
+  // Resolve the org to show: the switcher's choice, or the sole org
+  // when there's only one (the switcher hides itself in that case).
+  const selectedOrgID =
+    currentOrgID || (orgOptions.length === 1 ? orgOptions[0].organization_id : "");
 
   const list = useListGroupsForOrg(selectedOrgID || undefined);
   const [createOpen, setCreateOpen] = useState(false);
 
-  const canCreateInSelected = adminOrgs.some(
-    (m) => m.organization_id === selectedOrgID,
-  );
+  const canCreateInSelected = !!selectedOrgID && can(Cap.GroupCreate, selectedOrgID);
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,29 +81,14 @@ export function GroupsPage() {
           </div>
         </CardHeader>
         <CardBody>
-          <div className="mb-3 flex items-end gap-2">
-            <Field label="Organization" htmlFor="gp-org">
-              <Select
-                id="gp-org"
-                value={selectedOrgID}
-                onChange={(e) => setSelectedOrgID(e.target.value)}
-              >
-                {orgOptions.length === 0 ? (
-                  <option value="">No organizations</option>
-                ) : (
-                  orgOptions.map((o) => (
-                    <option key={o.organization_id} value={o.organization_id}>
-                      {o.name} ({o.role_name})
-                    </option>
-                  ))
-                )}
-              </Select>
-            </Field>
-          </div>
           {!selectedOrgID ? (
             <StatePanel
               kind="empty"
-              message="You're not a member of any organization yet. Ask a platform admin to add you."
+              message={
+                orgOptions.length === 0 && !isPlatformAdmin
+                  ? "You're not a member of any organization yet. Ask a platform admin to add you."
+                  : "Select an organization from the switcher above to view its groups."
+              }
             />
           ) : list.isLoading ? (
             <StatePanel kind="loading" />

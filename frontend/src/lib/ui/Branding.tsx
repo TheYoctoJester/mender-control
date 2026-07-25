@@ -26,8 +26,8 @@ import { MenderLogo } from "./MenderLogo";
 //    (e.g. the "Control" of "Mender Control").
 export function BrandLogo({ className }: { className?: string }) {
   const { branding } = useBranding();
-  const { user, adminOrganizationIDs } = useAuth();
-  const home = roleHome({ role: user?.role, adminOrganizationIDs });
+  const { user, orgCapabilities } = useAuth();
+  const home = roleHome({ role: user?.role, orgCapabilities });
   const useBundledMark = !branding.logo_url && branding.product_name === "";
 
   return (

@@ -468,11 +468,16 @@ WHERE c.visible = TRUE
           WHERE cs.channel_id = c.id AND cs.user_id = $1
       )
       OR EXISTS (
+          -- Org-subscription visibility, cascading down the DAG: a user
+          -- with a role at org A sees channels subscribed by A and every
+          -- descendant of A (roles cascade down, matching VisibleOrgIDs).
           SELECT 1
           FROM channel_org_subscribers cos
-          JOIN organization_members om
-              ON om.organization_id = cos.organization_id
-          WHERE cos.channel_id = c.id AND om.user_id = $1
+          JOIN org_closure oc
+              ON oc.descendant_id = cos.organization_id
+          JOIN role_assignments ra
+              ON ra.org_id = oc.ancestor_id
+          WHERE cos.channel_id = c.id AND ra.user_id = $1
       )
   )
 ORDER BY c.name ASC, c.id ASC

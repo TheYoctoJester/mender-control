@@ -150,6 +150,18 @@ FROM role_assignments ra
 JOIN org_closure c ON c.ancestor_id = ra.org_id
 WHERE ra.user_id = sqlc.arg(user_id)::uuid;
 
+-- name: VisibleOrgIDsForUserWithCapability :many
+-- Like VisibleOrgIDsForUser but restricted to orgs the user can see
+-- *through a role that grants the given capability* — i.e. the roll-up
+-- set for a specific capability rather than any membership.
+SELECT DISTINCT c.descendant_id AS org_id
+FROM role_assignments ra
+JOIN org_closure c        ON c.ancestor_id = ra.org_id
+JOIN role_capabilities rc ON rc.role_id = ra.role_id
+JOIN capabilities cap     ON cap.id = rc.capability_id
+WHERE ra.user_id = sqlc.arg(user_id)::uuid
+  AND cap.key    = sqlc.arg(capability_key)::text;
+
 -- name: CountEffectiveAdmins :one
 -- Distinct active users holding an admin-grant role at org_id or any
 -- of its ancestors.
@@ -175,4 +187,26 @@ WHERE d.ancestor_id = sqlc.arg(root_id)::uuid
                         AND c.descendant_id = d.descendant_id
       JOIN roles r ON r.id = ra.role_id AND r.is_admin_grant = TRUE
       JOIN users u ON u.id = ra.user_id AND u.status = 'active'
+  );
+
+-- name: OrgsStrandedByDisablingUser :many
+-- Orgs that would be left with zero effective admins if the given user
+-- were deactivated: every org in the descendant-or-self set of an org
+-- where the user holds an admin-grant role, for which no OTHER active
+-- user holds an admin-grant at an ancestor-or-self. Checked BEFORE
+-- disabling so the mutation can be refused (ErrLastAdmin) without a
+-- rollback.
+SELECT DISTINCT target.descendant_id AS org_id
+FROM role_assignments ura
+JOIN roles ur           ON ur.id = ura.role_id AND ur.is_admin_grant = TRUE
+JOIN org_closure target ON target.ancestor_id = ura.org_id
+WHERE ura.user_id = sqlc.arg(user_id)::uuid
+  AND NOT EXISTS (
+      SELECT 1
+      FROM role_assignments ra
+      JOIN org_closure c ON c.ancestor_id = ra.org_id
+                        AND c.descendant_id = target.descendant_id
+      JOIN roles r ON r.id = ra.role_id AND r.is_admin_grant = TRUE
+      JOIN users u ON u.id = ra.user_id AND u.status = 'active'
+      WHERE ra.user_id <> sqlc.arg(user_id)::uuid
   );

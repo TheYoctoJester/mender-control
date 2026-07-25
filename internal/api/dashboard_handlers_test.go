@@ -92,6 +92,68 @@ func TestOrgOverview_AggregatesAcrossAdminOrgs(t *testing.T) {
 	}
 }
 
+// TestOrgOverview_NarrowsToSelectedOrg exercises the header org
+// switcher path: organization_id filters the aggregate to one org so
+// the dashboard tracks the switcher the way the devices table does.
+func TestOrgOverview_NarrowsToSelectedOrg(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleRegular)
+	a := seedOrg(t, srv, "Acme")
+	b := seedOrg(t, srv, "Beta")
+	addOrgMember(t, srv, a.ID, admin.ID, organization.RoleAdmin)
+	addOrgMember(t, srv, b.ID, admin.ID, organization.RoleAdmin)
+
+	overviewFakeFromServer(t, srv).SetForOrg(a.ID, domoverview.OrgSnapshot{
+		Devices:     domoverview.DeviceCounts{Total: 4, Accepted: 3, Pending: 1},
+		DeviceTypes: []domoverview.TypeCount{{DeviceType: "raspberrypi4", Count: 4}},
+	})
+	overviewFakeFromServer(t, srv).SetForOrg(b.ID, domoverview.OrgSnapshot{
+		Devices:     domoverview.DeviceCounts{Total: 2, Accepted: 2},
+		DeviceTypes: []domoverview.TypeCount{{DeviceType: "esp32", Count: 2}},
+	})
+
+	session, csrf, _ := login(t, httpSrv, "admin@example.com", "hunter2!")
+	got := getJSON[dto.OrgOverviewResponse](t, httpSrv.URL, "/api/v1/org-overview?organization_id="+a.ID.String(), session, csrf)
+
+	if got.AdminOrgCount != 1 {
+		t.Errorf("AdminOrgCount = %d, want 1 (narrowed to one org)", got.AdminOrgCount)
+	}
+	if got.Devices.Total != 4 || got.Devices.Accepted != 3 || got.Devices.Pending != 1 {
+		t.Errorf("narrowed counts wrong: %+v (want only org a)", got.Devices)
+	}
+	byType := map[string]int{}
+	for _, dt := range got.DeviceTypes {
+		byType[dt.DeviceType] = dt.Count
+	}
+	if byType["raspberrypi4"] != 4 || byType["esp32"] != 0 {
+		t.Errorf("device-type narrowing wrong: %v (esp32 belongs to org b)", byType)
+	}
+}
+
+// TestOrgOverview_SelectedOrgOutsideScopeForbidden mirrors the devices
+// list: naming an org the caller can't read devices in is a 403, not a
+// silent full-scope fallback.
+// Selecting an org the caller can't read devices in must NOT 403 the
+// dashboard — it loads with an empty fleet (admin_org_count 0), so an
+// auditor viewing an audit-only org still gets a working dashboard.
+func TestOrgOverview_SelectedOrgWithoutDeviceReadLoadsEmpty(t *testing.T) {
+	httpSrv, repo, _, _, _, _, srv := testServerWithDevices(t, &fakeProber{err: errProberNotConfigured})
+	admin := seedUser(t, repo, "admin@example.com", "hunter2!", user.RoleRegular)
+	a := seedOrg(t, srv, "Acme")
+	b := seedOrg(t, srv, "Beta")
+	addOrgMember(t, srv, a.ID, admin.ID, organization.RoleAdmin)
+
+	session, csrf, _ := login(t, httpSrv, "admin@example.com", "hunter2!")
+	got := getJSON[dto.OrgOverviewResponse](t, httpSrv.URL,
+		"/api/v1/org-overview?organization_id="+b.ID.String(), session, csrf)
+	if got.AdminOrgCount != 0 {
+		t.Errorf("AdminOrgCount = %d, want 0 (no device:read in org b)", got.AdminOrgCount)
+	}
+	if got.Devices.Total != 0 {
+		t.Errorf("Devices.Total = %d, want 0", got.Devices.Total)
+	}
+}
+
 func TestOrgOverview_NoAdminScopeReturnsEmpty(t *testing.T) {
 	httpSrv, repo, _ := testServer(t)
 	seedUser(t, repo, "rando@example.com", "hunter2!", user.RoleRegular)

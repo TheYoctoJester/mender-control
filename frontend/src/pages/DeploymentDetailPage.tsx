@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAbortDeployment, useGetDeployment } from "../lib/queries/deployments";
+import { useAuth } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { useConfirm } from "../lib/ui/ConfirmDialog";
@@ -49,6 +51,7 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
   const detail = useGetDeployment(id);
   const abort = useAbortDeployment();
   const confirm = useConfirm();
+  const { user, can } = useAuth();
   const [error, setError] = useState<string | null>(null);
 
   const backTo = mode === "me" ? "/me/deployments" : "/deployments";
@@ -56,6 +59,15 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
 
   const data = detail.data;
   const isTerminal = data ? TERMINAL_STATUSES.includes(data.deployment.status) : true;
+  // Abort is allowed for platform admins, the initiator, or a caller
+  // with deployment:abort in the deployment's org — mirroring the
+  // backend so we don't show a button that 403s.
+  const canAbort =
+    !!data &&
+    (user?.role === "platform_admin" ||
+      data.deployment.initiated_by_user_id === user?.id ||
+      (data.deployment.organization_id != null &&
+        can(Cap.DeploymentAbort, data.deployment.organization_id)));
 
   async function onAbort() {
     if (!data) return;
@@ -125,7 +137,7 @@ export function DeploymentDetailPage({ mode = "admin" }: Props) {
             </div>
             <div className="flex items-center gap-2">
               <Pill tone={statusTone[data.deployment.status]}>{data.deployment.status}</Pill>
-              {!isTerminal ? (
+              {!isTerminal && canAbort ? (
                 <Button variant="secondary" size="sm" onClick={onAbort} disabled={abort.isPending}>
                   {abort.isPending ? "Aborting…" : "Abort"}
                 </Button>

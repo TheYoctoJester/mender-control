@@ -28,7 +28,7 @@ export function LoginPage() {
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const { adminOrganizationIDs } = useAuth();
+  const { orgCapabilities } = useAuth();
 
   const {
     register,
@@ -41,12 +41,12 @@ export function LoginPage() {
 
   useEffect(() => {
     if (status === "authenticated" && user) {
-      const access = { role: user.role, adminOrganizationIDs };
+      const access = { role: user.role, orgCapabilities };
       const from = (location.state as { from?: string } | null)?.from;
       const dest = isAccessible(from, access) ? from! : roleHome(access);
       navigate(dest, { replace: true });
     }
-  }, [status, user, adminOrganizationIDs, location.state, navigate]);
+  }, [status, user, orgCapabilities, location.state, navigate]);
 
   async function onSubmit(values: FormValues) {
     setServerError(null);
@@ -56,8 +56,8 @@ export function LoginPage() {
         password: values.password,
         remember_me: values.remember_me,
       });
-      // The login response carries admin_organization_ids itself,
-      // so an org-admin lands on /devices and a platform admin on
+      // The login response carries effective_access itself, so an
+      // org-capable user lands on /dashboard and a platform admin on
       // /overview without waiting for the /auth/me round-trip.
       // The useEffect above also redirects on the next render; we
       // navigate here too so a returning user gets the redirect on
@@ -65,7 +65,7 @@ export function LoginPage() {
       navigate(
         roleHome({
           role: result.user.role,
-          adminOrganizationIDs: result.adminOrganizationIDs,
+          orgCapabilities: result.orgCapabilities,
         }),
         { replace: true },
       );

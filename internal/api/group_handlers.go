@@ -129,7 +129,7 @@ func (s *Server) handleCreateOrganizationGroup(w http.ResponseWriter, r *http.Re
 		writeGroupError(w, r, err)
 		return
 	}
-	s.recordGroupEvent(r, audit.ActionGroupCreate, created.ID, created.Name, map[string]any{
+	s.recordGroupEvent(r, audit.ActionGroupCreate, created.ID, created.OrganizationID, created.Name, map[string]any{
 		"organization_id": orgID.String(),
 	})
 	writeJSON(w, http.StatusCreated, groupResponse(created, 0))
@@ -196,7 +196,7 @@ func (s *Server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		writeGroupError(w, r, err)
 		return
 	}
-	s.recordGroupEvent(r, audit.ActionGroupUpdate, updated.ID, updated.Name, map[string]any{
+	s.recordGroupEvent(r, audit.ActionGroupUpdate, updated.ID, updated.OrganizationID, updated.Name, map[string]any{
 		"organization_id": updated.OrganizationID.String(),
 	})
 	writeJSON(w, http.StatusOK, groupResponse(updated, 0))
@@ -218,7 +218,7 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		writeGroupError(w, r, err)
 		return
 	}
-	s.recordGroupEvent(r, audit.ActionGroupDelete, prev.ID, prev.Name, map[string]any{
+	s.recordGroupEvent(r, audit.ActionGroupDelete, prev.ID, prev.OrganizationID, prev.Name, map[string]any{
 		"organization_id": prev.OrganizationID.String(),
 	})
 	w.WriteHeader(http.StatusNoContent)
@@ -303,7 +303,8 @@ func (s *Server) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 		writeGroupError(w, r, err)
 		return
 	}
-	s.recordGroupEvent(r, audit.ActionGroupMemberAdd, groupID, "", map[string]any{
+	orgID, _ := s.groupOrgIDFromURL(r)
+	s.recordGroupEvent(r, audit.ActionGroupMemberAdd, groupID, orgID, "", map[string]any{
 		"device_id": deviceID.String(),
 	})
 	w.WriteHeader(http.StatusNoContent)
@@ -321,11 +322,12 @@ func (s *Server) handleRemoveGroupMember(w http.ResponseWriter, r *http.Request)
 		WriteSimpleError(w, r, http.StatusBadRequest, CodeInvalidID, "invalid device id")
 		return
 	}
+	orgID, _ := s.groupOrgIDFromURL(r)
 	if err := s.groups.RemoveMember(r.Context(), groupID, deviceID); err != nil {
 		writeGroupError(w, r, err)
 		return
 	}
-	s.recordGroupEvent(r, audit.ActionGroupMemberRemove, groupID, "", map[string]any{
+	s.recordGroupEvent(r, audit.ActionGroupMemberRemove, groupID, orgID, "", map[string]any{
 		"device_id": deviceID.String(),
 	})
 	w.WriteHeader(http.StatusNoContent)
@@ -465,13 +467,16 @@ func (s *Server) recordGroupMemberAutoRemove(r *http.Request, groupID, deviceID 
 		Subject:    audit.Subject{Type: audit.SubjectGroup, ID: groupID.String()},
 		Severity:   audit.SeverityInfo,
 		Metadata:   mergeImpersonationMD(md, impMD),
+		// The group belongs to the device's previous org (a device is
+		// only ever in groups of its own org), so stamp with prev.
+		OrganizationID: prev,
 	})
 }
 
 // recordGroupEvent emits a group.* audit event. The label slot
 // carries the group's name (for create/update/delete); membership
 // events leave it empty and surface the device id via metadata.
-func (s *Server) recordGroupEvent(r *http.Request, action string, groupID uuid.UUID, label string, extra map[string]any) {
+func (s *Server) recordGroupEvent(r *http.Request, action string, groupID, orgID uuid.UUID, label string, extra map[string]any) {
 	if s.auditSvc == nil {
 		return
 	}
@@ -483,12 +488,14 @@ func (s *Server) recordGroupEvent(r *http.Request, action string, groupID uuid.U
 	for k, v := range extra {
 		md[k] = v
 	}
+	org := orgID
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    actorID,
-		ActorEmail: actorEmail,
-		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectGroup, ID: groupID.String()},
-		Severity:   audit.SeverityInfo,
-		Metadata:   mergeImpersonationMD(md, impMD),
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		Action:         action,
+		Subject:        audit.Subject{Type: audit.SubjectGroup, ID: groupID.String()},
+		Severity:       audit.SeverityInfo,
+		Metadata:       mergeImpersonationMD(md, impMD),
+		OrganizationID: &org,
 	})
 }

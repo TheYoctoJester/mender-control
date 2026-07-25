@@ -67,7 +67,7 @@ export function AcceptInvitePage() {
                 You have joined <span className="font-medium">{done.organization_name}</span>.
               </p>
               {auth.user ? (
-                <Button onClick={() => navigate(roleHome({ role: auth.user?.role, adminOrganizationIDs: auth.adminOrganizationIDs }))}>
+                <Button onClick={() => navigate(roleHome({ role: auth.user?.role, orgCapabilities: auth.orgCapabilities }))}>
                   Continue
                 </Button>
               ) : (

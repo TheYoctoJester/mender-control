@@ -29,7 +29,7 @@ const statusTone = {
 } as const;
 
 export function MyDevicesPage() {
-  const { user, adminOrganizationIDs } = useAuth();
+  const { user, orgCapabilities } = useAuth();
   const [search, setSearch] = useState("");
   // URL-backed so the dashboard's drill-down arrives pre-filtered.
   const [status, setStatus] = useUrlFilter<DeviceStatus | "">("status");
@@ -52,7 +52,7 @@ export function MyDevicesPage() {
   // Both roles see the "use Impersonate" hint in the empty state
   // and have the claim-by-key affordance hidden (admins assign
   // ownership directly).
-  const isAdminPreview = isAdminLike({ role: user?.role, adminOrganizationIDs });
+  const isAdminPreview = isAdminLike({ role: user?.role, orgCapabilities });
 
   const [claimByKeyOpen, setClaimByKeyOpen] = useState(false);
 

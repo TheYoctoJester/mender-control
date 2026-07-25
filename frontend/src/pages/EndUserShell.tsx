@@ -39,14 +39,14 @@ const sections = [
 ];
 
 export function EndUserShell() {
-  const { user, adminOrganizationIDs, logout } = useAuth();
+  const { user, orgCapabilities, logout } = useAuth();
   const navigate = useNavigate();
   // An admin viewing /me is "previewing" the end-user portal —
   // both platform admins (whose data here is empty by design) and
   // org admins (who can also enter via "View as end user"). Pin
   // the back-to-admin link to each role's home so the affordance
   // doesn't drop org admins onto a redirect.
-  const access = { role: user?.role, adminOrganizationIDs };
+  const access = { role: user?.role, orgCapabilities };
   const isAdminPreview = isAdminLike(access);
   const adminHome = roleHome(access);
 

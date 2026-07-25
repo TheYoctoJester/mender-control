@@ -4,6 +4,7 @@ import {
   useOrganizationInvitations,
   useRevokeInvitation,
 } from "../lib/queries/invitations";
+import { useOrganizationRoles } from "../lib/queries/roles";
 import type { Invitation } from "../lib/api/types";
 import { Button } from "../lib/ui/Button";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -79,7 +80,7 @@ export function InvitationsCard({ orgID }: { orgID: string }) {
                 {invites.data.items.map((inv) => (
                   <tr key={inv.id}>
                     <Td>{inv.email}</Td>
-                    <Td>{inv.role}</Td>
+                    <Td>{inv.role_name}</Td>
                     <Td>
                       <Pill tone={statusTone(inv.status)}>{inv.status}</Pill>
                     </Td>
@@ -108,16 +109,28 @@ export function InvitationsCard({ orgID }: { orgID: string }) {
 
 function InviteDialog({ orgID, onClose }: { orgID: string; onClose: () => void }) {
   const create = useCreateInvitation();
+  const roles = useOrganizationRoles(orgID);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"admin" | "member">("member");
+  const [roleID, setRoleID] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const roleOptions = roles.data?.items ?? [];
+  // Default to Operator (least-privileged non-viewer default) when
+  // available, matching the members-card add flow.
+  const defaultRoleID =
+    roleOptions.find((r) => r.key === "operator")?.id ?? roleOptions[0]?.id ?? "";
+
   async function onSend() {
     setError(null);
+    const chosen = roleID || defaultRoleID;
+    if (!chosen) {
+      setError("No assignable role is available.");
+      return;
+    }
     try {
-      const inv = await create.mutateAsync({ orgID, body: { email: email.trim(), role } });
+      const inv = await create.mutateAsync({ orgID, body: { email: email.trim(), role_id: chosen } });
       if (inv.token) {
         setLink(`${window.location.origin}/invite/${inv.token}`);
       } else {
@@ -167,9 +180,16 @@ function InviteDialog({ orgID, onClose }: { orgID: string; onClose: () => void }
             />
           </Field>
           <Field label="Role" htmlFor="inv-role">
-            <Select id="inv-role" value={role} onChange={(e) => setRole(e.target.value as "admin" | "member")}>
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
+            <Select
+              id="inv-role"
+              value={roleID || defaultRoleID}
+              onChange={(e) => setRoleID(e.target.value)}
+            >
+              {roleOptions.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
             </Select>
           </Field>
           {error ? (

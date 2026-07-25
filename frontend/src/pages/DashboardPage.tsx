@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useCurrentOrg } from "../lib/org/context";
 import { useOrgOverview } from "../lib/queries/overview";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -16,7 +17,8 @@ import type {
 // initiated. Every count is a drill-down: clicking a status pill
 // arrives at /devices with that status filter pre-applied.
 export function DashboardPage() {
-  const { data, isLoading, isError, error } = useOrgOverview();
+  const { currentOrgID } = useCurrentOrg();
+  const { data, isLoading, isError, error } = useOrgOverview(currentOrgID);
 
   if (isLoading) {
     return <StatePanel kind="loading" />;
@@ -25,9 +27,10 @@ export function DashboardPage() {
     return <StatePanel kind="error" error={error} message="Failed to load dashboard." />;
   }
 
-  // No admin scope: render an honest empty state instead of zero-
-  // valued cards that look like a populated dashboard with bad
-  // data. This is the "regular user accidentally lands here" path.
+  // No fleet to show: render an honest empty state instead of zero-
+  // valued cards. The message differs by cause — a specific org is
+  // selected where the caller has no device visibility (e.g. an
+  // auditor), versus having no device-readable org at all.
   if (data.admin_org_count === 0) {
     return (
       <Card>
@@ -36,9 +39,9 @@ export function DashboardPage() {
         </CardHeader>
         <CardBody>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            You are not an admin of any organization yet, so there is no fleet to
-            show. Ask a platform admin to grant you the admin role on an
-            organization, then refresh.
+            {currentOrgID
+              ? "You don't have device visibility in the selected organization, so there's no fleet to show here. Use the organization switcher to pick another organization, or the tabs for the access you do have here (such as the Audit log)."
+              : "You don't have device visibility in any organization yet, so there is no fleet to show. Ask an administrator to grant you a role on an organization, then refresh."}
           </p>
         </CardBody>
       </Card>

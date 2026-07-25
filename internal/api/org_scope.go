@@ -23,19 +23,17 @@ type orgScope struct {
 	OrganizationIDs []uuid.UUID
 }
 
-// resolveOrgScope computes the set of orgs whose resources the caller
-// may see. Under the capability model this is the caller's visible-org
-// set: the orgs of every role assignment plus all their descendants
-// (resources roll up the DAG). A caller with no assignments is
-// Forbidden. Computed once per request; downstream handlers reuse the
-// result rather than re-querying.
-func (s *Server) resolveOrgScope(ctx context.Context, u user.User) (orgScope, error) {
+// resolveOrgScopeFor is resolveOrgScope narrowed to the orgs where the
+// caller holds a specific capability (e.g. device:read). This is the
+// correct scope for capability-gated list views: a role like Auditor
+// that grants only audit:read must NOT widen the device list.
+func (s *Server) resolveOrgScopeFor(ctx context.Context, u user.User, capabilityKey string) (orgScope, error) {
 	if u.Role == user.RolePlatformAdmin {
 		return orgScope{PlatformAdmin: true}, nil
 	}
-	ids, err := s.authz.VisibleOrgIDs(ctx, u.ID)
+	ids, err := s.authz.VisibleOrgIDsForCapability(ctx, u.ID, capabilityKey)
 	if err != nil {
-		return orgScope{}, fmt.Errorf("visible org ids: %w", err)
+		return orgScope{}, fmt.Errorf("visible org ids for capability: %w", err)
 	}
 	scope := orgScope{OrganizationIDs: ids}
 	if len(ids) == 0 {
@@ -65,6 +63,27 @@ func (s orgScope) containsOrg(id *uuid.UUID) bool {
 		}
 	}
 	return false
+}
+
+// actorHasCapAt reports whether the actor may exercise capabilityKey in
+// orgID. Platform admins always may (the global break-glass identity);
+// otherwise the closure-aware capability check decides. A nil orgID —
+// an uncategorized device or otherwise unplaced resource — is
+// actionable only by platform admins, since no org role can cascade to
+// it. Used by handlers that resolve the org from a request body or a
+// fetched entity rather than the URL (where requireCap middleware fits).
+func (s *Server) actorHasCapAt(ctx context.Context, actor user.User, orgID *uuid.UUID, capabilityKey string) (bool, error) {
+	if actor.Role == user.RolePlatformAdmin {
+		return true, nil
+	}
+	if orgID == nil {
+		return false, nil
+	}
+	ok, err := s.authz.HasCapabilityAt(ctx, actor.ID, *orgID, capabilityKey)
+	if err != nil {
+		return false, fmt.Errorf("has capability at: %w", err)
+	}
+	return ok, nil
 }
 
 // sharedOrg reports whether the supplied user holds any membership

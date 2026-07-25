@@ -158,14 +158,15 @@ const (
 // nil for system-originated events; ActorEmail is denormalized so the log
 // survives user-lifecycle changes.
 type Event struct {
-	ID         uuid.UUID
-	OccurredAt time.Time
-	ActorID    *uuid.UUID
-	ActorEmail string
-	Action     string
-	Subject    Subject
-	Severity   Severity
-	Metadata   map[string]any
+	ID             uuid.UUID
+	OccurredAt     time.Time
+	ActorID        *uuid.UUID
+	ActorEmail     string
+	Action         string
+	Subject        Subject
+	Severity       Severity
+	Metadata       map[string]any
+	OrganizationID *uuid.UUID
 }
 
 // MaxActionLength matches the column width on audit_events.action.

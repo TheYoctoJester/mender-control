@@ -268,12 +268,26 @@ func (s *Server) Routes() http.Handler {
 		g.With(s.requireCap(authz.CapMemberRemove, orgIDFromURL)).Delete("/api/v1/organizations/{id}/members/{user_id}", s.handleRemoveOrganizationMember)
 		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Put("/api/v1/organizations/{id}/image", s.handlePutOrganizationImage)
 		g.With(s.requireCap(authz.CapOrgEdit, orgIDFromURL)).Delete("/api/v1/organizations/{id}/image", s.handleDeleteOrganizationImage)
+			// org:delete cascades from an ancestor; only Owner holds it
+			// among the defaults. Platform admins bypass via requireCap.
+			g.With(s.requireCap(authz.CapOrgDelete, orgIDFromURL)).Delete("/api/v1/organizations/{id}", s.handleDeleteOrganization)
+
+			// Ownership assign/unassign. The org is resolved from the
+			// target device (request body / URL) inside the handler,
+			// which enforces ownership:manage; hence no requireCap here.
+			g.Post("/api/v1/ownerships", s.handleAssignOwnership)
+			g.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
 
 		// Capability catalog + effective access. The catalog is static
 		// and open to any authenticated user (the role editor needs
 		// it); a user's own access needs no gate.
 		g.Get("/api/v1/capabilities", s.handleListCapabilities)
 		g.Get("/api/v1/me/access", s.handleGetMyAccess)
+
+		// Audit log. Scoped inside the handler: platform admins see all
+		// (incl. platform-level NULL-org events); others see events
+		// stamped with an org where they hold audit:read.
+		g.Get("/api/v1/audit", s.handleListAudit)
 
 		// Org roles + hierarchy reads, gated on the URL's org.
 		g.With(s.requireCap(authz.CapRoleRead, orgIDFromURL)).Get("/api/v1/organizations/{id}/roles", s.handleListOrganizationRoles)
@@ -352,6 +366,11 @@ func (s *Server) Routes() http.Handler {
 		g.Get("/api/v1/me/inbox", s.handleListMyInbox)
 
 		g.Post("/api/v1/deployments", s.handleCreateDeployment)
+		// The list is scoped inside the handler: platform admins see
+		// all; others see deployments stamped with an org where they
+		// hold deployment:read. Abort is gated on deployment:abort (or
+		// initiator) in the handler.
+		g.Get("/api/v1/deployments", s.handleListDeployments)
 		g.Get("/api/v1/deployments/{id}", s.handleGetDeployment)
 		g.Post("/api/v1/deployments/{id}/abort", s.handleAbortDeployment)
 
@@ -364,15 +383,12 @@ func (s *Server) Routes() http.Handler {
 			a.Patch("/api/v1/users/{id}", s.handleUpdateUser)
 			a.Post("/api/v1/users/{id}/password", s.handleResetUserPassword)
 			a.Get("/api/v1/users/{id}/access", s.handleGetUserAccess)
-			a.Get("/api/v1/audit", s.handleListAudit)
 			a.Get("/api/v1/system/config", s.handleGetSystemConfig)
 			a.Patch("/api/v1/system/config", s.handlePatchSystemConfig)
 			a.Post("/api/v1/system/mender/test", s.handleTestMender)
 			a.Put("/api/v1/system/mender/pat", s.handlePutMenderPAT)
 			a.Put("/api/v1/system/mender/webhook-secret", s.handleRotateWebhookSecret)
 			a.Post("/api/v1/system/mender/sync-devices", s.handleSyncDevicesNow)
-			a.Post("/api/v1/ownerships", s.handleAssignOwnership)
-			a.Delete("/api/v1/ownerships/by-device/{device_id}", s.handleUnassignOwnership)
 			a.Get("/api/v1/listings", s.handleListListings)
 			a.Post("/api/v1/listings", s.handleCreateListing)
 			a.Get("/api/v1/listings/{id}", s.handleGetListing)
@@ -390,14 +406,12 @@ func (s *Server) Routes() http.Handler {
 			a.Delete("/api/v1/channels/{id}/subscribers/{user_id}", s.handleRemoveChannelSubscriber)
 			a.Post("/api/v1/channels/{id}/org-subscribers/{org_id}", s.handleAddChannelOrgSubscriber)
 			a.Delete("/api/v1/channels/{id}/org-subscribers/{org_id}", s.handleRemoveChannelOrgSubscriber)
-			a.Get("/api/v1/deployments", s.handleListDeployments)
 			a.Get("/api/v1/mender-releases", s.handleListMenderReleases)
 			a.Post("/api/v1/mender-releases/sync", s.handleSyncMenderReleases)
 			a.Get("/api/v1/admin/overview", s.handleAdminOverview)
 			a.Post("/api/v1/admin/impersonate/{user_id}", s.handleImpersonate)
 			a.Post("/api/v1/organizations", s.handleCreateOrganization)
 			a.Get("/api/v1/organizations", s.handleListOrganizations)
-			a.Delete("/api/v1/organizations/{id}", s.handleDeleteOrganization)
 
 			// Branding logo + admin-curated entity images.
 			a.Put("/api/v1/system/branding-logo", s.handlePutBrandingLogo)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/channel"
 	"github.com/TheYoctoJester/mender-control/internal/domain/deployment"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
@@ -78,9 +80,11 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Ownership scoping. Admin: any device in the local cache.
-	// End user: only devices that map to a row in their active
-	// ownerships.
+	// Target scoping. Platform admin: any device in the local cache.
+	// A regular user may target a device when they own it (the
+	// end-user path) OR when they hold device:deploy in the device's
+	// organization (the org-operator path). Both are collected up
+	// front so a mixed target list only needs one pass.
 	if actor.Role == user.RoleRegular {
 		ids, ownerErr := s.ownerships.ActiveDeviceIDsForOwner(r.Context(), actor.ID)
 		if ownerErr != nil {
@@ -91,10 +95,31 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		for _, id := range ids {
 			owned[id] = struct{}{}
 		}
+		deployOrgs, capErr := s.authz.VisibleOrgIDsForCapability(r.Context(), actor.ID, authz.CapDeviceDeploy)
+		if capErr != nil {
+			WriteError(w, r, capErr)
+			return
+		}
+		deploySet := map[uuid.UUID]struct{}{}
+		for _, o := range deployOrgs {
+			deploySet[o] = struct{}{}
+		}
 		for _, target := range req.DeviceIDs {
-			if _, ok := owned[target]; !ok {
+			if _, ok := owned[target]; ok {
+				continue
+			}
+			// Not owned: allow only if the device sits in an org where
+			// the caller can deploy. Uncategorized or unknown devices
+			// are never reachable via the operator path.
+			dev, derr := s.devices.Get(r.Context(), target)
+			if derr != nil || dev.OrganizationID == nil {
 				WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
-					"end user can only target devices they own")
+					"you can only target devices you own or can deploy to in your organization")
+				return
+			}
+			if _, ok := deploySet[*dev.OrganizationID]; !ok {
+				WriteSimpleError(w, r, http.StatusForbidden, CodeForbidden,
+					"you can only target devices you own or can deploy to in your organization")
 				return
 			}
 		}
@@ -115,6 +140,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		Name:              req.Name,
 		InitiatedByUserID: actor.ID,
 		ReleaseID:         req.ReleaseID,
+		OrganizationID:    s.commonDeviceOrg(r.Context(), req.DeviceIDs),
 		TargetDeviceIDs:   req.DeviceIDs,
 		Status:            deployment.StatusPending,
 		ChunkSize:         chunkSize,
@@ -157,10 +183,47 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 
 // GET /api/v1/deployments (admin)
 func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
 	filter, ok := parseDeploymentFilter(w, r)
 	if !ok {
 		return
 	}
+
+	// Non-platform callers see only deployments stamped with an org
+	// where they hold deployment:read (NULL-org deployments never
+	// match). Platform admins see everything, including NULL-org
+	// (multi-org) rollouts. Both honour an optional organization_id
+	// from the header switcher, mirroring the dashboard.
+	selectedOrg, ok := parseOptionalOrgID(w, r)
+	if !ok {
+		return
+	}
+	if actor.Role != user.RolePlatformAdmin {
+		orgs, err := s.capScopeOrgIDs(r, actor, authz.CapDeploymentRead)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if len(orgs) == 0 {
+			writeJSON(w, http.StatusOK, dto.ListDeploymentsResponse{Items: []dto.DeploymentItem{}})
+			return
+		}
+		if selectedOrg != nil {
+			if !containsUUID(orgs, *selectedOrg) {
+				s.write403(w, r)
+				return
+			}
+			orgs = []uuid.UUID{*selectedOrg}
+		}
+		filter.OrganizationIDs = orgs
+	} else if selectedOrg != nil {
+		filter.OrganizationIDs = []uuid.UUID{*selectedOrg}
+	}
+
 	page, err := s.deployments.List(r.Context(), filter)
 	if err != nil {
 		WriteError(w, r, err)
@@ -171,6 +234,42 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 		NextCursor: page.NextCursor,
 		Total:      page.Total,
 	})
+}
+
+// parseOptionalOrgID reads an optional ?organization_id=<uuid> query
+// param. Returns (nil, true) when absent, (id, true) when a valid UUID,
+// and (nil, false) after writing a 400 for a malformed value.
+func parseOptionalOrgID(w http.ResponseWriter, r *http.Request) (*uuid.UUID, bool) {
+	v := r.URL.Query().Get("organization_id")
+	if v == "" {
+		return nil, true
+	}
+	id, err := uuid.Parse(v)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, "organization_id: must be a UUID")
+		return nil, false
+	}
+	return &id, true
+}
+
+// commonDeviceOrg returns the single organization shared by every
+// target device, or nil when the targets span multiple orgs, include an
+// uncategorized/unknown device, or the list is empty. Used to stamp a
+// deployment's organization_id for org-scoped listing and abort gating.
+func (s *Server) commonDeviceOrg(ctx context.Context, deviceIDs []uuid.UUID) *uuid.UUID {
+	var common *uuid.UUID
+	for _, id := range deviceIDs {
+		d, err := s.devices.Get(ctx, id)
+		if err != nil || d.OrganizationID == nil {
+			return nil
+		}
+		if common == nil {
+			common = d.OrganizationID
+		} else if *common != *d.OrganizationID {
+			return nil
+		}
+	}
+	return common
 }
 
 // GET /api/v1/me/devices/{id}/deployments (any auth)
@@ -264,9 +363,18 @@ func (s *Server) handleGetDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if actor.Role == user.RoleRegular && dep.InitiatedByUserID != actor.ID {
-		// Don't leak existence; return 404.
-		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
-		return
+		// Not the initiator: visible only if the caller can read
+		// deployments in the deployment's org. Otherwise 404 (don't
+		// leak existence).
+		allowed, capErr := s.actorHasCapAt(r.Context(), actor, dep.OrganizationID, authz.CapDeploymentRead)
+		if capErr != nil {
+			WriteError(w, r, capErr)
+			return
+		}
+		if !allowed {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
+			return
+		}
 	}
 	chunks, err := s.deployments.ListChunks(r.Context(), dep.ID)
 	if err != nil {
@@ -301,9 +409,20 @@ func (s *Server) handleAbortDeployment(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
+	// Platform admins abort anything. A regular user may abort a
+	// deployment they initiated, OR one stamped with an org where they
+	// hold deployment:abort. Anything else is a 404 (don't disclose
+	// deployments the caller can't act on).
 	if actor.Role == user.RoleRegular && dep.InitiatedByUserID != actor.ID {
-		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
-		return
+		allowed, capErr := s.actorHasCapAt(r.Context(), actor, dep.OrganizationID, authz.CapDeploymentAbort)
+		if capErr != nil {
+			WriteError(w, r, capErr)
+			return
+		}
+		if !allowed {
+			WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "deployment not found")
+			return
+		}
 	}
 	if dep.Status.Terminal() {
 		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
@@ -397,6 +516,7 @@ func deploymentItem(d deployment.Deployment) dto.DeploymentItem {
 		Name:              d.Name,
 		InitiatedByUserID: d.InitiatedByUserID,
 		ReleaseID:         d.ReleaseID,
+		OrganizationID:    d.OrganizationID,
 		Status:            string(d.Status),
 		ChunkSize:         d.ChunkSize,
 		DeviceCount:       len(d.TargetDeviceIDs),
@@ -468,11 +588,12 @@ func (s *Server) recordDeployment(r *http.Request, action string, d deployment.D
 		"device_count":    len(d.TargetDeviceIDs),
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    actorID,
-		ActorEmail: actorEmail,
-		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectDeployment, ID: d.ID.String()},
-		Severity:   audit.SeverityInfo,
-		Metadata:   mergeImpersonationMD(md, impMD),
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		Action:         action,
+		Subject:        audit.Subject{Type: audit.SubjectDeployment, ID: d.ID.String()},
+		Severity:       audit.SeverityInfo,
+		Metadata:       mergeImpersonationMD(md, impMD),
+		OrganizationID: d.OrganizationID,
 	})
 }

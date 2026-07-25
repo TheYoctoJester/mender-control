@@ -83,7 +83,12 @@ type Deployment struct {
 	Name              string
 	InitiatedByUserID uuid.UUID
 	ReleaseID         uuid.UUID
-	TargetDeviceIDs   []uuid.UUID
+	// OrganizationID is the org this deployment is scoped to for
+	// org:read/abort. Set at creation from the target devices' common
+	// org; nil when the targets span multiple orgs (or none), in which
+	// case it is visible only to platform admins in the org-scoped list.
+	OrganizationID  *uuid.UUID
+	TargetDeviceIDs []uuid.UUID
 	Status            Status
 	ChunkSize         int
 	Statistics        AggregatedStatistics

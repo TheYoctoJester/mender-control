@@ -32,13 +32,13 @@ type Props = {
 // stretches past the user gesture; we detect a null return and
 // surface the fallback link instead of pretending success.
 export function DownloadDialog({ open, onClose, release, scope, ownedDeviceTypes }: Props) {
-  const { user, adminOrganizationIDs } = useAuth();
+  const { user, orgCapabilities } = useAuth();
   // Default to the admin scope only when the caller didn't pass
   // one explicitly. Use isAdminLike (platform admin OR org admin)
   // rather than the bare "platform_admin" check; an org admin
   // dropping the scope prop deserves the admin endpoint, not a
   // silent narrow to /me/* that 404s on org-scoped listings.
-  const adminLike = isAdminLike({ role: user?.role, adminOrganizationIDs });
+  const adminLike = isAdminLike({ role: user?.role, orgCapabilities });
   const effectiveScope: "admin" | "me" = scope ?? (adminLike ? "admin" : "me");
   const download = useDownloadListingArtifact(effectiveScope);
 

@@ -58,8 +58,8 @@ type UpdateRoleRequest struct {
 // (admin|member); it widens to arbitrary role ids with the frontend
 // membership rework.
 type CreateInvitationRequest struct {
-	Email string `json:"email" validate:"required,email,max=320"`
-	Role  string `json:"role"  validate:"required,oneof=admin member"`
+	Email  string    `json:"email"   validate:"required,email,max=320"`
+	RoleID uuid.UUID `json:"role_id" validate:"required"`
 }
 
 // InvitationResponse describes an invitation. Token is populated only
@@ -69,7 +69,8 @@ type InvitationResponse struct {
 	ID             uuid.UUID `json:"id"`
 	OrganizationID uuid.UUID `json:"organization_id"`
 	Email          string    `json:"email"`
-	Role           string    `json:"role"`
+	RoleID         uuid.UUID `json:"role_id"`
+	RoleName       string    `json:"role_name"`
 	Status         string    `json:"status"`
 	ExpiresAt      time.Time `json:"expires_at"`
 	CreatedAt      time.Time `json:"created_at"`
@@ -86,7 +87,7 @@ type MyInvitationItem struct {
 	ID               uuid.UUID `json:"id"`
 	OrganizationID   uuid.UUID `json:"organization_id"`
 	OrganizationName string    `json:"organization_name"`
-	Role             string    `json:"role"`
+	RoleName         string    `json:"role_name"`
 	ExpiresAt        time.Time `json:"expires_at"`
 }
 

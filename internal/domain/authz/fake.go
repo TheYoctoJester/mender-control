@@ -480,10 +480,83 @@ func (f *Fake) VisibleOrgIDs(_ context.Context, userID uuid.UUID) ([]uuid.UUID, 
 	return out, nil
 }
 
+func (f *Fake) VisibleOrgIDsForCapability(_ context.Context, userID uuid.UUID, capabilityKey string) ([]uuid.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	set := map[uuid.UUID]struct{}{}
+	for k := range f.assigns {
+		if k.User != userID {
+			continue
+		}
+		r, ok := f.roles[k.Role]
+		if !ok {
+			continue
+		}
+		if _, has := r.caps[capabilityKey]; !has {
+			continue
+		}
+		for _, d := range f.descendantsLocked(k.Org, true) {
+			set[d] = struct{}{}
+		}
+	}
+	out := make([]uuid.UUID, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	return out, nil
+}
+
 func (f *Fake) CountEffectiveAdmins(_ context.Context, orgID uuid.UUID) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.countEffectiveAdminsLocked(orgID), nil
+}
+
+// OrgsStrandedByDisablingUser returns orgs that would have zero
+// effective admins if userID were deactivated: descendants-or-self of
+// every org where the user holds an admin-grant, for which no OTHER
+// active user is an effective admin.
+func (f *Fake) OrgsStrandedByDisablingUser(_ context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	targets := map[uuid.UUID]struct{}{}
+	for k := range f.assigns {
+		if k.User != userID {
+			continue
+		}
+		r, ok := f.roles[k.Role]
+		if !ok || !r.meta.IsAdminGrant {
+			continue
+		}
+		for _, d := range f.descendantsLocked(k.Org, true) {
+			targets[d] = struct{}{}
+		}
+	}
+	var stranded []uuid.UUID
+	for org := range targets {
+		if !f.hasOtherEffectiveAdminLocked(org, userID) {
+			stranded = append(stranded, org)
+		}
+	}
+	return stranded, nil
+}
+
+// hasOtherEffectiveAdminLocked reports whether any active user other
+// than exclude is an effective admin of orgID.
+func (f *Fake) hasOtherEffectiveAdminLocked(orgID, exclude uuid.UUID) bool {
+	for k := range f.assigns {
+		if k.User == exclude {
+			continue
+		}
+		r, ok := f.roles[k.Role]
+		if !ok || !r.meta.IsAdminGrant || f.disabled[k.User] {
+			continue
+		}
+		if f.reachesLocked(k.Org, orgID) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- internals --------------------------------------------------------------

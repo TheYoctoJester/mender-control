@@ -9,6 +9,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/claim"
 	"github.com/TheYoctoJester/mender-control/internal/domain/ownership"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
@@ -61,6 +62,21 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
+		return
+	}
+	// ownership:manage on the device's org (platform admins bypass;
+	// uncategorized devices are platform-admin-only).
+	if allowed, err := s.actorHasCapAt(r.Context(), actor, dev.OrganizationID, authz.CapOwnershipManage); err != nil {
+		WriteError(w, r, err)
+		return
+	} else if !allowed {
+		s.write403(w, r)
+		return
+	}
+
 	// Slice-11 cross-org guard: when the device is placed in an
 	// organization, the owner must be a member of it. The guard
 	// doesn't apply to uncategorized devices — placement and
@@ -78,12 +94,6 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 				"owner_id: user is not a member of the device's organization")
 			return
 		}
-	}
-
-	actor, ok := userFromContext(r.Context())
-	if !ok {
-		WriteSimpleError(w, r, http.StatusUnauthorized, CodeUnauthenticated, "")
-		return
 	}
 
 	var (
@@ -105,7 +115,7 @@ func (s *Server) handleAssignOwnership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.recordOwnership(r, "ownership.assign", o, req.Reassign)
+	s.recordOwnership(r, "ownership.assign", o, req.Reassign, dev.OrganizationID)
 
 	// Slice 12: a direct ownership assign invalidates every
 	// pending claim for the device — those claimants no longer
@@ -201,6 +211,22 @@ func (s *Server) handleUnassignOwnership(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// Authorize against the device's org before disclosing anything
+	// about its ownership state. ownership:manage cascades; platform
+	// admins bypass; uncategorized devices are platform-admin-only.
+	dev, err := s.devices.Get(r.Context(), deviceID)
+	if err != nil {
+		WriteSimpleError(w, r, http.StatusNotFound, CodeNotFound, "device not found")
+		return
+	}
+	if allowed, err := s.actorHasCapAt(r.Context(), actor, dev.OrganizationID, authz.CapOwnershipManage); err != nil {
+		WriteError(w, r, err)
+		return
+	} else if !allowed {
+		s.write403(w, r)
+		return
+	}
+
 	// Capture the active row before unassigning so the audit metadata
 	// can name the previous owner.
 	prev, getErr := s.ownerships.GetActive(r.Context(), deviceID)
@@ -224,7 +250,7 @@ func (s *Server) handleUnassignOwnership(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.recordOwnership(r, "ownership.revoke", prev, false)
+	s.recordOwnership(r, "ownership.revoke", prev, false, dev.OrganizationID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -283,7 +309,7 @@ func ownershipResponse(o ownership.Ownership) dto.OwnershipResponse {
 	}
 }
 
-func (s *Server) recordOwnership(r *http.Request, action string, o ownership.Ownership, reassigned bool) {
+func (s *Server) recordOwnership(r *http.Request, action string, o ownership.Ownership, reassigned bool, orgID *uuid.UUID) {
 	if s.auditSvc == nil {
 		return
 	}
@@ -294,11 +320,12 @@ func (s *Server) recordOwnership(r *http.Request, action string, o ownership.Own
 		"reassigned":   reassigned,
 	}
 	s.auditSvc.Record(r.Context(), audit.Input{
-		ActorID:    actorID,
-		ActorEmail: actorEmail,
-		Action:     action,
-		Subject:    audit.Subject{Type: audit.SubjectDevice, ID: o.DeviceID.String()},
-		Severity:   audit.SeverityInfo,
-		Metadata:   mergeImpersonationMD(md, impMD),
+		ActorID:        actorID,
+		ActorEmail:     actorEmail,
+		Action:         action,
+		Subject:        audit.Subject{Type: audit.SubjectDevice, ID: o.DeviceID.String()},
+		Severity:       audit.SeverityInfo,
+		Metadata:       mergeImpersonationMD(md, impMD),
+		OrganizationID: orgID,
 	})
 }

@@ -81,12 +81,15 @@ WHERE c.visible = TRUE
             AND cs.user_id = sqlc.arg(owner_id)::UUID
       )
       OR EXISTS (
+          -- Org-subscription visibility, cascading down the DAG.
           SELECT 1
           FROM channel_org_subscribers cos
-          JOIN organization_members om
-              ON om.organization_id = cos.organization_id
+          JOIN org_closure oc
+              ON oc.descendant_id = cos.organization_id
+          JOIN role_assignments ra
+              ON ra.org_id = oc.ancestor_id
           WHERE cos.channel_id = c.id
-            AND om.user_id = sqlc.arg(owner_id)::UUID
+            AND ra.user_id = sqlc.arg(owner_id)::UUID
       )
   )
   AND (SELECT types FROM owned_device_types) IS NOT NULL
@@ -117,12 +120,15 @@ SELECT EXISTS (
                 AND cs.user_id = sqlc.arg(user_id)::UUID
           )
           OR EXISTS (
+              -- Org-subscription visibility, cascading down the DAG.
               SELECT 1
               FROM channel_org_subscribers cos
-              JOIN organization_members om
-                  ON om.organization_id = cos.organization_id
+              JOIN org_closure oc
+                  ON oc.descendant_id = cos.organization_id
+              JOIN role_assignments ra
+                  ON ra.org_id = oc.ancestor_id
               WHERE cos.channel_id = c.id
-                AND om.user_id = sqlc.arg(user_id)::UUID
+                AND ra.user_id = sqlc.arg(user_id)::UUID
           )
       )
 ) AS visible;

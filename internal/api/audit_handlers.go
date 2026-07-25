@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
+	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/pagination"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
@@ -85,6 +86,41 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		filter.PageSize = n
+	}
+
+	// Scope the feed. Platform admins see everything (including
+	// NULL-org platform-level events); a non-platform caller sees only
+	// events stamped with an org where they hold audit:read, optionally
+	// narrowed to the header switcher's org.
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		s.write401(w, r)
+		return
+	}
+	selectedOrg, ok := parseOptionalOrgID(w, r)
+	if !ok {
+		return
+	}
+	if actor.Role != user.RolePlatformAdmin {
+		orgs, scopeErr := s.capScopeOrgIDs(r, actor, authz.CapAuditRead)
+		if scopeErr != nil {
+			WriteError(w, r, scopeErr)
+			return
+		}
+		if len(orgs) == 0 {
+			writeJSON(w, http.StatusOK, dto.ListAuditResponse{Items: []dto.AuditEventItem{}})
+			return
+		}
+		if selectedOrg != nil {
+			if !containsUUID(orgs, *selectedOrg) {
+				s.write403(w, r)
+				return
+			}
+			orgs = []uuid.UUID{*selectedOrg}
+		}
+		filter.OrganizationIDs = orgs
+	} else if selectedOrg != nil {
+		filter.OrganizationIDs = []uuid.UUID{*selectedOrg}
 	}
 
 	page, err := s.auditSvc.List(r.Context(), filter)

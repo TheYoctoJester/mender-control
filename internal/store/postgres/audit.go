@@ -38,8 +38,9 @@ func (r *AuditRepository) Append(ctx context.Context, e audit.Event) error {
 		Action:      e.Action,
 		SubjectType: string(e.Subject.Type),
 		SubjectID:   e.Subject.ID,
-		Severity:    string(e.Severity),
-		Metadata:    meta,
+		Severity:       string(e.Severity),
+		Metadata:       meta,
+		OrganizationID: e.OrganizationID,
 	})
 }
 
@@ -80,6 +81,9 @@ func (r *AuditRepository) List(ctx context.Context, filter audit.ListFilter) (pa
 	if filter.Severity != nil {
 		s := string(*filter.Severity)
 		params.Severity = &s
+	}
+	if len(filter.OrganizationIDs) > 0 {
+		params.OrgIds = filter.OrganizationIDs
 	}
 	if !cursor.K.IsZero() {
 		params.CursorOccurredAt = toTimestamptz(cursor.K)
@@ -182,8 +186,9 @@ func rowToAuditEvent(g gen.AuditEvent) (audit.Event, error) {
 			Type: audit.SubjectType(g.SubjectType),
 			ID:   g.SubjectID,
 		},
-		Severity: audit.Severity(g.Severity),
-		Metadata: meta,
+		Severity:       audit.Severity(g.Severity),
+		Metadata:       meta,
+		OrganizationID: g.OrganizationID,
 	}, nil
 }
 

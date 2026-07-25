@@ -93,7 +93,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .catch(() => setEffectiveAccess({}));
     }
     setStatus("authenticated");
-    return { user: res.user, adminOrganizationIDs: deriveAdminOrgIDs(ea) };
+    return {
+      user: res.user,
+      adminOrganizationIDs: deriveAdminOrgIDs(ea),
+      orgCapabilities: new Set(Object.values(ea).flat()),
+    };
   }, []);
 
   const logout = useCallback(async () => {
@@ -119,7 +123,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const ea = res.effective_access ?? {};
     setEffectiveAccess(ea);
     setStatus("authenticated");
-    return { user: res.user, adminOrganizationIDs: deriveAdminOrgIDs(ea) };
+    return {
+      user: res.user,
+      adminOrganizationIDs: deriveAdminOrgIDs(ea),
+      orgCapabilities: new Set(Object.values(ea).flat()),
+    };
   }, []);
 
   const stopImpersonating = useCallback(async () => {
@@ -158,6 +166,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [effectiveAccess],
   );
 
+  const orgCapabilities = useMemo<ReadonlySet<string>>(
+    () => new Set(Object.values(effectiveAccess).flat()),
+    [effectiveAccess],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -166,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       effectiveAccess,
       can,
       orgsWithCapability,
+      orgCapabilities,
       status,
       login,
       logout,
@@ -180,6 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       effectiveAccess,
       can,
       orgsWithCapability,
+      orgCapabilities,
       status,
       login,
       logout,

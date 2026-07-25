@@ -15,13 +15,13 @@ import (
 const createDeployment = `-- name: CreateDeployment :one
 INSERT INTO deployments (
     id, name, initiated_by_user_id, release_id, target_device_ids,
-    status, chunk_size, statistics, created_at, updated_at
+    status, chunk_size, statistics, created_at, updated_at, organization_id
 ) VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9
+    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 )
 RETURNING id, name, initiated_by_user_id, release_id, target_device_ids,
     status, chunk_size, statistics, started_at, finished_at,
-    aborted_at, aborted_by, created_at, updated_at
+    aborted_at, aborted_by, created_at, updated_at, organization_id
 `
 
 type CreateDeploymentParams struct {
@@ -34,6 +34,7 @@ type CreateDeploymentParams struct {
 	Statistics        []byte
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	OrganizationID    *uuid.UUID
 }
 
 func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentParams) (Deployment, error) {
@@ -47,6 +48,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		arg.Statistics,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.OrganizationID,
 	)
 	var i Deployment
 	err := row.Scan(
@@ -64,6 +66,7 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.AbortedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
@@ -128,7 +131,7 @@ func (q *Queries) CreateMenderDeployment(ctx context.Context, arg CreateMenderDe
 const getDeployment = `-- name: GetDeployment :one
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE id = $1
 `
@@ -151,6 +154,7 @@ func (q *Queries) GetDeployment(ctx context.Context, id uuid.UUID) (Deployment, 
 		&i.AbortedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OrganizationID,
 	)
 	return i, err
 }
@@ -191,22 +195,24 @@ func (q *Queries) GetMenderDeployment(ctx context.Context, id uuid.UUID) (Mender
 const listDeployments = `-- name: ListDeployments :many
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE
     ($1::UUID IS NULL OR initiated_by_user_id = $1::UUID)
     AND ($2::TEXT IS NULL OR status = $2::TEXT)
+    AND ($3::UUID[] IS NULL OR organization_id = ANY($3::UUID[]))
     AND (
-        $3::TIMESTAMPTZ IS NULL
-        OR (created_at, id) < ($3::TIMESTAMPTZ, $4::UUID)
+        $4::TIMESTAMPTZ IS NULL
+        OR (created_at, id) < ($4::TIMESTAMPTZ, $5::UUID)
     )
 ORDER BY created_at DESC, id DESC
-LIMIT $5::INTEGER
+LIMIT $6::INTEGER
 `
 
 type ListDeploymentsParams struct {
 	InitiatedBy     *uuid.UUID
 	Status          *string
+	OrgIds          []uuid.UUID
 	CursorCreatedAt pgtype.Timestamptz
 	CursorID        *uuid.UUID
 	PageSize        int32
@@ -216,6 +222,7 @@ func (q *Queries) ListDeployments(ctx context.Context, arg ListDeploymentsParams
 	rows, err := q.db.Query(ctx, listDeployments,
 		arg.InitiatedBy,
 		arg.Status,
+		arg.OrgIds,
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.PageSize,
@@ -242,6 +249,7 @@ func (q *Queries) ListDeployments(ctx context.Context, arg ListDeploymentsParams
 			&i.AbortedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OrganizationID,
 		); err != nil {
 			return nil, err
 		}
@@ -256,7 +264,7 @@ func (q *Queries) ListDeployments(ctx context.Context, arg ListDeploymentsParams
 const listDeploymentsTargetingDevice = `-- name: ListDeploymentsTargetingDevice :many
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE target_device_ids @> $1::JSONB
 ORDER BY created_at DESC, id DESC
@@ -297,6 +305,7 @@ func (q *Queries) ListDeploymentsTargetingDevice(ctx context.Context, arg ListDe
 			&i.AbortedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OrganizationID,
 		); err != nil {
 			return nil, err
 		}
@@ -465,7 +474,7 @@ func (q *Queries) ListPollableMenderChunks(ctx context.Context, arg ListPollable
 const listUserDeployments = `-- name: ListUserDeployments :many
 SELECT id, name, initiated_by_user_id, release_id, target_device_ids,
        status, chunk_size, statistics, started_at, finished_at,
-       aborted_at, aborted_by, created_at, updated_at
+       aborted_at, aborted_by, created_at, updated_at, organization_id
 FROM deployments
 WHERE initiated_by_user_id = $1::UUID
   AND (
@@ -512,6 +521,7 @@ func (q *Queries) ListUserDeployments(ctx context.Context, arg ListUserDeploymen
 			&i.AbortedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OrganizationID,
 		); err != nil {
 			return nil, err
 		}

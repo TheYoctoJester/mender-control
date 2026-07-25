@@ -56,11 +56,11 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 // bounced to their /me/devices home rather than staring at a 403-
 // decorated admin page.
 function RequireAdminLike({ children }: { children: React.ReactNode }) {
-  const { user, adminOrganizationIDs } = useAuth();
+  const { user, orgCapabilities } = useAuth();
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  const access = { role: user.role, adminOrganizationIDs };
+  const access = { role: user.role, orgCapabilities };
   if (!isAdminLike(access)) {
     return <Navigate to={roleHome(access)} replace />;
   }
@@ -79,9 +79,9 @@ function RequireAuthAny({ children }: { children: React.ReactNode }) {
 }
 
 function RoleHomeRedirect() {
-  const { user, adminOrganizationIDs } = useAuth();
+  const { user, orgCapabilities } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={roleHome({ role: user.role, adminOrganizationIDs })} replace />;
+  return <Navigate to={roleHome({ role: user.role, orgCapabilities })} replace />;
 }
 
 export function App() {

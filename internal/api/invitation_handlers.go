@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,39 +15,31 @@ import (
 
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/audit"
-	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/invitation"
-	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
 	"github.com/TheYoctoJester/mender-control/internal/domain/user"
 )
 
 // invitationTTL is how long a fresh invitation stays acceptable.
 const invitationTTL = 7 * 24 * time.Hour
 
-// flatRoleToRoleID maps the admin|member membership vocabulary onto the
-// default RBAC role ids an invitation stores.
-func flatRoleToRoleID(role string) uuid.UUID {
-	if organization.Role(role) == organization.RoleAdmin {
-		return authz.RoleAdminID
+// roleName resolves a role id to its display name (best-effort; empty
+// on lookup failure). Invitations carry a role_id directly now — any of
+// the org's roles (defaults or custom), not just admin|member.
+func (s *Server) roleName(ctx context.Context, roleID uuid.UUID) string {
+	role, err := s.authz.GetRole(ctx, roleID)
+	if err != nil {
+		return ""
 	}
-	return authz.RoleOperatorID
+	return role.Name
 }
 
-// roleIDToFlatRole is the inverse for display and for creating the
-// legacy membership row on accept.
-func roleIDToFlatRole(roleID uuid.UUID) organization.Role {
-	if roleID == authz.RoleAdminID || roleID == authz.RoleOwnerID {
-		return organization.RoleAdmin
-	}
-	return organization.RoleMember
-}
-
-func invitationToDTO(inv invitation.Invitation, token string) dto.InvitationResponse {
+func invitationToDTO(inv invitation.Invitation, roleName, token string) dto.InvitationResponse {
 	return dto.InvitationResponse{
 		ID:             inv.ID,
 		OrganizationID: inv.OrganizationID,
 		Email:          inv.Email,
-		Role:           string(roleIDToFlatRole(inv.RoleID)),
+		RoleID:         inv.RoleID,
+		RoleName:       roleName,
 		Status:         string(inv.Status),
 		ExpiresAt:      inv.ExpiresAt,
 		CreatedAt:      inv.CreatedAt,
@@ -89,6 +82,26 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 		WriteSimpleError(w, r, http.StatusBadRequest, CodeValidationFailed, err.Error())
 		return
 	}
+	// The invited role must be one the org can actually assign: a
+	// platform default or one of this org's own custom roles. Anything
+	// else (a custom role from another org, an unknown id) is rejected.
+	roles, err := s.authz.ListRoles(r.Context(), orgID)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	roleName := ""
+	for _, role := range roles {
+		if role.ID == req.RoleID {
+			roleName = role.Name
+			break
+		}
+	}
+	if roleName == "" {
+		WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+			"role_id: not a role available to this organization")
+		return
+	}
 	raw, hash, err := newInviteToken()
 	if err != nil {
 		WriteError(w, r, err)
@@ -97,7 +110,7 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 	inv := invitation.Invitation{
 		OrganizationID: orgID,
 		Email:          user.NormalizeEmail(req.Email),
-		RoleID:         flatRoleToRoleID(req.Role),
+		RoleID:         req.RoleID,
 		InvitedBy:      actorIDPtr(r.Context()),
 		ExpiresAt:      time.Now().UTC().Add(invitationTTL),
 	}
@@ -107,10 +120,11 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.recordOrganizationEvent(r, audit.ActionOrgInviteCreate, orgID, "", map[string]any{
-		"email": inv.Email,
-		"role":  req.Role,
+		"email":   inv.Email,
+		"role_id": req.RoleID.String(),
+		"role":    roleName,
 	})
-	writeJSON(w, http.StatusCreated, invitationToDTO(created, raw))
+	writeJSON(w, http.StatusCreated, invitationToDTO(created, roleName, raw))
 }
 
 // GET /api/v1/organizations/{id}/invitations (member:read)
@@ -125,9 +139,16 @@ func (s *Server) handleListInvitations(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, err)
 		return
 	}
+	// Resolve role ids → names once for the whole org's role set.
+	nameByRole := map[uuid.UUID]string{}
+	if roles, rErr := s.authz.ListRoles(r.Context(), orgID); rErr == nil {
+		for _, role := range roles {
+			nameByRole[role.ID] = role.Name
+		}
+	}
 	resp := dto.ListInvitationsResponse{Items: make([]dto.InvitationResponse, 0, len(invites))}
 	for _, inv := range invites {
-		resp.Items = append(resp.Items, invitationToDTO(inv, ""))
+		resp.Items = append(resp.Items, invitationToDTO(inv, nameByRole[inv.RoleID], ""))
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -180,7 +201,7 @@ func (s *Server) handleListMyInvitations(w http.ResponseWriter, r *http.Request)
 			ID:               inv.ID,
 			OrganizationID:   inv.OrganizationID,
 			OrganizationName: name,
-			Role:             string(roleIDToFlatRole(inv.RoleID)),
+			RoleName:         s.roleName(r.Context(), inv.RoleID),
 			ExpiresAt:        inv.ExpiresAt,
 		})
 	}

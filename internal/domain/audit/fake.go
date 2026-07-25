@@ -61,6 +61,21 @@ func (f *Fake) List(_ context.Context, filter ListFilter) (pagination.Page[Event
 		if filter.Severity != nil && e.Severity != *filter.Severity {
 			continue
 		}
+		if len(filter.OrganizationIDs) > 0 {
+			if e.OrganizationID == nil {
+				continue
+			}
+			found := false
+			for _, o := range filter.OrganizationIDs {
+				if o == *e.OrganizationID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+		}
 		matches = append(matches, e)
 	}
 

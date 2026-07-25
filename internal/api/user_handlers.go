@@ -272,6 +272,24 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Org last-admin invariant on the disable path: refuse to disable a
+	// regular user who is the sole effective admin of any org (or its
+	// subgraph), which would leave it unadministrable. Mirrors the
+	// unassign/demote and edge-remove guards in the authz service.
+	if statusChanged && newStatus == user.StatusDisabled &&
+		current.Role == user.RoleRegular && current.Status == user.StatusActive {
+		stranded, err := s.authz.OrgsStrandedByDisablingUser(r.Context(), id)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		if len(stranded) > 0 {
+			WriteSimpleError(w, r, http.StatusUnprocessableEntity, CodeUnprocessableEntity,
+				"cannot disable this user: they are the only remaining administrator of one or more organizations; assign another owner or admin there first")
+			return
+		}
+	}
+
 	if err := s.users.Update(r.Context(), updated); err != nil {
 		if errors.Is(err, user.ErrAlreadyExists) {
 			WriteSimpleError(w, r, http.StatusConflict, CodeConflict,

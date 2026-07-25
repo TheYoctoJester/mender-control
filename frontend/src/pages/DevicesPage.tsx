@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useListDevices } from "../lib/queries/devices";
 import { useTriggerDeviceSync } from "../lib/queries/mender";
-import { useListOrganizations } from "../lib/queries/organizations";
+import { useListOrganizationMembers, useListOrganizations } from "../lib/queries/organizations";
 import { useListUsers } from "../lib/queries/users";
 import { useAssignOwnership, useUnassignOwnership } from "../lib/queries/ownerships";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
@@ -21,6 +21,8 @@ import { useAutoDismiss } from "../lib/ui/useAutoDismiss";
 import { useUrlFilter } from "../lib/ui/useUrlFilter";
 import { useCurrentOrg } from "../lib/org/context";
 import { useDebouncedValue } from "../lib/ui/useDebouncedValue";
+import { useAuth } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 import { ApiError } from "../lib/api/client";
 import type { DeviceListItem, DeviceStatus } from "../lib/api/types";
 import { formatTimestamp } from "../lib/format";
@@ -52,6 +54,12 @@ export function DevicesPage() {
   const debouncedSearch = useDebouncedValue(search);
   const debouncedDeviceType = useDebouncedValue(deviceType);
 
+  const { user, can } = useAuth();
+  // Ownership assign/unassign are gated per-device on ownership:manage
+  // (platform admins bypass). The assignable-user directory differs by
+  // role: platform admins pick from all users (GET /users); org admins
+  // pick from the target device's org members (member:read).
+  const isPlatformAdmin = user?.role === "platform_admin";
   const { currentOrgID } = useCurrentOrg();
   const devicesQ = useListDevices({
     q: debouncedSearch || undefined,
@@ -65,7 +73,7 @@ export function DevicesPage() {
   // valid owners per 04-domain-model.md §4.2 (revised 2026-05-01).
   // Used both for the dialog dropdown and for resolving owner_id
   // → email in the table. Pagination is a later-slice concern.
-  const usersQ = useListUsers({ page_size: 200 });
+  const usersQ = useListUsers({ page_size: 200 }, { enabled: isPlatformAdmin });
 
   const userByID = useMemo(() => {
     const map = new Map<string, { email: string; display_name: string }>();
@@ -74,6 +82,22 @@ export function DevicesPage() {
     }
     return map;
   }, [usersQ.data?.items]);
+
+  // Assign-dialog candidate owners. Platform admins choose from the
+  // whole directory; org admins choose from the target device's org
+  // members (member:read), which is the only user list they can read.
+  const assignMembersOrg =
+    !isPlatformAdmin && assignTarget?.organization_id ? assignTarget.organization_id : undefined;
+  const membersQ = useListOrganizationMembers(assignMembersOrg);
+  const assignCandidates = useMemo(() => {
+    if (isPlatformAdmin) return usersQ.data?.items ?? [];
+    return (membersQ.data ?? []).map((m) => ({
+      id: m.user_id,
+      email: m.email,
+      display_name: m.display_name,
+      role: m.global_role,
+    }));
+  }, [isPlatformAdmin, usersQ.data?.items, membersQ.data]);
 
   // Slice 11: resolve organization_id → name so the table column
   // is human-readable. Org admins might not be able to fetch the
@@ -102,7 +126,9 @@ export function DevicesPage() {
                 System config.
               </p>
             </div>
-            <SyncDevicesNowButton onSynced={() => devicesQ.refetch()} />
+            {isPlatformAdmin ? (
+              <SyncDevicesNowButton onSynced={() => devicesQ.refetch()} />
+            ) : null}
           </div>
         </CardHeader>
         <CardBody>
@@ -185,6 +211,10 @@ export function DevicesPage() {
                       }
                       orgName={d.organization_id ? (orgByID.get(d.organization_id) ?? null) : null}
                       onAssign={() => setAssignTarget(d)}
+                      canManageOwnership={
+                        isPlatformAdmin ||
+                        (!!d.organization_id && can(Cap.OwnershipManage, d.organization_id))
+                      }
                     />
                   ))}
                 </tbody>
@@ -196,7 +226,7 @@ export function DevicesPage() {
 
       <AssignDialog
         device={assignTarget}
-        candidates={usersQ.data?.items ?? []}
+        candidates={assignCandidates}
         onClose={() => setAssignTarget(null)}
       />
     </div>
@@ -208,11 +238,13 @@ function DeviceRow({
   ownerEmail,
   orgName,
   onAssign,
+  canManageOwnership,
 }: {
   device: DeviceListItem;
   ownerEmail: string | null;
   orgName: string | null;
   onAssign: () => void;
+  canManageOwnership: boolean;
 }) {
   const unassign = useUnassignOwnership();
   const confirm = useConfirm();
@@ -295,16 +327,18 @@ function DeviceRow({
         <span className="font-mono text-xs">{formatTimestamp(device.last_seen_at)}</span>
       </Td>
       <Td>
-        <div className="flex items-center justify-end gap-2">
-          <Button size="sm" variant="secondary" onClick={onAssign} disabled={busy}>
-            {ownerEmail ? "Change" : "Assign"}
-          </Button>
-          {ownerEmail ? (
-            <Button size="sm" variant="ghost" onClick={onUnassign} disabled={busy}>
-              Unassign
+        {canManageOwnership ? (
+          <div className="flex items-center justify-end gap-2">
+            <Button size="sm" variant="secondary" onClick={onAssign} disabled={busy}>
+              {ownerEmail ? "Change" : "Assign"}
             </Button>
-          ) : null}
-        </div>
+            {ownerEmail ? (
+              <Button size="sm" variant="ghost" onClick={onUnassign} disabled={busy}>
+                Unassign
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </Td>
     </tr>
   );

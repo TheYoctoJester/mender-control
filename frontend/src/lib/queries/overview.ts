@@ -27,12 +27,17 @@ export function useAdminOverview() {
 // useOrgOverview backs the org-admin dashboard. The server gates
 // on session-only and returns admin_org_count = 0 when the caller
 // has no admin memberships; the page renders an empty state in
-// that case.
-export function useOrgOverview() {
+// that case. An optional organizationID narrows the aggregate to a
+// single org (the header switcher), matching the devices list —
+// the id is folded into the query key so switching refetches.
+export function useOrgOverview(organizationID?: string | null) {
   return useQuery({
-    queryKey: overviewKeys.org,
+    queryKey: [...overviewKeys.org, organizationID ?? null] as const,
     queryFn: ({ signal }) =>
-      apiRequest<OrgOverviewResponse>("/api/v1/org-overview", { signal }),
+      apiRequest<OrgOverviewResponse>("/api/v1/org-overview", {
+        signal,
+        query: organizationID ? { organization_id: organizationID } : undefined,
+      }),
     refetchInterval: 30_000,
   });
 }

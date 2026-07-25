@@ -25,6 +25,8 @@ import { lazy, Suspense } from "react";
 import { useOrganizationRoles } from "../lib/queries/roles";
 import { RolesCard } from "./OrganizationRolesCard";
 import { InvitationsCard } from "./OrganizationInvitationsCard";
+import { useAuth, useOrgCan } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 
 // The hierarchy card pulls in react-flow + elkjs (a large graph
 // stack). Load it lazily so those bytes stay out of the main bundle
@@ -40,6 +42,7 @@ export function OrganizationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const detail = useGetOrganization(id);
   const update = useUpdateOrganization();
+  const orgCan = useOrgCan(id);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -59,6 +62,7 @@ export function OrganizationDetailPage() {
   }
 
   const o = detail.data;
+  const canEditOrg = orgCan(Cap.OrgEdit);
 
   async function onSaveMeta() {
     setSaveError(null);
@@ -85,9 +89,16 @@ export function OrganizationDetailPage() {
           <CardTitle>{o.name}</CardTitle>
         </CardHeader>
         <CardBody>
-          <OrgImageCard orgID={o.id} currentUrl={o.image_url} />
+          {/* org:read shows the metadata read-only; org:edit unlocks
+              the image uploader, the inputs and the Save button. */}
+          {canEditOrg ? <OrgImageCard orgID={o.id} currentUrl={o.image_url} /> : null}
           <Field label="Name" htmlFor="od-name">
-            <Input id="od-name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input
+              id="od-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={!canEditOrg}
+            />
           </Field>
           <Field label="Description" htmlFor="od-desc">
             <Textarea
@@ -95,6 +106,7 @@ export function OrganizationDetailPage() {
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              disabled={!canEditOrg}
             />
           </Field>
           {saveError ? (
@@ -102,20 +114,26 @@ export function OrganizationDetailPage() {
               {saveError}
             </div>
           ) : null}
-          <div className="mt-3 flex justify-end">
-            <Button onClick={() => void onSaveMeta()} disabled={update.isPending}>
-              {update.isPending ? "Saving…" : "Save"}
-            </Button>
-          </div>
+          {canEditOrg ? (
+            <div className="mt-3 flex justify-end">
+              <Button onClick={() => void onSaveMeta()} disabled={update.isPending}>
+                {update.isPending ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          ) : null}
         </CardBody>
       </Card>
 
-      <Suspense fallback={<StatePanel kind="loading" />}>
-        <OrgHierarchyCard orgID={o.id} orgName={o.name} />
-      </Suspense>
-      <MembersCard orgID={o.id} />
-      <InvitationsCard orgID={o.id} />
-      <RolesCard orgID={o.id} />
+      {/* Each card governs its own visibility by the relevant read
+          capability and gates its write controls internally. */}
+      {orgCan(Cap.OrgViewHierarchy) ? (
+        <Suspense fallback={<StatePanel kind="loading" />}>
+          <OrgHierarchyCard orgID={o.id} orgName={o.name} />
+        </Suspense>
+      ) : null}
+      {orgCan(Cap.MemberRead) ? <MembersCard orgID={o.id} /> : null}
+      {orgCan(Cap.MemberAdd) ? <InvitationsCard orgID={o.id} /> : null}
+      {orgCan(Cap.RoleRead) ? <RolesCard orgID={o.id} /> : null}
     </div>
   );
 }
@@ -138,8 +156,17 @@ function OrgImageCard({ orgID, currentUrl }: { orgID: string; currentUrl: string
 }
 
 function MembersCard({ orgID }: { orgID: string }) {
+  const { user } = useAuth();
+  const orgCan = useOrgCan(orgID);
+  const canAssignRole = orgCan(Cap.MemberAssignRole);
+  const canRemove = orgCan(Cap.MemberRemove);
+  // Adding an existing member enumerates the platform user directory
+  // (GET /users, platform-admin-only), so the inline picker is
+  // platform-admin-only. Non-platform org admins with member:add
+  // onboard people through the Invitations card (invite by email).
+  const canAddExisting = user?.role === "platform_admin";
   const members = useListOrganizationMembers(orgID);
-  const users = useListUsers({ page_size: 200 });
+  const users = useListUsers({ page_size: 200 }, { enabled: canAddExisting });
   const roles = useOrganizationRoles(orgID);
   const add = useAddOrganizationMember();
   const remove = useRemoveOrganizationMember();
@@ -221,7 +248,7 @@ function MembersCard({ orgID }: { orgID: string }) {
       <CardHeader>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <CardTitle>Members</CardTitle>
-          {!pickerOpen ? (
+          {canAddExisting && !pickerOpen ? (
             <Button size="sm" onClick={() => setPickerOpen(true)} disabled={!candidates.length}>
               {candidates.length ? "Add member" : "All users in org"}
             </Button>
@@ -307,16 +334,22 @@ function MembersCard({ orgID }: { orgID: string }) {
                     <Td>{m.email}</Td>
                     <Td>{m.display_name}</Td>
                     <Td>
-                      <Select
-                        value={m.role_id}
-                        onChange={(e) => void onRoleChange(m.user_id, e.target.value)}
-                      >
-                        {roleOptions.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </Select>
+                      {canAssignRole ? (
+                        <Select
+                          value={m.role_id}
+                          onChange={(e) => void onRoleChange(m.user_id, e.target.value)}
+                        >
+                          {roleOptions.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </Select>
+                      ) : (
+                        <span className="text-sm">
+                          {roleOptions.find((r) => r.id === m.role_id)?.name ?? m.role_id}
+                        </span>
+                      )}
                     </Td>
                     <Td>
                       <span className="font-mono text-xs">{formatTimestamp(m.joined_at)}</span>
@@ -326,13 +359,15 @@ function MembersCard({ orgID }: { orgID: string }) {
                         <Pill tone={m.global_role === "platform_admin" ? "warning" : "neutral"}>
                           {humanizeUserRole(m.global_role)}
                         </Pill>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => void onRemove(m.user_id, m.email)}
-                        >
-                          Remove
-                        </Button>
+                        {canRemove ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void onRemove(m.user_id, m.email)}
+                          >
+                            Remove
+                          </Button>
+                        ) : null}
                       </div>
                     </Td>
                   </tr>

@@ -20,6 +20,8 @@ import { Dialog } from "../lib/ui/Dialog";
 import { Field, Input, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
 import { ApiError } from "../lib/api/client";
+import { useOrgCan } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 
 const elk = new ELK();
 const NODE_W = 168;
@@ -79,6 +81,9 @@ async function layoutGraph(
 // parent). The full DAG is not drawn — a focused parents/self/children
 // view keeps arbitrary multi-parent graphs legible.
 export function OrgHierarchyCard({ orgID, orgName }: { orgID: string; orgName: string }) {
+  const orgCan = useOrgCan(orgID);
+  const canReparent = orgCan(Cap.OrgReparent);
+  const canCreateSubOrg = orgCan(Cap.OrgCreateSubOrg);
   const parents = useOrgParents(orgID);
   const children = useOrgChildren(orgID);
   const [flow, setFlow] = useState<{ nodes: PositionedNode[]; edges: Edge[] }>({ nodes: [], edges: [] });
@@ -113,12 +118,16 @@ export function OrgHierarchyCard({ orgID, orgName }: { orgID: string; orgName: s
         <div className="flex items-center justify-between">
           <CardTitle>Hierarchy</CardTitle>
           <div className="flex gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setAddParentOpen(true)}>
-              Add parent
-            </Button>
-            <Button size="sm" onClick={() => setSubOrgOpen(true)}>
-              New sub-org
-            </Button>
+            {canReparent ? (
+              <Button size="sm" variant="secondary" onClick={() => setAddParentOpen(true)}>
+                Add parent
+              </Button>
+            ) : null}
+            {canCreateSubOrg ? (
+              <Button size="sm" onClick={() => setSubOrgOpen(true)}>
+                New sub-org
+              </Button>
+            ) : null}
           </div>
         </div>
       </CardHeader>
@@ -146,7 +155,7 @@ export function OrgHierarchyCard({ orgID, orgName }: { orgID: string; orgName: s
         )}
 
         {ready && parents.data!.items.length > 0 ? (
-          <ParentsList orgID={orgID} parents={parents.data!.items} />
+          <ParentsList orgID={orgID} parents={parents.data!.items} canDetach={canReparent} />
         ) : null}
       </CardBody>
 
@@ -158,7 +167,15 @@ export function OrgHierarchyCard({ orgID, orgName }: { orgID: string; orgName: s
   );
 }
 
-function ParentsList({ orgID, parents }: { orgID: string; parents: OrgRef[] }) {
+function ParentsList({
+  orgID,
+  parents,
+  canDetach,
+}: {
+  orgID: string;
+  parents: OrgRef[];
+  canDetach: boolean;
+}) {
   const remove = useRemoveOrgParent();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
@@ -197,9 +214,11 @@ function ParentsList({ orgID, parents }: { orgID: string; parents: OrgRef[] }) {
             <Link to={`/organizations/${p.id}`} className="hover:underline">
               {p.name}
             </Link>
-            <Button size="sm" variant="ghost" onClick={() => void detach(p)}>
-              Detach
-            </Button>
+            {canDetach ? (
+              <Button size="sm" variant="ghost" onClick={() => void detach(p)}>
+                Detach
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>

@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { deviceKeys, useGetDevice, useListDeviceDeployments } from "../lib/queries/devices";
-import { useListOrganizationMembers, useListOrganizations, useMoveDeviceToOrganization } from "../lib/queries/organizations";
+import {
+  useListOrganizationMembers,
+  useListOrganizations,
+  useMoveDeviceToOrganization,
+  useMyOrganizations,
+} from "../lib/queries/organizations";
 import {
   useAcceptClaim,
   useListClaimsForDevice,
@@ -21,7 +26,8 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { copyToClipboard } from "../lib/ui/clipboard";
 import { ApiError } from "../lib/api/client";
-import { useAuth } from "../lib/auth/hooks";
+import { useAuth, useOrgCan } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 import { formatTimestamp } from "../lib/format";
 import type { DeploymentStatus, DeviceClaim, DeviceListItem } from "../lib/api/types";
 
@@ -72,6 +78,8 @@ function DeviceDetail({
   const qc = useQueryClient();
   const inventory = Object.entries(device.inventory_attrs ?? {});
   const deps = useListDeviceDeployments(device.id);
+  const orgCan = useOrgCan(device.organization_id);
+  const canEditDevice = orgCan(Cap.DeviceEdit);
 
   return (
     <div className="flex flex-col gap-4">
@@ -106,26 +114,36 @@ function DeviceDetail({
           <Field label="Created" value={formatTimestamp(device.created_at)} mono />
           <Field label="Updated" value={formatTimestamp(device.updated_at)} mono />
         </CardBody>
-        <CardBody>
-          <ImageUploader
-            label="Image"
-            endpoint={`/api/v1/devices/${device.id}/image`}
-            currentUrl={device.image_url}
-            maxEdgeHint={512}
-            onChange={() => {
-              void qc.invalidateQueries({ queryKey: deviceKeys.all });
-            }}
-          />
-        </CardBody>
+        {canEditDevice ? (
+          <CardBody>
+            <ImageUploader
+              label="Image"
+              endpoint={`/api/v1/devices/${device.id}/image`}
+              currentUrl={device.image_url}
+              maxEdgeHint={512}
+              onChange={() => {
+                void qc.invalidateQueries({ queryKey: deviceKeys.all });
+              }}
+            />
+          </CardBody>
+        ) : null}
       </Card>
 
       <OrganizationCard device={device} ownership={ownership} />
 
-      <ClaimKeyCard deviceID={device.id} claimKey={device.claim_key} />
+      <ClaimKeyCard
+        deviceID={device.id}
+        claimKey={device.claim_key}
+        canRegenerate={orgCan(Cap.DeviceManageClaimKey)}
+      />
 
-      <PendingClaimsCard deviceID={device.id} hasOwner={ownership != null} />
+      <PendingClaimsCard
+        deviceID={device.id}
+        hasOwner={ownership != null}
+        canReview={orgCan(Cap.ClaimReview)}
+      />
 
-      <OwnershipCard deviceID={device.id} ownership={ownership} />
+      <OwnershipCard deviceID={device.id} orgID={device.organization_id} ownership={ownership} />
 
       <Card>
         <CardHeader>
@@ -212,7 +230,15 @@ function DeviceDetail({
 // /api/v1/devices/{id}/claims is gated to platform admin or org
 // admin of the device's org; for everyone else this card simply
 // renders nothing (the query 403s and we hide the card).
-function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner: boolean }) {
+function PendingClaimsCard({
+  deviceID,
+  hasOwner,
+  canReview,
+}: {
+  deviceID: string;
+  hasOwner: boolean;
+  canReview: boolean;
+}) {
   const claims = useListClaimsForDevice(deviceID);
   const accept = useAcceptClaim();
   const reject = useRejectClaim();
@@ -290,19 +316,21 @@ function PendingClaimsCard({ deviceID, hasOwner }: { deviceID: string; hasOwner:
                     {formatTimestamp(c.created_at)}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="primary" onClick={() => void onAccept(c.id)} disabled={accept.isPending}>
-                    Accept
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setRejectTarget(c)}
-                    disabled={reject.isPending}
-                  >
-                    Reject
-                  </Button>
-                </div>
+                {canReview ? (
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="primary" onClick={() => void onAccept(c.id)} disabled={accept.isPending}>
+                      Accept
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setRejectTarget(c)}
+                      disabled={reject.isPending}
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -383,9 +411,10 @@ function RejectClaimDialog({
 }
 
 // OrganizationCard shows the device's current org and offers a
-// "Move to organization…" action for platform admins. The move
-// endpoint is platform-admin-only on the backend; org admins see
-// the current org but no move button.
+// "Move to organization…" action to platform admins and to org admins
+// holding device:reassign-org in the current org (the backend requires
+// the cap in both source and target org). Everyone else sees the
+// current org read-only.
 function OrganizationCard({
   device,
   ownership,
@@ -394,22 +423,36 @@ function OrganizationCard({
   ownership: { owner_id: string; assigned_at: string; assigned_by: string; notes: string } | null;
 }) {
   const { user } = useAuth();
-  const orgs = useListOrganizations();
+  const isPlatformAdmin = user?.role === "platform_admin";
+  const orgCan = useOrgCan(device.organization_id);
+  // Reassigning needs device:reassign-org in the device's current org
+  // (the backend also requires it in the target). Platform admins move
+  // any device, including uncategorized ones.
+  const canMove = isPlatformAdmin || orgCan(Cap.DeviceReassignOrg);
+  // Resolve the org name from the role-appropriate list: platform
+  // admins can enumerate all orgs; others read their own memberships.
+  const allOrgs = useListOrganizations({ enabled: isPlatformAdmin });
+  const myOrgs = useMyOrganizations({ enabled: !isPlatformAdmin });
   const [moveOpen, setMoveOpen] = useState(false);
 
-  const currentOrg = useMemo(
-    () => orgs.data?.items.find((o) => o.id === device.organization_id),
-    [orgs.data?.items, device.organization_id],
-  );
-  const isPlatformAdmin = user?.role === "platform_admin";
+  const currentOrg = useMemo(() => {
+    const oid = device.organization_id;
+    if (!oid) return undefined;
+    if (isPlatformAdmin) {
+      const o = allOrgs.data?.items.find((o) => o.id === oid);
+      return o ? { id: o.id, name: o.name, description: o.description } : undefined;
+    }
+    const m = myOrgs.data?.items.find((m) => m.organization_id === oid);
+    return m ? { id: m.organization_id, name: m.name, description: m.description } : undefined;
+  }, [isPlatformAdmin, allOrgs.data?.items, myOrgs.data?.items, device.organization_id]);
 
   return (
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <CardTitle>Organization</CardTitle>
-          {isPlatformAdmin ? (
-            <Button size="sm" onClick={() => setMoveOpen(true)} disabled={orgs.isLoading}>
+          {canMove ? (
+            <Button size="sm" onClick={() => setMoveOpen(true)}>
               Move to organization…
             </Button>
           ) : null}
@@ -456,13 +499,13 @@ function OrganizationCard({
   );
 }
 
-// MoveDeviceDialog presents the org picker. The orgs list comes
-// from the platform-admin /organizations endpoint (the same gate
-// the move endpoint enforces, so an org admin never sees this
-// dialog). An inline warning appears when moving the device away
-// from the current owner's only org — the backend's cross-org
-// guard would unassign the ownership atomically, and we surface
-// that consequence before the user clicks Move.
+// MoveDeviceDialog presents the org picker. Platform admins pick from
+// every org (GET /organizations) and may also uncategorize; org admins
+// pick from their own orgs where they hold device:reassign-org (GET
+// /me/organizations). An inline warning appears when moving the device
+// away from the current owner's only org — the backend's cross-org
+// guard would unassign the ownership atomically, and we surface that
+// consequence before the user clicks Move.
 function MoveDeviceDialog({
   open,
   onClose,
@@ -474,7 +517,10 @@ function MoveDeviceDialog({
   device: DeviceListItem;
   ownership: { owner_id: string } | null;
 }) {
-  const orgs = useListOrganizations();
+  const { user, can } = useAuth();
+  const isPlatformAdmin = user?.role === "platform_admin";
+  const allOrgs = useListOrganizations({ enabled: open && isPlatformAdmin });
+  const myOrgs = useMyOrganizations({ enabled: open && !isPlatformAdmin });
   const move = useMoveDeviceToOrganization();
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -495,10 +541,17 @@ function MoveDeviceDialog({
     !selected ||
     !!targetMembers.data?.find((m) => m.user_id === ownership.owner_id);
 
-  const candidates = useMemo(
-    () => (orgs.data?.items ?? []).filter((o) => o.id !== device.organization_id),
-    [orgs.data?.items, device.organization_id],
-  );
+  // Platform admins may target any org; others may only target orgs
+  // where they hold device:reassign-org (the backend enforces the
+  // same, plus the cap in the source org). Current org excluded.
+  const candidates = useMemo(() => {
+    const base = isPlatformAdmin
+      ? (allOrgs.data?.items ?? []).map((o) => ({ id: o.id, name: o.name }))
+      : (myOrgs.data?.items ?? [])
+          .filter((m) => can(Cap.DeviceReassignOrg, m.organization_id))
+          .map((m) => ({ id: m.organization_id, name: m.name }));
+    return base.filter((o) => o.id !== device.organization_id);
+  }, [isPlatformAdmin, allOrgs.data?.items, myOrgs.data?.items, can, device.organization_id]);
 
   async function onSubmit() {
     if (!selected) {
@@ -535,7 +588,7 @@ function MoveDeviceDialog({
         <InputField label="Organization" htmlFor="md-org">
           <Select id="md-org" value={selected} onChange={(e) => setSelected(e.target.value)}>
             <option value="">Select an organization…</option>
-            {device.organization_id != null ? (
+            {isPlatformAdmin && device.organization_id != null ? (
               <option value="__uncategorize__">— Uncategorize (clear placement) —</option>
             ) : null}
             {candidates.map((o) => (
@@ -571,12 +624,21 @@ function MoveDeviceDialog({
 
 function OwnershipCard({
   deviceID,
+  orgID,
   ownership,
 }: {
   deviceID: string;
+  orgID: string | null;
   ownership: { owner_id: string; assigned_at: string; assigned_by: string; notes: string } | null;
 }) {
-  const users = useListUsers({ page_size: 200 });
+  const { user, can } = useAuth();
+  const isPlatformAdmin = user?.role === "platform_admin";
+  // Unassign is gated on ownership:manage in the device's org (platform
+  // admins bypass; uncategorized devices are platform-admin-only). The
+  // owner/assigned-by email lookup needs the platform user directory,
+  // so it only resolves for platform admins; org admins see the ids.
+  const canManage = isPlatformAdmin || (!!orgID && can(Cap.OwnershipManage, orgID));
+  const users = useListUsers({ page_size: 200 }, { enabled: isPlatformAdmin });
   const unassign = useUnassignOwnership();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -616,7 +678,7 @@ function OwnershipCard({
       <CardHeader>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <CardTitle>Ownership</CardTitle>
-          {ownership ? (
+          {ownership && canManage ? (
             <Button size="sm" variant="ghost" onClick={() => void onUnassign()} disabled={busy}>
               Unassign
             </Button>
@@ -677,7 +739,15 @@ function OwnershipCard({
 // "Claim a device" dialog on /me/devices; admins read it here
 // to re-distribute (or regenerate, if it leaked or got
 // burned by the wrong user).
-function ClaimKeyCard({ deviceID, claimKey }: { deviceID: string; claimKey?: string }) {
+function ClaimKeyCard({
+  deviceID,
+  claimKey,
+  canRegenerate,
+}: {
+  deviceID: string;
+  claimKey?: string;
+  canRegenerate: boolean;
+}) {
   const regen = useRegenerateClaimKey();
   const confirm = useConfirm();
   const [copied, setCopied] = useState(false);
@@ -740,9 +810,11 @@ function ClaimKeyCard({ deviceID, claimKey }: { deviceID: string; claimKey?: str
           <Button size="sm" variant="ghost" onClick={() => void onCopy()}>
             {copied ? "Copied" : "Copy"}
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => void onRegenerate()} disabled={regen.isPending}>
-            {regen.isPending ? "Regenerating…" : "Regenerate"}
-          </Button>
+          {canRegenerate ? (
+            <Button size="sm" variant="secondary" onClick={() => void onRegenerate()} disabled={regen.isPending}>
+              {regen.isPending ? "Regenerating…" : "Regenerate"}
+            </Button>
+          ) : null}
         </div>
         {error ? <div className="mt-2 text-xs text-red-600">{error}</div> : null}
       </CardBody>

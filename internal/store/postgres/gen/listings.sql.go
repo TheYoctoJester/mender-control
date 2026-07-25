@@ -132,12 +132,15 @@ SELECT EXISTS (
                 AND cs.user_id = $2::UUID
           )
           OR EXISTS (
+              -- Org-subscription visibility, cascading down the DAG.
               SELECT 1
               FROM channel_org_subscribers cos
-              JOIN organization_members om
-                  ON om.organization_id = cos.organization_id
+              JOIN org_closure oc
+                  ON oc.descendant_id = cos.organization_id
+              JOIN role_assignments ra
+                  ON ra.org_id = oc.ancestor_id
               WHERE cos.channel_id = c.id
-                AND om.user_id = $2::UUID
+                AND ra.user_id = $2::UUID
           )
       )
 ) AS visible
@@ -183,12 +186,15 @@ WHERE c.visible = TRUE
             AND cs.user_id = $1::UUID
       )
       OR EXISTS (
+          -- Org-subscription visibility, cascading down the DAG.
           SELECT 1
           FROM channel_org_subscribers cos
-          JOIN organization_members om
-              ON om.organization_id = cos.organization_id
+          JOIN org_closure oc
+              ON oc.descendant_id = cos.organization_id
+          JOIN role_assignments ra
+              ON ra.org_id = oc.ancestor_id
           WHERE cos.channel_id = c.id
-            AND om.user_id = $1::UUID
+            AND ra.user_id = $1::UUID
       )
   )
   AND (SELECT types FROM owned_device_types) IS NOT NULL

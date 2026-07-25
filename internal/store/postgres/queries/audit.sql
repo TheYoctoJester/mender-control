@@ -1,9 +1,9 @@
 -- name: AppendAuditEvent :exec
 INSERT INTO audit_events (
     id, occurred_at, actor_id, actor_email, action,
-    subject_type, subject_id, severity, metadata
+    subject_type, subject_id, severity, metadata, organization_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 );
 
 -- name: DeleteAuditEventsOlderThan :execrows
@@ -27,6 +27,7 @@ WHERE
     AND (sqlc.narg(subject_id)::TEXT IS NULL OR subject_id = sqlc.narg(subject_id)::TEXT)
     AND (sqlc.narg(action)::TEXT IS NULL OR action = sqlc.narg(action)::TEXT)
     AND (sqlc.narg(severity)::TEXT IS NULL OR severity = sqlc.narg(severity)::TEXT)
+    AND (sqlc.narg(org_ids)::UUID[] IS NULL OR organization_id = ANY(sqlc.narg(org_ids)::UUID[]))
     AND (
         sqlc.narg(cursor_occurred_at)::TIMESTAMPTZ IS NULL
         OR (occurred_at, id) < (sqlc.narg(cursor_occurred_at)::TIMESTAMPTZ, sqlc.narg(cursor_id)::UUID)

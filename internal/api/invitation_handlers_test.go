@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/TheYoctoJester/mender-control/internal/api/dto"
 	"github.com/TheYoctoJester/mender-control/internal/domain/authz"
 	"github.com/TheYoctoJester/mender-control/internal/domain/organization"
@@ -18,11 +20,11 @@ import (
 
 // createInvite has the platform admin invite email/role to org and
 // returns the raw token from the create response.
-func createInvite(t *testing.T, srv *httptest.Server, session, csrf string, orgID, email, role string) dto.InvitationResponse {
+func createInvite(t *testing.T, srv *httptest.Server, session, csrf string, orgID, email string, roleID uuid.UUID) dto.InvitationResponse {
 	t.Helper()
 	resp, err := srv.Client().Do(authedRequest(t, http.MethodPost,
 		srv.URL+"/api/v1/organizations/"+orgID+"/invitations", session, csrf,
-		dto.CreateInvitationRequest{Email: email, Role: role}))
+		dto.CreateInvitationRequest{Email: email, RoleID: roleID}))
 	if err != nil {
 		t.Fatalf("create invite: %v", err)
 	}
@@ -67,7 +69,7 @@ func TestInvitation_ExistingUserAccepts(t *testing.T) {
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	org, _ := server.organizations.CreateOrganization(context.Background(), organization.Organization{Name: "Acme"})
-	inv := createInvite(t, srv, session, csrf, org.ID.String(), "invitee@example.com", "member")
+	inv := createInvite(t, srv, session, csrf, org.ID.String(), "invitee@example.com", authz.RoleOperatorID)
 
 	resp := acceptInvite(t, srv, inv.Token, nil)
 	defer resp.Body.Close()
@@ -99,7 +101,7 @@ func TestInvitation_NewUserAcceptsWithPassword(t *testing.T) {
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	org, _ := server.organizations.CreateOrganization(context.Background(), organization.Organization{Name: "Beta"})
-	inv := createInvite(t, srv, session, csrf, org.ID.String(), "newbie@example.com", "member")
+	inv := createInvite(t, srv, session, csrf, org.ID.String(), "newbie@example.com", authz.RoleOperatorID)
 
 	// No password -> 422.
 	noPass := acceptInvite(t, srv, inv.Token, &dto.AcceptInvitationRequest{})
@@ -136,7 +138,7 @@ func TestInvitation_RevokeThenAcceptFails(t *testing.T) {
 	session, csrf, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	org, _ := server.organizations.CreateOrganization(context.Background(), organization.Organization{Name: "Gamma"})
-	inv := createInvite(t, srv, session, csrf, org.ID.String(), "invitee@example.com", "member")
+	inv := createInvite(t, srv, session, csrf, org.ID.String(), "invitee@example.com", authz.RoleOperatorID)
 
 	// List shows the pending invite, without a token.
 	listResp, _ := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/organizations/"+org.ID.String()+"/invitations", session, csrf, nil))
@@ -170,7 +172,7 @@ func TestInvitation_MyInvitations(t *testing.T) {
 	adminSession, adminCSRF, _ := login(t, srv, "admin@example.com", "hunter2!")
 
 	org, _ := server.organizations.CreateOrganization(context.Background(), organization.Organization{Name: "Delta"})
-	createInvite(t, srv, adminSession, adminCSRF, org.ID.String(), "invitee@example.com", "member")
+	createInvite(t, srv, adminSession, adminCSRF, org.ID.String(), "invitee@example.com", authz.RoleOperatorID)
 
 	inviteeSession, inviteeCSRF, _ := login(t, srv, "invitee@example.com", "hunter2!!")
 	resp, _ := srv.Client().Do(authedRequest(t, http.MethodGet, srv.URL+"/api/v1/me/invitations", inviteeSession, inviteeCSRF, nil))

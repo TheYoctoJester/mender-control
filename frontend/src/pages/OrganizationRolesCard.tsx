@@ -16,11 +16,14 @@ import { StatePanel } from "../lib/ui/StatePanel";
 import { Pill } from "../lib/ui/Status";
 import { Td, Th } from "../lib/ui/Table";
 import { ApiError } from "../lib/api/client";
+import { useOrgCan } from "../lib/auth/hooks";
+import { Cap } from "../lib/auth/capabilities";
 
 // RolesCard lists the roles available to an org (immutable platform
 // defaults plus the org's own custom roles) and lets admins author,
 // edit and delete custom roles from the capability catalog.
 export function RolesCard({ orgID }: { orgID: string }) {
+  const canManage = useOrgCan(orgID)(Cap.RoleManage);
   const roles = useOrganizationRoles(orgID);
   const [editing, setEditing] = useState<Role | null>(null);
   const [creating, setCreating] = useState(false);
@@ -53,9 +56,11 @@ export function RolesCard({ orgID }: { orgID: string }) {
       <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle>Roles</CardTitle>
-          <Button size="sm" onClick={() => setCreating(true)}>
-            New role
-          </Button>
+          {canManage ? (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              New role
+            </Button>
+          ) : null}
         </div>
       </CardHeader>
       <CardBody>
@@ -100,7 +105,7 @@ export function RolesCard({ orgID }: { orgID: string }) {
                       </Td>
                       <Td>{role.capabilities.length}</Td>
                       <Td>
-                        {role.is_default ? (
+                        {role.is_default || !canManage ? (
                           <span className="text-xs text-slate-400">read-only</span>
                         ) : (
                           <div className="flex justify-end gap-2">

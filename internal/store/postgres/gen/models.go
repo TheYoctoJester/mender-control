@@ -47,6 +47,7 @@ type Deployment struct {
 	AbortedBy         *uuid.UUID
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	OrganizationID    *uuid.UUID
 }
 
 type DeviceClaim struct {

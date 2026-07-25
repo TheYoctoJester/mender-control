@@ -53,7 +53,13 @@ export function GroupDetailPage() {
   }
 
   const g = detail.data;
-  const isAdminOfOrg = can(Cap.GroupEdit, g.organization_id);
+  // Each control gates on its own capability rather than one "admin"
+  // proxy: metadata/image edits need group:edit, device add/remove
+  // needs group:assign-device, and deploy-from-group needs
+  // device:deploy — matching what the backend actually enforces.
+  const canEditGroup = can(Cap.GroupEdit, g.organization_id);
+  const canAssignDevices = can(Cap.GroupAssignDevice, g.organization_id);
+  const canDeploy = can(Cap.DeviceDeploy, g.organization_id);
 
   async function onSaveMeta() {
     setSaveError(null);
@@ -80,7 +86,7 @@ export function GroupDetailPage() {
           <CardTitle>{g.name}</CardTitle>
         </CardHeader>
         <CardBody>
-          {isAdminOfOrg ? (
+          {canEditGroup ? (
             <GroupImageCard groupID={g.id} currentUrl={g.image_url} />
           ) : null}
           <Field label="Name" htmlFor="gd-name">
@@ -88,7 +94,7 @@ export function GroupDetailPage() {
               id="gd-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              disabled={!isAdminOfOrg}
+              disabled={!canEditGroup}
             />
           </Field>
           <Field label="Description" htmlFor="gd-desc">
@@ -97,7 +103,7 @@ export function GroupDetailPage() {
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              disabled={!isAdminOfOrg}
+              disabled={!canEditGroup}
             />
           </Field>
           {saveError ? (
@@ -105,7 +111,7 @@ export function GroupDetailPage() {
               {saveError}
             </div>
           ) : null}
-          {isAdminOfOrg ? (
+          {canEditGroup ? (
             <div className="mt-3 flex justify-end">
               <Button onClick={() => void onSaveMeta()} disabled={update.isPending}>
                 {update.isPending ? "Saving…" : "Save"}
@@ -115,9 +121,9 @@ export function GroupDetailPage() {
         </CardBody>
       </Card>
 
-      <DevicesCard groupID={g.id} orgID={g.organization_id} canManage={isAdminOfOrg} />
+      <DevicesCard groupID={g.id} orgID={g.organization_id} canManage={canAssignDevices} />
 
-      {isAdminOfOrg ? <DeployCard groupID={g.id} /> : null}
+      {canDeploy ? <DeployCard groupID={g.id} /> : null}
     </div>
   );
 }

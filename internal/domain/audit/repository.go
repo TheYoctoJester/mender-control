@@ -38,5 +38,9 @@ type ListFilter struct {
 	SubjectID   string
 	Action      string
 	Severity    *Severity
+	// OrganizationIDs scopes the feed to events stamped with one of
+	// these orgs (audit:read roll-up). Nil/empty means unscoped
+	// (platform admin). NULL-org events never match a non-empty filter.
+	OrganizationIDs []uuid.UUID
 	pagination.PageRequest
 }

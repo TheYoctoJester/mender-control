@@ -146,6 +146,14 @@ func (s *Server) handleCreateSubOrg(w http.ResponseWriter, r *http.Request) {
 	}
 	actorID := actorIDPtr(r.Context())
 	if err := s.authz.AddEdge(r.Context(), parentID, created.ID, actorID); err != nil {
+		// CreateOrganization committed in its own transaction, so a
+		// failed edge would strand the new org as a top-level root.
+		// Compensate by deleting it (it's empty, so this succeeds);
+		// log if even that fails so the stray is recoverable.
+		if delErr := s.organizations.DeleteOrganization(r.Context(), created.ID); delErr != nil {
+			s.logger.ErrorContext(r.Context(), "orphaned sub-org after failed AddEdge; manual cleanup needed",
+				"org_id", created.ID, "parent_id", parentID, "add_edge_err", err, "delete_err", delErr)
+		}
 		writeAuthzError(w, r, err)
 		return
 	}

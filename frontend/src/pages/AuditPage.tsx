@@ -2,6 +2,8 @@ import { Fragment, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useListAudit } from "../lib/queries/audit";
 import { useListUsers } from "../lib/queries/users";
+import { useAuth } from "../lib/auth/hooks";
+import { useCurrentOrg } from "../lib/org/context";
 import { Card, CardBody, CardHeader, CardTitle } from "../lib/ui/Card";
 import { Field, Input, Select } from "../lib/ui/Input";
 import { StatePanel } from "../lib/ui/StatePanel";
@@ -57,6 +59,10 @@ export function AuditPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
+  const { user } = useAuth();
+  const isPlatformAdmin = user?.role === "platform_admin";
+  const { currentOrgID } = useCurrentOrg();
+
   const filters: ListAuditParams = useMemo(
     () => ({
       action: actionExact || undefined,
@@ -70,13 +76,16 @@ export function AuditPage() {
       subject_id: subjectIDPartial.length === 36 ? subjectIDPartial : undefined,
       from: dateToRFC3339(fromDate, "T00:00:00Z"),
       to: dateToRFC3339(toDate, "T23:59:59Z"),
+      organization_id: currentOrgID || undefined,
       page_size: 100,
     }),
-    [actionExact, severity, actorID, subjectType, subjectIDPartial, fromDate, toDate],
+    [actionExact, severity, actorID, subjectType, subjectIDPartial, fromDate, toDate, currentOrgID],
   );
 
   const { data, isLoading, isError, error } = useListAudit(filters);
-  const users = useListUsers({ page_size: 200 });
+  // Actor email resolution needs the platform user directory; org-level
+  // auditors see actor ids instead (the directory 403s for them).
+  const users = useListUsers({ page_size: 200 }, { enabled: isPlatformAdmin });
 
   // Local subject-id filter for "starts with"-style searches the
   // backend's exact-equality endpoint can't express.

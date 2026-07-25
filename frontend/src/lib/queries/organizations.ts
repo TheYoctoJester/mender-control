@@ -21,9 +21,12 @@ export const organizationKeys = {
 
 const meOrganizationsKey = ["me", "organizations"] as const;
 
-export function useListOrganizations() {
+// GET /organizations is platform-admin-only; callers that only need it
+// for platform admins pass { enabled: false } otherwise to skip the 403.
+export function useListOrganizations(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: organizationKeys.list(),
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       apiRequest<ListOrganizationsResponse>("/api/v1/organizations", { signal }),
   });
@@ -134,9 +137,10 @@ export function useRemoveOrganizationMember() {
   });
 }
 
-export function useMyOrganizations() {
+export function useMyOrganizations(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: meOrganizationsKey,
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       apiRequest<MyOrganizationsResponse>("/api/v1/me/organizations", { signal }),
   });

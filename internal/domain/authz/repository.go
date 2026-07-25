@@ -93,7 +93,15 @@ type Repository interface {
 	// VisibleOrgIDs returns every org whose resources the user can see
 	// (assignment orgs plus all descendants).
 	VisibleOrgIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
+	// VisibleOrgIDsForCapability is VisibleOrgIDs restricted to the
+	// roll-up set reachable through a role granting capabilityKey.
+	VisibleOrgIDsForCapability(ctx context.Context, userID uuid.UUID, capabilityKey string) ([]uuid.UUID, error)
 	// CountEffectiveAdmins counts distinct active users holding an
 	// admin-grant role at orgID or any ancestor.
 	CountEffectiveAdmins(ctx context.Context, orgID uuid.UUID) (int, error)
+	// OrgsStrandedByDisablingUser returns the orgs that would be left
+	// with zero effective admins if the given user were deactivated.
+	// Empty result means the user can be safely disabled. Checked
+	// before the disable so it can be refused with ErrLastAdmin.
+	OrgsStrandedByDisablingUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 }
